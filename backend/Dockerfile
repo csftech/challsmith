@@ -1,11 +1,12 @@
 FROM python:3.15-alpine AS base
 # Nexus build secrets (optional, see infra/compose.yaml): exist only during their RUN, never in a layer.
 # NEXUS_APK is the repository root; without it apk uses the image's own repositories.
+# --no-logfile: apk 3 would write the command line, login included, to /var/log/apk.log
 RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
     set -- git docker-cli docker-cli-buildx; \
     if [ -z "${NEXUS_APK:-}" ]; then apk add --no-cache "$@"; \
     else v="$(cut -d. -f1,2 /etc/alpine-release)"; \
-      apk add --no-cache --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
+      apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
 WORKDIR /app
 COPY backend/requirements.txt .
 RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \

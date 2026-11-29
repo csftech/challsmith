@@ -126,11 +126,12 @@ RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
 RUN --mount=type=secret,id=go_netrc,required=false,mode=0444 \
     NETRC=/run/secrets/go_netrc go build ./...
 # apk: NEXUS_APK is the repository root; see backend/templates/tcp/app/Dockerfile for the full RUN
+# --no-logfile keeps the login out of /var/log/apk.log (apk 3, Alpine 3.23 and later; older apk keeps no log, drop the flag there)
 RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
     set -- socat; \
     if [ -z "${NEXUS_APK:-}" ]; then apk add --no-cache "$@"; \
     else v="$(cut -d. -f1,2 /etc/alpine-release)"; \
-      apk add --no-cache --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
+      apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
 ```
 
 Keep `required=false,mode=0444`: the first lets the build run when no secret is given, the second lets any `USER` read it. A step that does not mount a secret goes to the official sources and fails inside the company network.

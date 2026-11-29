@@ -126,11 +126,12 @@ RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
 RUN --mount=type=secret,id=go_netrc,required=false,mode=0444 \
     NETRC=/run/secrets/go_netrc go build ./...
 # apk：NEXUS_APK 是 repository 的根網址，完整的 RUN 見 backend/templates/tcp/app/Dockerfile
+# --no-logfile 讓帳密不寫進 /var/log/apk.log（apk 3，Alpine 3.23 以後；較舊的 apk 沒有這個記錄檔，請拿掉這個參數）
 RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
     set -- socat; \
     if [ -z "${NEXUS_APK:-}" ]; then apk add --no-cache "$@"; \
     else v="$(cut -d. -f1,2 /etc/alpine-release)"; \
-      apk add --no-cache --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
+      apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
 ```
 
 請保留 `required=false,mode=0444`：前者讓沒有提供 secret 時 build 照常進行，後者讓任何 `USER` 都讀得到。沒有掛入 secret 的步驟會連官方來源，在公司網路內會失敗。
