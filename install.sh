@@ -34,8 +34,10 @@ apt-get install -y curl gettext-base rsync openssl python3 nftables
 if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   echo "Docker and compose plugin already present, skipping Docker install."
 else
-  apt-get install -y docker.io docker-compose-v2
+  apt-get install -y docker.io docker-compose-v2 docker-buildx
 fi
+# build secrets (Nexus logins) need BuildKit through buildx
+docker buildx version >/dev/null 2>&1 || { echo "docker buildx is not available (needed for build secrets): install the docker buildx plugin and rerun." >&2; exit 1; }
 
 # 4. docker daemon config; restart only when something changed
 changed=0
@@ -94,10 +96,22 @@ install -m 644 "$SRC/infra/boot/challsmith-boot-reset.service" /etc/systemd/syst
 systemctl daemon-reload
 systemctl enable challsmith-boot-reset.service
 
+# 5d. Nexus login: kept only on the host (never in /opt/challsmith or an image); without a repo file the stored one stays
+NEXUS_UTIL="$SRC/backend/app/utils/nexus_util.py"
+CREDS=/etc/challsmith/secrets/nexus.credentials
+install -d -m 700 /etc/challsmith/secrets
+if [ -f "$SRC/nexus.credentials" ]; then
+  chk="$(mktemp -d)"
+  rc=0; python3 "$NEXUS_UTIL" "$chk" "$SRC/nexus.credentials" || rc=$?
+  rm -rf "$chk"
+  [ "$rc" -eq 0 ] || { echo "nexus.credentials or a NEXUS_* URL in challsmith.env is invalid (see above), aborting." >&2; exit 1; }
+  install -o root -g root -m 600 "$SRC/nexus.credentials" "$CREDS"
+fi
+
 # 6. copy repo
 install -d -o aps -g aps -m 750 "$DEST"
 OLD_ENV=/dev/null; [ ! -f "$ENVF" ] || { OLD_ENV="$(mktemp)"; cp "$ENVF" "$OLD_ENV"; }
-rsync -a --chmod=o-rwx --exclude=.git --exclude=.env --exclude=.superpowers --exclude=infra/scenarios/bin "$SRC/" "$DEST/"
+rsync -a --chmod=o-rwx --exclude=.git --exclude=.env --exclude=nexus.credentials --exclude=.superpowers --exclude=infra/scenarios/bin "$SRC/" "$DEST/"
 # the image sources must match the repo exactly: drop files an older version left behind (both build with COPY . .)
 rsync -a --delete --chmod=o-rwx --exclude=.git --exclude=.env --exclude=node_modules --exclude=.next "$SRC/frontend/" "$DEST/frontend/"
 rsync -a --delete --chmod=o-rwx --exclude=.git --exclude=.env --exclude=__pycache__ --exclude=.pytest_cache "$SRC/backend/" "$DEST/backend/"
@@ -132,8 +146,19 @@ chown aps:aps "$DEST/infra/ctfd/setup.yaml"
 chmod 600 "$DEST/infra/ctfd/setup.yaml"
 
 # 9. start the stack, wait for the registry, push scenarios
-dc() { sudo -u aps -H docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"; }
-dc up -d --build
+# Build secrets live in an aps-only temp dir (compose and push.sh run as aps) until the scenarios are pushed.
+BUILD_SECRETS="$(mktemp -d /run/challsmith-build.XXXXXX)"
+tmp=
+trap 'rm -rf "$BUILD_SECRETS" ${tmp:+"$tmp"}' EXIT
+trap 'exit 1' INT TERM HUP
+chown aps:aps "$BUILD_SECRETS"; chmod 700 "$BUILD_SECRETS"
+creds_arg=(); [ ! -f "$CREDS" ] || creds_arg=("$CREDS")
+rc=0; python3 "$NEXUS_UTIL" "$BUILD_SECRETS" "${creds_arg[@]}" || rc=$?
+[ "$rc" -eq 0 ] || { echo "Cannot generate the Nexus build secrets (see above), aborting." >&2; exit 1; }
+chown aps:aps "$BUILD_SECRETS"/*
+# sudo resets the environment, so NEXUS_SECRETS_DIR goes through env; it is set only for the build (see infra/compose.yaml)
+dc() { sudo -u aps -H env ${NEXUS_SECRETS_DIR:+NEXUS_SECRETS_DIR="$NEXUS_SECRETS_DIR"} docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"; }
+NEXUS_SECRETS_DIR="$BUILD_SECRETS" dc up -d --build
 # a failed ctfd-setup would leave CTFd's open /setup page for the first visitor to claim admin
 rc=0; dc wait ctfd-setup >/dev/null || rc=$?
 [ "$rc" -eq 0 ] || { echo "ctfd-setup failed (exit $rc), see: docker compose -p challsmith logs ctfd-setup" >&2; exit 1; }
@@ -177,7 +202,7 @@ fetch_verified() {
   chmod 644 "$out"
 }
 
-tmp="$(mktemp -d)"; chmod 755 "$tmp"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)"; chmod 755 "$tmp"
 
 # pulumi docker plugin, installed into chall-manager's Pulumi home (volume cm-pulumi)
 if dc exec -T chall-manager pulumi plugin ls 2>/dev/null | awk -v v="$PULUMI_DOCKER_VERSION" '$1=="docker" && $2=="resource" && $3==v {f=1} END {exit !f}'; then
@@ -207,9 +232,10 @@ else
   echo "oras $ORAS_VERSION installed."
 fi
 
-# The proxy goes only to the golang build container (module download), never to a challenge.
-sudo -u aps -H env GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" HTTP_PROXY="$HTTP_PROXY" HTTPS_PROXY="$HTTPS_PROXY" NO_PROXY="$NO_PROXY_ALL" ORAS_BIN="$ORAS_BIN" \
-  "$DEST/infra/scenarios/push.sh" v1
+# No proxy for the golang build container: modules come from Nexus (login via netrc) or the official proxy.
+sudo -u aps -H env NEXUS_GOPROXY="${NEXUS_GOPROXY:-}" NEXUS_GOSUMDB="${NEXUS_GOSUMDB:-}" GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" \
+  GO_NETRC="$BUILD_SECRETS/go_netrc" ORAS_BIN="$ORAS_BIN" "$DEST/infra/scenarios/push.sh" v1
+rm -rf "$BUILD_SECRETS"
 # chall-manager caches scenarios by reference (on disk and in memory), so a re-pushed :v1 is
 # only picked up after clearing the cache and restarting it. Running instances are unaffected.
 dc exec -T chall-manager rm -rf /root/.cache/chall-manager/oci

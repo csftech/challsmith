@@ -15,7 +15,7 @@ services:
   ctfd:
     build:
       context: ./ctfd
-      # predefined proxy build args: used by RUN (git clone, pip) but not kept in the image
+      # proxy and GIT_SSL_NO_VERIFY: declared only in the plugin stage (git clone), never in the final image
       args:
         HTTP_PROXY: ${HTTP_PROXY:-}
         HTTPS_PROXY: ${HTTPS_PROXY:-}
@@ -23,6 +23,8 @@ services:
         http_proxy: ${HTTP_PROXY:-}
         https_proxy: ${HTTPS_PROXY:-}
         no_proxy: ${NO_PROXY:-}
+        GIT_SSL_NO_VERIFY: ${GIT_SSL_NO_VERIFY:-}
+      secrets: [pip_conf]
     image: challsmith/ctfd:3.8.9-cm0.10.1
     restart: unless-stopped
     ports:
@@ -140,14 +142,7 @@ services:
       context: ..
       dockerfile: backend/Dockerfile
       target: runtime
-      # predefined proxy build args: used by RUN (apk, pip) but not kept in the image
-      args:
-        HTTP_PROXY: ${HTTP_PROXY:-}
-        HTTPS_PROXY: ${HTTPS_PROXY:-}
-        NO_PROXY: ${NO_PROXY:-}
-        http_proxy: ${HTTP_PROXY:-}
-        https_proxy: ${HTTPS_PROXY:-}
-        no_proxy: ${NO_PROXY:-}
+      secrets: [nexus_apk, pip_conf]
     image: challsmith/api:0.1.0
     restart: unless-stopped
     environment:
@@ -166,13 +161,17 @@ services:
       # images the pre-release cleanup never removes (globs on repo:tag), besides the template base images
       CLEANUP_KEEP_IMAGES: ${CLEANUP_KEEP_IMAGES:-csftech/php-ext:*,golang:1.27-alpine}
       DATA_DIR: /var/lib/challsmith
-      # company proxy: only for challenge docker builds and git, never for service containers
-      UPSTREAM_HTTP_PROXY: ${HTTP_PROXY:-}
-      UPSTREAM_HTTPS_PROXY: ${HTTPS_PROXY:-}
-      UPSTREAM_NO_PROXY: ${NO_PROXY:-}
+      # Nexus package sources for challenge builds (URLs only; the login is read from the secrets mount)
+      NEXUS_APK_URL: ${NEXUS_APK_URL:-}
+      NEXUS_PYPI_URL: ${NEXUS_PYPI_URL:-}
+      NEXUS_NPM_URL: ${NEXUS_NPM_URL:-}
+      NEXUS_GOPROXY: ${NEXUS_GOPROXY:-}
+      NEXUS_GOSUMDB: ${NEXUS_GOSUMDB:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - app-data:/var/lib/challsmith
+      # writable: the pre-release cleanup may delete the Nexus credentials
+      - /etc/challsmith/secrets:/run/challsmith-secrets
     depends_on:
       app-db:
         condition: service_healthy
@@ -180,14 +179,7 @@ services:
   web:
     build:
       context: ../frontend
-      # predefined proxy build args: used by npm but not kept in the image
-      args:
-        HTTP_PROXY: ${HTTP_PROXY:-}
-        HTTPS_PROXY: ${HTTPS_PROXY:-}
-        NO_PROXY: ${NO_PROXY:-}
-        http_proxy: ${HTTP_PROXY:-}
-        https_proxy: ${HTTPS_PROXY:-}
-        no_proxy: ${NO_PROXY:-}
+      secrets: [npmrc]
     image: challsmith/web:0.1.0
     restart: unless-stopped
     environment:
@@ -199,6 +191,19 @@ services:
       - 127.0.0.1:3000:3000
     depends_on:
       - api
+
+# Nexus build secrets. install.sh points NEXUS_SECRETS_DIR at freshly generated files for its build;
+# every other compose run (exec, restart, a manual `up --build`) falls back to the committed empty
+# files, so a manual build uses the official sources: rerun install.sh to build through Nexus.
+secrets:
+  nexus_apk:
+    file: ${NEXUS_SECRETS_DIR:-./nexus-empty}/nexus_apk
+  pip_conf:
+    file: ${NEXUS_SECRETS_DIR:-./nexus-empty}/pip_conf
+  npmrc:
+    file: ${NEXUS_SECRETS_DIR:-./nexus-empty}/npmrc
+  go_netrc:
+    file: ${NEXUS_SECRETS_DIR:-./nexus-empty}/go_netrc
 
 volumes:
   app-db:
