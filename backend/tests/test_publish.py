@@ -21,10 +21,12 @@ PREFIX = "localhost:5000/challsmith"
 
 class FakeDocker:
     def __init__(self, fail_build=False):
-        self.calls, self.fail_build = [], fail_build
+        self.calls, self.fail_build, self.leak = [], fail_build, []
 
     def build(self, context_dir, tag, log, secrets=None):
         self.secrets = secrets
+        for line in self.leak:
+            log(line)
         assert (context_dir / "Dockerfile").exists()
         self.calls.append(("build", tag))
         log("step 1/1")
@@ -268,10 +270,11 @@ def _nexus_settings(monkeypatch, tmp_path, env, creds=None):
     monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
 
 
-def _publish(db):
+def _publish(db, leak=()):
     challenge_service.create_challenge(db, "c1", "php", "C")
     run_id = publish_service.start_run(db, "c1")
     docker = FakeDocker()
+    docker.leak = list(leak)
     publish_service.run_publish(factory, run_id, "c1", docker, FakeCtfd())
     db.expire_all()
     return db.get(PublishRun, run_id), docker
@@ -283,6 +286,20 @@ def test_build_log_has_no_credentials(db, monkeypatch, tmp_path):
     run, docker = _publish(db)
     assert run.status == "succeeded" and "s3cret" not in run.log
     assert "no Nexus credentials found" not in run.log and set(docker.secrets) == set(nexus_util.SECRET_IDS)
+
+
+def test_build_output_is_masked(db, monkeypatch, tmp_path):
+    _nexus_settings(monkeypatch, tmp_path, {"NEXUS_PYPI_URL": "https://n.example/pypi/simple"},
+                    "NEXUS_USER=u@x\nNEXUS_PASSWORD=p:w\n")
+    run, _ = _publish(db, ["fetch https://u%40x:p%3Aw@n.example/pypi/simple", "bad password p:w here"])
+    assert run.status == "succeeded" and "p%3Aw" not in run.log and "p:w" not in run.log and "u%40x" not in run.log
+    assert "https://***:***@n.example/pypi/simple" in run.log
+
+
+def test_unused_bad_credentials_do_not_fail_publish(db, monkeypatch, tmp_path):
+    _nexus_settings(monkeypatch, tmp_path, {}, "garbage\n")
+    run, _ = _publish(db)
+    assert run.status == "succeeded"
 
 
 def test_missing_credentials_logs_notice(db, monkeypatch, tmp_path):

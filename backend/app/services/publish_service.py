@@ -3,6 +3,7 @@ import logging
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import quote
 
 from sqlalchemy.orm import Session
 
@@ -111,7 +112,11 @@ def run_publish(
     docker: docker_client.DockerOps,
     ctfd: ctfd_client.CtfdClient,
 ) -> None:
+    masked: list[str] = []  # credential values (raw and URL-quoted) to hide from the run log
+
     def log(line: str) -> None:
+        for secret in masked:
+            line = line.replace(secret, "***")
         # shortcut: one commit per line keeps the poller current, batch if build logs get huge
         with db_factory() as s:
             publish_run_repository.append_log(s, run_id, line)
@@ -131,6 +136,13 @@ def run_publish(
             snapshot_hash, ctfd_id = challenge_service.current_hash(s, ch), ch.ctfd_id
         settings = get_settings()
         prefix = settings.registry_prefix
+        creds = None
+        if settings.nexus_env:  # a bad credentials file must not fail a publish that does not use Nexus
+            creds = nexus_util.read_credentials(Path(settings.secrets_dir) / "nexus.credentials")  # ValueError never holds secrets
+            if creds is None:
+                log("note: no Nexus credentials found, using the Nexus URLs without authentication")
+            else:
+                masked.extend(sorted({v for c in creds for v in (c, quote(c, safe=""))}, key=len, reverse=True))
         images: dict[str, str] = {}
         for svc in meta.services:
             if svc.image:
@@ -143,9 +155,6 @@ def run_publish(
                 continue
             tag = f"{prefix}/{slug}-{svc.name}:{hash_util.service_hash(files, svc.name)[:12]}"
             log(f"building {tag}")
-            creds = nexus_util.read_credentials(Path(settings.secrets_dir) / "nexus.credentials")  # ValueError never holds secrets
-            if settings.nexus_env and creds is None:
-                log("note: no Nexus credentials found, using the Nexus URLs without authentication")
             with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as sec:
                 _write_context(Path(tmp), files, svc.name)
                 secrets = nexus_util.write_secrets(Path(sec), settings.nexus_env, creds)
