@@ -291,9 +291,12 @@ def test_build_log_has_no_credentials(db, monkeypatch, tmp_path):
 def test_build_output_is_masked(db, monkeypatch, tmp_path):
     _nexus_settings(monkeypatch, tmp_path, {"NEXUS_PYPI_URL": "https://n.example/pypi/simple"},
                     "NEXUS_USER=u@x\nNEXUS_PASSWORD=p:w\n")
-    run, _ = _publish(db, ["fetch https://u%40x:p%3Aw@n.example/pypi/simple", "bad password p:w here"])
-    assert run.status == "succeeded" and "p%3Aw" not in run.log and "p:w" not in run.log and "u%40x" not in run.log
-    assert "https://***:***@n.example/pypi/simple" in run.log
+    auth = nexus_util.basic_auth(("u@x", "p:w"))
+    run, _ = _publish(db, ["fetch https://u%40x:p%3Aw@n.example/pypi/simple", "bad password p:w here",
+                           f"Authorization: Basic {auth}", "user u@x wrote /dev/null"])
+    assert run.status == "succeeded" and "p%3Aw" not in run.log and "p:w" not in run.log and auth not in run.log
+    assert "https://u%40x:***@n.example/pypi/simple" in run.log and "Authorization: Basic ***" in run.log
+    assert "user u@x wrote /dev/null" in run.log
 
 
 def test_unused_bad_credentials_do_not_fail_publish(db, monkeypatch, tmp_path):

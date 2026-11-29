@@ -142,7 +142,8 @@ def run_publish(
             if creds is None:
                 log("note: no Nexus credentials found, using the Nexus URLs without authentication")
             else:
-                forms = {v for c in creds for v in (c, quote(c, safe=""))} | {nexus_util.basic_auth(creds)}
+                # the user name stays: masking a short one like "dev" would garble paths such as /dev/null
+                forms = {creds[1], quote(creds[1], safe=""), nexus_util.basic_auth(creds)}
                 masked.extend(sorted(forms, key=len, reverse=True))
         images: dict[str, str] = {}
         for svc in meta.services:
