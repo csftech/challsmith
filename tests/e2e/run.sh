@@ -20,6 +20,7 @@ export CTFD_ADMIN_NAME CTFD_ADMIN_PASSWORD WEB_ADMIN_USER WEB_ADMIN_PASSWORD
 # Same pip_conf secret as a publish: empty unless NEXUS_PYPI_URL is set (env or challsmith.env); credentials only from $NEXUS_CREDENTIALS
 sec=$(mktemp -d)
 trap 'rm -rf "$sec"' EXIT
+trap 'exit 1' INT TERM
 NEXUS_PYPI_URL=${NEXUS_PYPI_URL:-$(sed -n 's/^NEXUS_PYPI_URL=//p' "$envfile")} \
   python3 "$repo/backend/app/utils/nexus_util.py" "$sec" ${NEXUS_CREDENTIALS:+"$NEXUS_CREDENTIALS"}
 pytests() {
