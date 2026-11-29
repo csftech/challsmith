@@ -15,7 +15,11 @@ def read_credentials(path: Path) -> tuple[str, str] | None:
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         key, sep, value = line.partition("=")
         if sep:
-            values[key.strip()] = value.strip()
+            value = value.strip()
+            # allow NEXUS_PASSWORD='p@ss' as in challsmith.env: drop one matching pair of quotes
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            values[key.strip()] = value
     for key in ("NEXUS_USER", "NEXUS_PASSWORD"):
         if not values.get(key):
             raise ValueError(f"{path}: {key} is missing or empty")

@@ -65,6 +65,14 @@ def test_read_credentials_crlf_and_spaces(tmp_path):
     assert nexus_util.read_credentials(f) == ("u", "p")
 
 
+def test_read_credentials_strips_one_pair_of_quotes(tmp_path):
+    f = tmp_path / "c"
+    f.write_text("NEXUS_USER=\"u\"\nNEXUS_PASSWORD='\"p@ss\"'\n")
+    assert nexus_util.read_credentials(f) == ("u", '"p@ss"')
+    f.write_text("NEXUS_USER='u\"\nNEXUS_PASSWORD='\n")
+    assert nexus_util.read_credentials(f) == ("'u\"", "'")
+
+
 def test_read_credentials_missing_key(tmp_path):
     f = tmp_path / "c"
     f.write_text("NEXUS_USER=u\n")
@@ -121,3 +129,11 @@ def test_write_secrets_tightens_existing_file(tmp_path):
     (tmp_path / "npmrc").chmod(0o644)
     nexus_util.write_secrets(tmp_path, {}, None)
     assert (tmp_path / "npmrc").stat().st_mode & 0o777 == 0o600
+
+
+def test_apk_nexus_lines_skip_the_logfile():
+    # apk writes its repository URLs, login included, to /var/log/apk.log unless --no-logfile
+    lines = [line for f in Path(__file__).parents[1].rglob("Dockerfile") for line in f.read_text().splitlines()
+             if '-X "$NEXUS_APK' in line]
+    assert len(lines) >= 2
+    assert all("--no-logfile" in line for line in lines), lines

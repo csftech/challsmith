@@ -21,6 +21,8 @@ COPY backend/requirements-dev.txt .
 RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
     PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements-dev.txt
 COPY backend/tests tests
+# test_nexus checks the apk lines of this Dockerfile too
+COPY backend/Dockerfile Dockerfile
 
 FROM base AS runtime
 EXPOSE 8000
