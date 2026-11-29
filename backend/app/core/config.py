@@ -21,6 +21,9 @@ class Settings:
     scenario_multi: str
     templates_dir: str
     data_dir: str
+    upstream_http_proxy: str  # Git sync only
+    upstream_https_proxy: str
+    upstream_no_proxy: str
     nexus_env: dict[str, str]
     secrets_dir: str
 
@@ -43,6 +46,9 @@ def get_settings() -> Settings:
         scenario_multi=e("SCENARIO_MULTI", "registry:5000/challsmith/scenarios/multi:v1"),
         templates_dir=e("TEMPLATES_DIR", "/app/templates"),
         data_dir=e("DATA_DIR", "/var/lib/challsmith"),
+        upstream_http_proxy=e("UPSTREAM_HTTP_PROXY", ""),
+        upstream_https_proxy=e("UPSTREAM_HTTPS_PROXY", ""),
+        upstream_no_proxy=e("UPSTREAM_NO_PROXY", ""),
         nexus_env={k: os.environ[k] for k in NEXUS_VARS if os.environ.get(k)},
         secrets_dir=e("SECRETS_DIR", "/run/challsmith-secrets"),
     )
