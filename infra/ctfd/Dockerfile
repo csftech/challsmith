@@ -2,6 +2,8 @@
 FROM alpine/git:v2.47.2 AS plugin
 # git clone is the only command that gets the company proxy. CLONE_* are not predefined proxy args
 # (those reach every RUN in every stage), so the proxy is mapped onto the clone command alone.
+# CLONE_* values are recorded in this stage's build cache metadata (never in the final image; the pre-release
+# cleanup prunes the cache), so prefer a proxy URL without an embedded login.
 ARG CLONE_HTTP_PROXY CLONE_HTTPS_PROXY CLONE_NO_PROXY GIT_SSL_NO_VERIFY
 # git skips TLS checks whenever GIT_SSL_NO_VERIFY is set at all (even empty), so keep it only for "true"
 RUN [ "$GIT_SSL_NO_VERIFY" = true ] || unset GIT_SSL_NO_VERIFY; \
