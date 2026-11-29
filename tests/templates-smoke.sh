@@ -9,14 +9,20 @@ cleanup() {
   docker ps -aq --filter "label=cs-smoke=$sfx" | xargs -r docker rm -f >/dev/null 2>&1
   docker network rm "$net" >/dev/null 2>&1
   docker images -q --filter "label=cs-smoke=$sfx" | xargs -r docker rmi -f >/dev/null 2>&1
+  rm -rf "$sec"
 }
+sec=$(mktemp -d)
 trap cleanup EXIT INT TERM
 docker network create "$net" >/dev/null
+
+# Same build secrets as a publish: empty files unless NEXUS_* is set (credentials only from $NEXUS_CREDENTIALS)
+python3 "$repo/backend/app/utils/nexus_util.py" "$sec" ${NEXUS_CREDENTIALS:+"$NEXUS_CREDENTIALS"} || exit 1
 
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 build() { # template service -> image name
-  docker build -q --label "cs-smoke=$sfx" -t "cs-smoke-$1-$2:$sfx" "$repo/backend/templates/$1/$2" >/dev/null
+  docker build -q --secret id=nexus_apk,src="$sec/nexus_apk" --secret id=pip_conf,src="$sec/pip_conf" \
+    --secret id=npmrc,src="$sec/npmrc" --secret id=go_netrc,src="$sec/go_netrc" --label "cs-smoke=$sfx" -t "cs-smoke-$1-$2:$sfx" "$repo/backend/templates/$1/$2" >/dev/null
 }
 run() { # name image [extra docker args]
   n=$1; i=$2; shift 2
