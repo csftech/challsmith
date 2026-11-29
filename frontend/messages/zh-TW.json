@@ -242,6 +242,7 @@
     "step2": "刪除 CTFd 中所有非管理者的使用者與其紀錄",
     "step3": "清除 web app 的登入 session",
     "step4": "移除下列未使用的 image 與 registry tag，清掉 build cache 與匿名 volume，並整理 registry（會短暫重啟）",
+    "step5": "刪除 Nexus 帳密檔，匯出的 VM 映像檔就不會包含帳密",
     "unused": "未使用的 image",
     "summary": "將移除 {images} 個 image（最多釋放 {size}，這是各 image 大小相加，共用的 layer 會重複計算）與 {tags} 個 registry tag。清理時會在關閉 instance 之後重新計算一次。",
     "untagged": "未標記 {id}",
@@ -253,7 +254,11 @@
     "listSep": "、",
     "confirm": "請輸入 CLEANUP 以確認",
     "run": "執行清理",
-    "done": "已完成：關閉 {instances} 個 instance，移除 {containers} 個 container 與 {networks} 個 network，刪除 {users} 位使用者，清除 {sessions} 個 session，移除 {images} 個 image 與 {tags} 個 registry tag（最多 {size}）。即將回到登入頁。",
+    "done": "已完成：關閉 {instances} 個 instance，移除 {containers} 個 container 與 {networks} 個 network，刪除 {users} 位使用者，清除 {sessions} 個 session，移除 {images} 個 image 與 {tags} 個 registry tag（最多 {size}），Nexus 帳密：{nexus}。即將回到登入頁。",
+    "nexus": {
+      "deleted": "已刪除",
+      "absent": "原本就沒有"
+    },
     "reason": {
       "inUse": "container 使用中",
       "ctfd": "CTFd 題目使用中",

@@ -1,7 +1,9 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.repositories import publish_run_repository, setting_repository
 from app.services import auth_service, image_cleanup_service
 from app.services.errors import BadGateway, Conflict
@@ -57,7 +59,7 @@ def reset_instances(cm, docker, log) -> tuple[int, int, int]:
 
 
 def run_cleanup(db: Session, cm, ctfd, docker, registry, log) -> dict:
-    """Instances, leftover scenario containers/networks, trainee users, web sessions, then unused images;
+    """Instances, leftover scenario containers/networks, trainee users, web sessions, then unused images, then the Nexus credentials file;
     stops at the first failure. Refused while a publish runs; publishes are refused while it runs."""
     try:
         _begin(db)
@@ -90,5 +92,13 @@ def _run(db: Session, cm, ctfd, docker, registry, log) -> dict:
     except Exception as e:
         log(f"failed: {e}")
         raise BadGateway(f"cleanup stopped at unused images: {e}", code="cleanup_failed")
+    try:
+        gone = Path(get_settings().secrets_dir, "nexus.credentials")
+        nexus = "deleted" if gone.exists() else "absent"
+        gone.unlink(missing_ok=True)
+        log(f"Nexus credentials: {nexus}")
+    except OSError as e:
+        log(f"failed: {e}")
+        raise BadGateway(f"cleanup stopped at the Nexus credentials: {e}", code="cleanup_failed")
     return {"instances": instances, "containers": containers, "networks": networks, "users": len(trainees),
-            "sessions": sessions, **images}
+            "sessions": sessions, **images, "nexus_credentials": nexus}

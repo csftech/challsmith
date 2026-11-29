@@ -16,6 +16,7 @@ type Result = {
   images: number;
   registry_tags: number;
   reclaimed_bytes: number;
+  nexus_credentials: "deleted" | "absent";
 };
 type Plan = {
   images: { ref: string; id: string; size: number }[];
@@ -100,6 +101,7 @@ export default function Cleanup() {
           <li>{t("step2")}</li>
           <li>{t("step3")}</li>
           <li>{t("step4")}</li>
+          <li>{t("step5")}</li>
         </ul>
         <h2>{t("unused")}</h2>
         {planError && <div className="error">{planError}</div>}
@@ -142,6 +144,7 @@ export default function Cleanup() {
               images: result.images,
               tags: result.registry_tags,
               size: mb(result.reclaimed_bytes),
+              nexus: t(`nexus.${result.nexus_credentials}`),
             })}
           </p>
         )}

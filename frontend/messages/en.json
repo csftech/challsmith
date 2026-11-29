@@ -242,6 +242,7 @@
     "step2": "Deletes every non-admin user in CTFd and their records",
     "step3": "Clears web app login sessions",
     "step4": "Removes the unused images and registry tags listed below, clears the build cache and anonymous volumes, and compacts the registry (it restarts briefly)",
+    "step5": "Deletes the Nexus credentials file so the exported VM image never contains it",
     "unused": "Unused images",
     "summary": "{images} images will be removed (up to {size} freed; this adds up image sizes, so shared layers are counted more than once) along with {tags} registry tags. The list is computed again after instances are stopped.",
     "untagged": "untagged {id}",
@@ -253,7 +254,11 @@
     "listSep": ", ",
     "confirm": "Type CLEANUP to confirm",
     "run": "Run cleanup",
-    "done": "Done: stopped {instances} instances, removed {containers} containers and {networks} networks, deleted {users} users, cleared {sessions} sessions, removed {images} images and {tags} registry tags (up to {size}). Returning to the login page.",
+    "done": "Done: stopped {instances} instances, removed {containers} containers and {networks} networks, deleted {users} users, cleared {sessions} sessions, removed {images} images and {tags} registry tags (up to {size}), Nexus credentials: {nexus}. Returning to the login page.",
+    "nexus": {
+      "deleted": "deleted",
+      "absent": "none found"
+    },
     "reason": {
       "inUse": "in use by a container",
       "ctfd": "used by a CTFd challenge",
