@@ -142,6 +142,26 @@ def test_cleanup_without_credentials(db, secrets):
     assert out["nexus_credentials"] == "absent"
 
 
+def test_failed_step_still_deletes_credentials(db, secrets):
+    (secrets / "nexus.credentials").write_text("NEXUS_USER=u")
+    with pytest.raises(BadGateway, match="ctfd down"):
+        cleanup_service.run_cleanup(db, FakeCm(), FakeCtfd(fail=True), FakeDocker(), FakeRegistry(), lambda _: None)
+    assert not (secrets / "nexus.credentials").exists()
+
+
+def test_credentials_delete_failure_is_reported(db, secrets, monkeypatch):
+    (secrets / "nexus.credentials").write_text("NEXUS_USER=u")
+
+    def boom(self):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(cleanup_service.Path, "unlink", boom)
+    with pytest.raises(BadGateway, match="Nexus credentials: .*read-only"):
+        cleanup_service.run_cleanup(db, FakeCm(), FakeCtfd(), FakeDocker(), FakeRegistry(), lambda _: None)
+    with pytest.raises(BadGateway, match="ctfd down"):  # the original error wins over the delete failure
+        cleanup_service.run_cleanup(db, FakeCm(), FakeCtfd(fail=True), FakeDocker(), FakeRegistry(), lambda _: None)
+
+
 def test_cli_dry_run_keeps_credentials(monkeypatch, capsys, secrets):
     from app.cli import cleanup as cli
 

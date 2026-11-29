@@ -72,7 +72,7 @@ def run_cleanup(db: Session, cm, ctfd, docker, registry, log) -> dict:
         _end(db)
 
 
-def _run(db: Session, cm, ctfd, docker, registry, log) -> dict:
+def _steps(db: Session, cm, ctfd, docker, registry, log) -> dict:
     try:
         instances, containers, networks = reset_instances(cm, docker, log)
         trainees = [u["id"] for u in ctfd.list_users() if ctfd.get_user(u["id"])["type"] != "admin"]
@@ -92,13 +92,32 @@ def _run(db: Session, cm, ctfd, docker, registry, log) -> dict:
     except Exception as e:
         log(f"failed: {e}")
         raise BadGateway(f"cleanup stopped at unused images: {e}", code="cleanup_failed")
+    return {"instances": instances, "containers": containers, "networks": networks, "users": len(trainees),
+            "sessions": sessions, **images}
+
+
+def _drop_credentials(log) -> str:
     try:
-        gone = Path(get_settings().secrets_dir, "nexus.credentials")
-        nexus = "deleted" if gone.exists() else "absent"
-        gone.unlink(missing_ok=True)
-        log(f"Nexus credentials: {nexus}")
+        Path(get_settings().secrets_dir, "nexus.credentials").unlink()
+        nexus = "deleted"
+    except FileNotFoundError:
+        nexus = "absent"
+    log(f"Nexus credentials: {nexus}")
+    return nexus
+
+
+def _run(db: Session, cm, ctfd, docker, registry, log) -> dict:
+    """The credentials go even when a step fails: the exported VM image must never hold them."""
+    try:
+        out = _steps(db, cm, ctfd, docker, registry, log)
+    except BaseException:
+        try:
+            _drop_credentials(log)
+        except OSError as e:
+            log(f"failed to delete the Nexus credentials: {e}")
+        raise
+    try:
+        return {**out, "nexus_credentials": _drop_credentials(log)}
     except OSError as e:
         log(f"failed: {e}")
         raise BadGateway(f"cleanup stopped at the Nexus credentials: {e}", code="cleanup_failed")
-    return {"instances": instances, "containers": containers, "networks": networks, "users": len(trainees),
-            "sessions": sessions, **images, "nexus_credentials": nexus}
