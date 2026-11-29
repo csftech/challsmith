@@ -4,3 +4,4 @@
 !backend/
 backend/**/__pycache__
 backend/**/.pytest_cache
+nexus.credentials
