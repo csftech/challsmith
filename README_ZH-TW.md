@@ -78,7 +78,7 @@ Docker Hub 的 image 仍然透過 proxy 與 `DOCKER_REGISTRY_MIRROR` 拉取，�
 - 在 `challsmith.env` 設定 `NEXUS_APK_URL`、`NEXUS_PYPI_URL`、`NEXUS_NPM_URL`、`NEXUS_GOPROXY`、`NEXUS_GOSUMDB` 其中需要的項目（見 `challsmith.env.example`）。網址不含帳密，而且 `NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB` 的優先順序高於 `GOPROXY` 與 `GOSUMDB`。
 - 帳密放在 `challsmith.env` 旁邊的 `nexus.credentials`（複製 `nexus.credentials.example`），共兩行：`NEXUS_USER=` 與 `NEXUS_PASSWORD=`。Nexus 不需要登入時，不放這個檔案即可。`sudo ./install.sh` 會把它移到 `/etc/challsmith/secrets/nexus.credentials`（目錄 `0700`、檔案 `0600`、擁有者 root），並刪除 repo 裡的那一份，也不會放進 `/opt/challsmith`。repo 裡沒有新檔案時，沿用已存放的那一份。
 - `GIT_SSL_NO_VERIFY=true` 會讓 CTFd plugin 的 `git clone` 略過 TLS 憑證檢查，適用於 proxy 使用自簽憑證的環境。
-- 目前不支援內部 CA。公司 Nexus 的憑證如果由內部 CA 簽發，stock image 裡的 apk、pip、npm 與 Go 會拒絕它，build 就會失敗。
+- apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 是例外，它拒絕經由 http 送出帳密，所以需要登入的 http Nexus 無法提供 Go 模組，要改用 https 的 Nexus，或讓它的 Go 倉庫允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前也不支援。
 - 公司 proxy 現在只用於 `docker pull`、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`UPSTREAM_*` 變數）。題目的 build 不再帶 proxy。
 
 需要 Docker Engine 27 以上，因為 build 是用 BuildKit secret 傳遞帳密。`install.sh` 會檢查版本，也會檢查 `docker buildx` 是否可用。
