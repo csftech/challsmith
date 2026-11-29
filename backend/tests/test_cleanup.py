@@ -141,7 +141,6 @@ def test_cli_instances_only_never_touches_ctfd_or_sessions(monkeypatch, capsys):
     class S:
         chall_manager_url = ctfd_url = "http://x"
         ctfd_admin_name = ctfd_admin_password = "x"
-        upstream_http_proxy = upstream_https_proxy = upstream_no_proxy = ""
 
     cm.close = lambda: None
     monkeypatch.setattr(cli, "get_settings", lambda: S)

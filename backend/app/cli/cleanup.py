@@ -50,7 +50,7 @@ def main(argv=None) -> int:
     cm = registry = None
     try:
         s = get_settings()
-        docker = docker_client.DockerOps(s.upstream_http_proxy, s.upstream_https_proxy, s.upstream_no_proxy)
+        docker = docker_client.DockerOps()
         if not args.instances_only:
             ctfd = ctfd_client.CtfdClient(s.ctfd_url, s.ctfd_admin_name, s.ctfd_admin_password)
             registry = registry_client.RegistryClient(s.registry_url)
