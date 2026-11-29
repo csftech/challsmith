@@ -50,13 +50,13 @@ If you change the CTFd admin password in CTFd, change `CTFD_ADMIN_PASSWORD` in `
 
 ### Company network
 
-Ubuntu apt, Docker Hub, pip, npm, apk, Go modules and the GitHub release downloads all go through company proxies. Set these in `challsmith.env`:
+On the host, apt and the GitHub release downloads go through the company proxy, and the Docker daemon pulls images through it (or through `DOCKER_REGISTRY_MIRROR`). Beyond that the proxy is used only for the `git clone` of the CTFd plugin (`CLONE_*` build args, `GIT_SSL_NO_VERIFY`) and the web app's Git sync (`UPSTREAM_*`). The packages that image builds install (apk, pip, npm, Go modules) never go through the proxy: they come from Nexus when it is configured (see below), otherwise they need direct internet access, so inside the company network configure Nexus. Set these in `challsmith.env`:
 
 | Key | Purpose |
 |---|---|
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon, the GitHub release downloads of the Pulumi plugin and oras, and the golang build container of the scenarios. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the GitHub release downloads of the Pulumi plugin and oras, the `git clone` of the CTFd plugin and the web app's Git sync. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
 | `DOCKER_REGISTRY_MIRROR` | Docker Hub proxy address, written to `registry-mirrors` in `/etc/docker/daemon.json`. |
-| `GOPROXY` | The company Go module mirror (Artifactory or Nexus style), for example `https://artifactory.example/api/go/go-remote`. Used when building the scenarios. If the mirror host is internal, add it to `NO_PROXY`. |
+| `GOPROXY` | The company Go module mirror (Artifactory or Nexus style), for example `https://artifactory.example/api/go/go-remote`. Used when building the scenarios, which reach it directly (never through the proxy); `NEXUS_GOPROXY` wins over it. |
 | `GOSUMDB` | Optional checksum database, for example `sum.golang.org https://<mirror>/sumdb/sum.golang.org` when the mirror proxies it, or `off` only if the company requires it. Empty keeps Go's default. |
 
 With a mirror in `GOPROXY`, nothing in the scenario build needs `storage.googleapis.com` (the public proxy redirects some modules there, a mirror does not). The build container also runs with `GOTOOLCHAIN=local`, so Go never downloads a toolchain: a `go.mod` newer than the `golang:1.27-alpine` image fails the build instead. On the dev VM only (not part of the install), a native `go` older than `go.mod` downloads a toolchain for `go test`, which also goes to `storage.googleapis.com`; use the golang container shown below instead.
@@ -78,6 +78,7 @@ Docker Hub images are still pulled through the proxy and `DOCKER_REGISTRY_MIRROR
 - In `challsmith.env`, set any of `NEXUS_APK_URL`, `NEXUS_PYPI_URL`, `NEXUS_NPM_URL`, `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` (see `challsmith.env.example`). The URLs carry no login. `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` win over `GOPROXY` and `GOSUMDB`.
 - Put the login in `nexus.credentials` next to `challsmith.env` (copy `nexus.credentials.example`): two lines, `NEXUS_USER=` and `NEXUS_PASSWORD=`. Leave the file out if your Nexus needs no login. `sudo ./install.sh` moves it to `/etc/challsmith/secrets/nexus.credentials` (directory `0700`, file `0600`, owner root): the copy in the repository is deleted, and nothing goes to `/opt/challsmith`. Without a new file in the repository, the stored one stays.
 - `GIT_SSL_NO_VERIFY=true` makes the `git clone` of the CTFd plugin skip the TLS check, for a proxy with its own certificate.
+- An internal CA is not supported yet: if the company Nexus uses a certificate from an internal CA, apk, pip, npm and Go in the stock images reject it, and the builds fail.
 - The company proxy now serves only `docker pull` and that `git clone` of the CTFd plugin, plus the web app's own Git sync (the `UPSTREAM_*` variables). Challenge builds no longer get it.
 
 Docker Engine 27 or newer is required (`install.sh` checks it, and checks for `docker buildx`), because the builds pass the login as BuildKit secrets.
@@ -170,6 +171,7 @@ Before exporting the VM for trainees, open the Cleanup page of the web app and t
 - every CTFd user that is not an admin;
 - every web app session, so you are logged out;
 - every Docker image and local-registry tag that nothing needs, then the build cache and unused anonymous volumes (named volumes stay). The registry is garbage-collected afterwards so the space is really freed; it is stopped for a moment while that runs.
+- the Nexus login, `/etc/challsmith/secrets/nexus.credentials`.
 
 These images and registry tags are always kept:
 
