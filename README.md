@@ -35,7 +35,7 @@ The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0) and are buil
 
 ## Install
 
-You need an Ubuntu 26.04 Desktop VM with internet access, directly or through the company proxies.
+You need an Ubuntu 26.04 Desktop VM with internet access, directly or through the company proxies, and Docker Engine 27 or newer (the installer installs Docker and stops if the engine is older or `docker buildx` is missing).
 
 1. Copy the repository to the VM, then `cp challsmith.env.example challsmith.env` and edit it. The CTFd admin name, email and password are required, and so is `WEB_ADMIN_PASSWORD`, the password of the web app (`WEB_ADMIN_USER` is its user name, default `admin`). `CTFD_SECRET_KEY`, `CTFD_DB_PASSWORD` and `APP_DB_PASSWORD` (the web app's PostgreSQL) are generated when left empty. The web app signs in to CTFd with the CTFd admin account. `CM_MANA_TOTAL` is the per-user mana limit (default 0, unlimited; see below).
 2. Run `sudo ./install.sh`. It is safe to re-run. It installs Docker, writes the Docker daemon proxy settings, creates the users `aps` (docker group) and `ops` (an existing `ops` is removed from the docker, sudo, adm and lxd groups), installs the `ops` firewall, copies the repository to `/opt/challsmith` (`frontend/` and `backend/` are mirrored exactly, so files removed from the repository are removed there too), starts the compose project, builds and pushes the scenarios, and installs Burp Suite (PortSwigger's merged installer, pinned by `BURP_VERSION` and verified by SHA-256). On first launch Burp asks whether to use Professional or Community; trainees choose Community (no licence needed). Installs from before this lived in `/opt/BurpSuiteCommunity`, which the installer leaves alone and you can delete.
@@ -50,13 +50,13 @@ If you change the CTFd admin password in CTFd, change `CTFD_ADMIN_PASSWORD` in `
 
 ### Company network
 
-Ubuntu apt, Docker Hub, pip, npm, apk, Go modules and the GitHub release downloads all go through company proxies. Set these in `challsmith.env`:
+On the host, apt and the GitHub release downloads go through the company proxy, and the Docker daemon pulls images through it (or through `DOCKER_REGISTRY_MIRROR`). Beyond that the proxy is used only for the `git clone` of the CTFd plugin (`CLONE_*` build args, `GIT_SSL_NO_VERIFY`) and the web app's Git sync (`UPSTREAM_*`). The packages that image builds install (apk, pip, npm, Go modules) never go through the proxy: they come from Nexus when it is configured (see below), otherwise they need direct internet access, so inside the company network configure Nexus. Set these in `challsmith.env`:
 
 | Key | Purpose |
 |---|---|
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon, the GitHub release downloads of the Pulumi plugin and oras, and the golang build container of the scenarios. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the GitHub release downloads of the Pulumi plugin and oras, the `git clone` of the CTFd plugin and the web app's Git sync. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
 | `DOCKER_REGISTRY_MIRROR` | Docker Hub proxy address, written to `registry-mirrors` in `/etc/docker/daemon.json`. |
-| `GOPROXY` | The company Go module mirror (Artifactory or Nexus style), for example `https://artifactory.example/api/go/go-remote`. Used when building the scenarios. If the mirror host is internal, add it to `NO_PROXY`. |
+| `GOPROXY` | The company Go module mirror (Artifactory or Nexus style), for example `https://artifactory.example/api/go/go-remote`. Used when building the scenarios, which reach it directly (never through the proxy); `NEXUS_GOPROXY` wins over it. |
 | `GOSUMDB` | Optional checksum database, for example `sum.golang.org https://<mirror>/sumdb/sum.golang.org` when the mirror proxies it, or `off` only if the company requires it. Empty keeps Go's default. |
 
 With a mirror in `GOPROXY`, nothing in the scenario build needs `storage.googleapis.com` (the public proxy redirects some modules there, a mirror does not). The build container also runs with `GOTOOLCHAIN=local`, so Go never downloads a toolchain: a `go.mod` newer than the `golang:1.27-alpine` image fails the build instead. On the dev VM only (not part of the install), a native `go` older than `go.mod` downloads a toolchain for `go test`, which also goes to `storage.googleapis.com`; use the golang container shown below instead.
@@ -70,6 +70,18 @@ To override the download, set `PULUMI_DOCKER_PLUGIN` or `ORAS_TARBALL` to a diff
 The plugin version is read from `infra/scenarios/go.mod` (pulumi-docker v5.3.0), and a plugin you supply yourself must be that version.
 
 The php-fpm base images that need PECL extensions are not built here, because the company has no PECL proxy. Build them outside and pull them through the Docker Hub proxy.
+
+### Nexus package sources
+
+Docker Hub images are still pulled through the proxy and `DOCKER_REGISTRY_MIRROR`, but the packages that image builds install (apk, pip, npm, Go modules) can come from the company Nexus instead of the official sources. Everything here is optional: with none of it set, builds use the official sources as before.
+
+- In `challsmith.env`, set any of `NEXUS_APK_URL`, `NEXUS_PYPI_URL`, `NEXUS_NPM_URL`, `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` (see `challsmith.env.example`). The URLs carry no login. `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` win over `GOPROXY` and `GOSUMDB`.
+- Put the login in `nexus.credentials` next to `challsmith.env` (copy `nexus.credentials.example`): two lines, `NEXUS_USER=` and `NEXUS_PASSWORD=`. Leave the file out if your Nexus needs no login. `sudo ./install.sh` moves it to `/etc/challsmith/secrets/nexus.credentials` (directory `0700`, file `0600`, owner root): the copy in the repository is deleted, and nothing goes to `/opt/challsmith`. Without a new file in the repository, the stored one stays.
+- `GIT_SSL_NO_VERIFY=true` makes the `git clone` of the CTFd plugin skip the TLS check, for a proxy with its own certificate.
+- A plain-http Nexus works for apk, pip and npm (over http the login travels unencrypted on the company network). Go is the exception: it refuses to send a login over http, so Go modules can't come from an http Nexus that requires a login; use an https Nexus or anonymous read for its Go repositories. A Nexus whose certificate comes from an internal CA is not supported yet.
+- The company proxy now serves only `docker pull` and that `git clone` of the CTFd plugin, plus the web app's own Git sync (the `UPSTREAM_*` variables). Challenge builds no longer get it.
+
+Docker Engine 27 or newer is required (`install.sh` checks it, and checks for `docker buildx`), because the builds pass the login as BuildKit secrets.
 
 ## Authoring challenges
 
@@ -99,6 +111,31 @@ A challenge is `draft` (never published), `modified` (changed since the last pub
 | `python-flask` | single | Python 3.15 and Flask web app, one container |
 | `node-nextjs` | single | Next.js 16 App Router app on Node.js 26, one container |
 | `tcp` | single | TCP service served by socat, one container, category Pwn |
+
+### Using Nexus in your own Dockerfile
+
+Publishing passes four BuildKit secrets to every service build: `nexus_apk`, `pip_conf`, `npmrc` and `go_netrc`. They are empty when Nexus is not configured, so the same `Dockerfile` also builds with the official sources. A secret exists only while its `RUN` executes, so the login never reaches a layer, `docker history` or the publish log. To use it in your own install step, mount the secret on that `RUN` and point the tool at it on the same line, as the templates do:
+
+```dockerfile
+# pip
+RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
+    PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements.txt
+# npm
+RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
+# Go (set GOPROXY and GOSUMDB to the Nexus URLs yourself, without a login)
+RUN --mount=type=secret,id=go_netrc,required=false,mode=0444 \
+    NETRC=/run/secrets/go_netrc go build ./...
+# apk: NEXUS_APK is the repository root; see backend/templates/tcp/app/Dockerfile for the full RUN
+# --no-logfile keeps the login out of /var/log/apk.log (apk 3, Alpine 3.23 and later; older apk keeps no log, drop the flag there)
+RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
+    set -- socat; \
+    if [ -z "${NEXUS_APK:-}" ]; then apk add --no-cache "$@"; \
+    else v="$(cut -d. -f1,2 /etc/alpine-release)"; \
+      apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
+```
+
+Keep `required=false,mode=0444`: the first lets the build run when no secret is given, the second lets any `USER` read it. A step that does not mount a secret goes to the official sources and fails inside the company network.
 
 ### PHP challenges with PECL extensions
 
@@ -134,6 +171,7 @@ Before exporting the VM for trainees, open the Cleanup page of the web app and t
 - every CTFd user that is not an admin;
 - every web app session, so you are logged out;
 - every Docker image and local-registry tag that nothing needs, then the build cache and unused anonymous volumes (named volumes stay). The registry is garbage-collected afterwards so the space is really freed; it is stopped for a moment while that runs.
+- the Nexus login, `/etc/challsmith/secrets/nexus.credentials`.
 
 These images and registry tags are always kept:
 
@@ -209,6 +247,8 @@ tests/e2e/run.sh
 
 The runner's pip gets its proxy from the `proxies` section of the Docker client config (`~/.docker/config.json`) of `aps`. If you set one there, its `noProxy` must include `localhost` and `127.0.0.1`, otherwise the tests send CTFd traffic to the proxy.
 
+The runner mounts a `pip_conf` build secret into its pip container, generated like the one a publish uses: it is empty unless `NEXUS_PYPI_URL` is set (in the environment or `challsmith.env`), and a login is read only from the file named by `NEXUS_CREDENTIALS`.
+
 The `ops` isolation check runs as root. It fails if `ops` can connect to any service or instance container, to chall-manager, to the registry or to the web app on 127.0.0.1:3000, if `aps` cannot reach the web app, if a container on a temporary `challenge-isocheck` network can reach any platform service, or if `ops` cannot reach CTFd and the published instance ports:
 
 ```
@@ -247,3 +287,4 @@ The Pulumi logs are in the `cm-pulumi` volume, mounted at `/var/lib/pulumi` in c
 - Web app login: one account from `challsmith.env`, checked in constant time. A session is a random token in an `HttpOnly`, `SameSite=Strict` cookie that lasts 12 hours, and only its BLAKE3 hash is stored, so the database cannot be used to log in. The browser talks only to `web`, which calls `api` for it, and `api` checks the session on every endpoint except login, so `web` is not the only guard. Writes need an `Origin` whose host equals the request's `Host`, and that `Host` must be in `WEB_ALLOWED_HOSTS` (a request with any other `Host` is refused), and the `/api/auth/*` routes cannot be reached from the browser.
 - `api` mounts `docker.sock`, so a login to the web app is root-equivalent on the VM. The firewall therefore blocks `ops` from port 3000 as well, and if the firewall fails to load, the `ops` account stays expired.
 - The firewall relies on Docker's userland proxy (the default). With `"userland-proxy": false` in `daemon.json`, loopback traffic to published ports is routed into the bridges and `ops` loses CTFd too, so keep the default.
+- Nexus login: stored only in `/etc/challsmith/secrets/nexus.credentials` (root, `0600`), never in `challsmith.env`, `/opt/challsmith`, an image layer, a build argument or the publish log. The cleanup deletes the file, so a later build needs the file back and `sudo ./install.sh`. The compose build secrets default to empty files, so a manual `docker compose up --build` builds from the official sources: run `sudo ./install.sh` to apply Nexus.

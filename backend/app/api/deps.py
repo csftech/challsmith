@@ -25,8 +25,7 @@ def require_session(
 
 
 def get_docker_ops() -> docker_client.DockerOps:
-    s = get_settings()
-    return docker_client.DockerOps(s.upstream_http_proxy, s.upstream_https_proxy, s.upstream_no_proxy)
+    return docker_client.DockerOps()
 
 
 @functools.lru_cache  # one logged-in session per process: CTFd throttles logins

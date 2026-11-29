@@ -35,7 +35,7 @@ Ubuntu 26.04 VM
 
 ## 安裝
 
-需要一台 Ubuntu 26.04 Desktop VM，能直接或經由公司 proxy 連上網路。
+需要一台 Ubuntu 26.04 Desktop VM，能直接或經由公司 proxy 連上網路，並需要 Docker Engine 27 以上（安裝程式會安裝 Docker，引擎版本較舊或沒有 `docker buildx` 時會停止）。
 
 1. 把 repo 複製到 VM，執行 `cp challsmith.env.example challsmith.env` 後編輯。CTFd 管理者的名稱、email 與密碼必填，web app 的密碼 `WEB_ADMIN_PASSWORD` 也必填（`WEB_ADMIN_USER` 是它的帳號，預設為 `admin`）。`CTFD_SECRET_KEY`、`CTFD_DB_PASSWORD` 與 `APP_DB_PASSWORD`（web app 的 PostgreSQL）留空時會自動產生。web app 以 CTFd 的管理者帳號登入 CTFd。`CM_MANA_TOTAL` 是每位使用者的 mana 上限，預設為 0，代表不限制（見下方說明）。
 2. 執行 `sudo ./install.sh`，可以重複執行。它會安裝 Docker、寫入 Docker daemon 的 proxy 設定、建立使用者 `aps`（docker 群組）與 `ops`（已存在的 `ops` 會被移出 docker、sudo、adm 與 lxd 群組）、安裝 `ops` 的防火牆、把 repo 複製到 `/opt/challsmith`（`frontend/` 與 `backend/` 會完全同步，repo 刪掉的檔案在那裡也會刪掉）、啟動 compose 專案、build 並推送 scenario，最後安裝 Burp Suite（PortSwigger 的合併版安裝程式，版本由 `BURP_VERSION` 固定，並以 SHA-256 驗證）。第一次開啟時，Burp 會讓使用者選擇 Professional 或 Community，新人選 Community 即可，不需要授權。舊版安裝在 `/opt/BurpSuiteCommunity`，安裝程式不會動它，可以自行刪除。
@@ -50,13 +50,13 @@ Ubuntu 26.04 VM
 
 ### 公司網路
 
-Ubuntu apt、Docker Hub、pip、npm、apk、Go module 與 GitHub release 的下載，在公司內都要經過 proxy。請在 `challsmith.env` 設定：
+主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它（或 `DOCKER_REGISTRY_MIRROR`）拉取 image。除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy，有設定 Nexus 時從 Nexus 取得（見下文），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
 
 | 設定 | 用途 |
 |---|---|
-| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon、從 GitHub release 下載 Pulumi plugin 與 oras，以及 build scenario 的 golang 容器。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
+| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、從 GitHub release 下載 Pulumi plugin 與 oras、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
 | `DOCKER_REGISTRY_MIRROR` | Docker Hub proxy 位址，寫入 `/etc/docker/daemon.json` 的 `registry-mirrors`。 |
-| `GOPROXY` | 公司的 Go module mirror（Artifactory 或 Nexus 類型），例如 `https://artifactory.example/api/go/go-remote`，build scenario 時使用。如果 mirror 的主機在內網，請把它加進 `NO_PROXY`。 |
+| `GOPROXY` | 公司的 Go module mirror（Artifactory 或 Nexus 類型），例如 `https://artifactory.example/api/go/go-remote`，build scenario 時直接連線使用，不經過 proxy。`NEXUS_GOPROXY` 的優先順序比它高。 |
 | `GOSUMDB` | 選填的 checksum 資料庫，例如 mirror 有代理時可設為 `sum.golang.org https://<mirror>/sumdb/sum.golang.org`，只有公司要求時才設為 `off`。留空則使用 Go 的預設值。 |
 
 `GOPROXY` 指向 mirror 時，build scenario 的過程不需要連到 `storage.googleapis.com`（公開的 proxy 會把部分 module 轉址到那裡，mirror 不會）。build 容器也以 `GOTOOLCHAIN=local` 執行，Go 不會下載 toolchain，所以 `go.mod` 比 `golang:1.27-alpine` image 新時，build 會直接失敗。只有在開發用 VM 上（不屬於安裝流程），本機的 `go` 若比 `go.mod` 舊，執行 `go test` 會下載 toolchain，這個下載同樣會連到 `storage.googleapis.com`，請改用下方的 golang 容器。
@@ -70,6 +70,18 @@ proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有
 plugin 版本從 `infra/scenarios/go.mod` 讀取（pulumi-docker v5.3.0），自行提供的 plugin 也必須是這個版本。
 
 需要 PECL extension 的 php-fpm base image 不在這裡 build，因為公司內沒有 PECL proxy。請在公司外先包好，再透過 Docker Hub proxy 拉取。
+
+### Nexus 套件來源
+
+Docker Hub 的 image 仍然透過 proxy 與 `DOCKER_REGISTRY_MIRROR` 拉取，但 image build 時安裝的套件（apk、pip、npm、Go module）可以改從公司的 Nexus 取得，不必連官方來源。這些設定都是選填，全部不設定時，build 與以前一樣使用官方來源。
+
+- 在 `challsmith.env` 設定 `NEXUS_APK_URL`、`NEXUS_PYPI_URL`、`NEXUS_NPM_URL`、`NEXUS_GOPROXY`、`NEXUS_GOSUMDB` 其中需要的項目（見 `challsmith.env.example`）。網址不含帳密，而且 `NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB` 的優先順序高於 `GOPROXY` 與 `GOSUMDB`。
+- 帳密放在 `challsmith.env` 旁邊的 `nexus.credentials`（複製 `nexus.credentials.example`），共兩行：`NEXUS_USER=` 與 `NEXUS_PASSWORD=`。Nexus 不需要登入時，不放這個檔案即可。`sudo ./install.sh` 會把它移到 `/etc/challsmith/secrets/nexus.credentials`（目錄 `0700`、檔案 `0600`、擁有者 root），並刪除 repo 裡的那一份，也不會放進 `/opt/challsmith`。repo 裡沒有新檔案時，沿用已存放的那一份。
+- `GIT_SSL_NO_VERIFY=true` 會讓 CTFd plugin 的 `git clone` 略過 TLS 憑證檢查，適用於 proxy 使用自簽憑證的環境。
+- apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 是例外，它拒絕經由 http 送出帳密，所以需要登入的 http Nexus 無法提供 Go 模組，要改用 https 的 Nexus，或讓它的 Go 倉庫允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前也不支援。
+- 公司 proxy 現在只用於 `docker pull`、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`UPSTREAM_*` 變數）。題目的 build 不再帶 proxy。
+
+需要 Docker Engine 27 以上，因為 build 是用 BuildKit secret 傳遞帳密。`install.sh` 會檢查版本，也會檢查 `docker buildx` 是否可用。
 
 ## 出題流程
 
@@ -99,6 +111,31 @@ plugin 版本從 `infra/scenarios/go.mod` 讀取（pulumi-docker v5.3.0），自
 | `python-flask` | single | Python 3.15 與 Flask web app，單一 container |
 | `node-nextjs` | single | Node.js 26 上的 Next.js 16 App Router app，單一 container |
 | `tcp` | single | 以 socat 提供的 TCP 服務，單一 container，分類為 Pwn |
+
+### 在自己的 Dockerfile 使用 Nexus
+
+發佈時，每個服務的 build 都會收到四個 BuildKit secret：`nexus_apk`、`pip_conf`、`npmrc` 與 `go_netrc`。沒有設定 Nexus 時它們是空的，所以同一份 `Dockerfile` 也能用官方來源 build。secret 只在對應的 `RUN` 執行期間存在，帳密不會進入 layer、`docker history` 或發佈記錄。要在自己的安裝步驟使用，請照範本的做法，在該行 `RUN` 掛入 secret，並在同一行讓指令讀它：
+
+```dockerfile
+# pip
+RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
+    PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements.txt
+# npm
+RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
+# Go（GOPROXY 與 GOSUMDB 請自行設為 Nexus 網址，不含帳密）
+RUN --mount=type=secret,id=go_netrc,required=false,mode=0444 \
+    NETRC=/run/secrets/go_netrc go build ./...
+# apk：NEXUS_APK 是 repository 的根網址，完整的 RUN 見 backend/templates/tcp/app/Dockerfile
+# --no-logfile 讓帳密不寫進 /var/log/apk.log（apk 3，Alpine 3.23 以後；較舊的 apk 沒有這個記錄檔，請拿掉這個參數）
+RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
+    set -- socat; \
+    if [ -z "${NEXUS_APK:-}" ]; then apk add --no-cache "$@"; \
+    else v="$(cut -d. -f1,2 /etc/alpine-release)"; \
+      apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
+```
+
+請保留 `required=false,mode=0444`：前者讓沒有提供 secret 時 build 照常進行，後者讓任何 `USER` 都讀得到。沒有掛入 secret 的步驟會連官方來源，在公司網路內會失敗。
 
 ### 需要 PECL extension 的 PHP 題目
 
@@ -134,6 +171,7 @@ PHP 題目如果需要 PECL extension（redis、mongodb、apcu、imagick）或�
 - 所有不是管理者的 CTFd 使用者。
 - 所有 web app 的 session，所以你也會被登出。
 - 沒有任何東西需要的 Docker image 與本機 registry tag，接著清掉 build cache 與沒在用的匿名 volume，具名 volume 會保留。之後會對 registry 做 garbage collection，空間才會真的釋放，執行期間 registry 會短暫停止。
+- Nexus 帳密 `/etc/challsmith/secrets/nexus.credentials`。
 
 下列 image 與 registry tag 一律保留：
 
@@ -209,6 +247,8 @@ tests/e2e/run.sh
 
 測試程式裡的 pip 會從 `aps` 的 Docker client 設定（`~/.docker/config.json` 的 `proxies` 區段）取得 proxy。如果在那裡設了 proxy，`noProxy` 必須包含 `localhost` 與 `127.0.0.1`，否則測試連 CTFd 的流量會被送到 proxy。
 
+測試程式會把一份 `pip_conf` build secret 掛進跑 pip 的容器，產生方式與發佈時相同：沒有設定 `NEXUS_PYPI_URL`（環境變數或 `challsmith.env`）時是空檔案，帳密只會從 `NEXUS_CREDENTIALS` 指定的檔案讀取。
+
 `ops` 隔離檢查以 root 執行。只要 `ops` 連得到任何服務或 instance 的 container、chall-manager 或 registry，或是連得到 127.0.0.1:3000 的 web app，或是 `aps` 連不到 web app，或是暫時的 `challenge-isocheck` 網路上的 container 連得到任何平台服務，或是 `ops` 連不到 CTFd 與 instance 的對外 port，檢查就會失敗：
 
 ```
@@ -247,3 +287,4 @@ Pulumi 的 log 放在 `cm-pulumi` volume，也就是 chall-manager 內的 `/var/
 - web app 的登入：只有 `challsmith.env` 裡的一個帳號，以固定時間比對。session 是放在 `HttpOnly`、`SameSite=Strict` cookie 裡的隨機 token，效期 12 小時，資料庫只存它的 BLAKE3 雜湊值，所以拿到資料庫也無法登入。瀏覽器只會連到 `web`，由 `web` 代為呼叫 `api`，而 `api` 除了登入以外的每個端點都會自己驗證 session，所以擋住請求的並不是只有 `web`。寫入請求的 `Origin` 其 host 必須與請求的 `Host` 相同，而且這個 `Host` 必須在 `WEB_ALLOWED_HOSTS` 內，`Host` 不在其中的請求會被拒絕，瀏覽器也無法連到 `/api/auth/*` 這些路由。
 - `api` 掛載了 `docker.sock`，所以登入 web app 就等於取得這台 VM 的 root 權限。因此防火牆同樣擋住 `ops` 連往 3000 port，而且防火牆載入失敗時，`ops` 帳號會維持過期狀態。
 - 這道防火牆要靠 Docker 預設的 userland proxy 才能運作。如果在 `daemon.json` 設了 `"userland-proxy": false`，loopback 上連往對外 port 的流量會被轉進 bridge，`ops` 連 CTFd 也會被擋，所以請維持預設值。
+- Nexus 帳密：只存放在 `/etc/challsmith/secrets/nexus.credentials`（root、`0600`），不會出現在 `challsmith.env`、`/opt/challsmith`、image layer、build 參數或發佈記錄。發佈前清理會刪除這個檔案，之後要再 build，需要把檔案放回去並執行 `sudo ./install.sh`。compose 的 build secret 預設是空檔案，所以手動執行 `docker compose up --build` 會從官方來源 build，要套用 Nexus 請執行 `sudo ./install.sh`。

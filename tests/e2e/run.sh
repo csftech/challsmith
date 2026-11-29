@@ -17,8 +17,14 @@ WEB_ADMIN_USER=$(sed -n 's/^WEB_ADMIN_USER=//p' "$envfile")
 WEB_ADMIN_PASSWORD=$(sed -n 's/^WEB_ADMIN_PASSWORD=//p' "$envfile")
 export CTFD_ADMIN_NAME CTFD_ADMIN_PASSWORD WEB_ADMIN_USER WEB_ADMIN_PASSWORD
 
+# Same pip_conf secret as a publish: empty unless NEXUS_PYPI_URL is set (env or challsmith.env); credentials only from $NEXUS_CREDENTIALS
+sec=$(mktemp -d)
+trap 'rm -rf "$sec"' EXIT
+trap 'exit 1' INT TERM
+NEXUS_PYPI_URL=${NEXUS_PYPI_URL:-$(sed -n 's/^NEXUS_PYPI_URL=//p' "$envfile")} \
+  python3 "$repo/backend/app/utils/nexus_util.py" "$sec" ${NEXUS_CREDENTIALS:+"$NEXUS_CREDENTIALS"}
 pytests() {
-  docker run --rm --network host -e CTFD_ADMIN_NAME -e CTFD_ADMIN_PASSWORD -e WEB_ADMIN_USER -e WEB_ADMIN_PASSWORD \
+  docker run --rm --network host -v "$sec/pip_conf:/run/secrets/pip_conf:ro" -e PIP_CONFIG_FILE=/run/secrets/pip_conf -e CTFD_ADMIN_NAME -e CTFD_ADMIN_PASSWORD -e WEB_ADMIN_USER -e WEB_ADMIN_PASSWORD \
     -e PIP_DISABLE_PIP_VERSION_CHECK=1 -v "$repo/tests/e2e:/t" -w /t python:3.15-alpine \
     sh -c "pip install -q --root-user-action=ignore -r requirements.txt && pytest -v -p no:cacheprovider $*"
 }

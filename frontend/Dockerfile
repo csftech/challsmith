@@ -1,14 +1,9 @@
 FROM node:26.13.1-alpine3.24 AS build
 WORKDIR /app
-# predefined proxy build args: used by npm but not kept in the image
-ARG HTTP_PROXY
-ARG HTTPS_PROXY
-ARG NO_PROXY
-ARG http_proxy
-ARG https_proxy
-ARG no_proxy
 COPY package.json package-lock.json ./
-RUN npm ci
+# optional Nexus registry (build secret, see infra/compose.yaml); npm ignores a missing file
+RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run typecheck && npm test && npm run build

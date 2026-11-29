@@ -11,11 +11,6 @@ class DockerError(Exception):
 
 
 class DockerOps:
-    def __init__(self, http_proxy: str = "", https_proxy: str = "", no_proxy: str = ""):
-        pairs = {"HTTP_PROXY": http_proxy, "http_proxy": http_proxy, "HTTPS_PROXY": https_proxy,
-                 "https_proxy": https_proxy, "NO_PROXY": no_proxy, "no_proxy": no_proxy}
-        self._build_args = {k: v for k, v in pairs.items() if v}
-
     def _run(self, cmd: list[str], log: Log, shown: str | None = None, quiet: bool = False) -> list[str]:
         """Run cmd, streaming merged stdout/stderr to log; raise DockerError on a non-zero exit."""
         if not quiet:
@@ -33,12 +28,10 @@ class DockerOps:
             raise DockerError(f"{cmd[0]} {cmd[1]} exited with {p.returncode}:\n" + "\n".join(tail))
         return lines
 
-    def build(self, context_dir: Path, tag: str, log: Log) -> None:
-        args = [a for k, v in self._build_args.items() for a in ("--build-arg", f"{k}={v}")]
-        cmd = ["docker", "build", "--progress=plain", "-t", tag, *args, str(context_dir)]
-        redacted = ["docker", "build", "--progress=plain", "-t", tag,
-                    *[a for k in self._build_args for a in ("--build-arg", f"{k}=***")], str(context_dir)]
-        self._run(cmd, log, " ".join(redacted))
+    def build(self, context_dir: Path, tag: str, log: Log, secrets: dict[str, Path] | None = None) -> None:
+        # the secret files hold the credentials; the command line only names their paths
+        flags = [a for sid, p in (secrets or {}).items() for a in ("--secret", f"id={sid},src={p}")]
+        self._run(["docker", "build", "--progress=plain", "-t", tag, *flags, str(context_dir)], log)
 
     def push(self, tag: str, log: Log) -> None:
         self._run(["docker", "push", "--", tag], log)

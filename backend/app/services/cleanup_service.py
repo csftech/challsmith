@@ -1,7 +1,9 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.repositories import publish_run_repository, setting_repository
 from app.services import auth_service, image_cleanup_service
 from app.services.errors import BadGateway, Conflict
@@ -57,7 +59,7 @@ def reset_instances(cm, docker, log) -> tuple[int, int, int]:
 
 
 def run_cleanup(db: Session, cm, ctfd, docker, registry, log) -> dict:
-    """Instances, leftover scenario containers/networks, trainee users, web sessions, then unused images;
+    """Instances, leftover scenario containers/networks, trainee users, web sessions, then unused images, then the Nexus credentials file;
     stops at the first failure. Refused while a publish runs; publishes are refused while it runs."""
     try:
         _begin(db)
@@ -70,7 +72,7 @@ def run_cleanup(db: Session, cm, ctfd, docker, registry, log) -> dict:
         _end(db)
 
 
-def _run(db: Session, cm, ctfd, docker, registry, log) -> dict:
+def _steps(db: Session, cm, ctfd, docker, registry, log) -> dict:
     try:
         instances, containers, networks = reset_instances(cm, docker, log)
         trainees = [u["id"] for u in ctfd.list_users() if ctfd.get_user(u["id"])["type"] != "admin"]
@@ -92,3 +94,30 @@ def _run(db: Session, cm, ctfd, docker, registry, log) -> dict:
         raise BadGateway(f"cleanup stopped at unused images: {e}", code="cleanup_failed")
     return {"instances": instances, "containers": containers, "networks": networks, "users": len(trainees),
             "sessions": sessions, **images}
+
+
+def _drop_credentials(log) -> str:
+    try:
+        Path(get_settings().secrets_dir, "nexus.credentials").unlink()
+        nexus = "deleted"
+    except FileNotFoundError:
+        nexus = "absent"
+    log(f"Nexus credentials: {nexus}")
+    return nexus
+
+
+def _run(db: Session, cm, ctfd, docker, registry, log) -> dict:
+    """The credentials go even when a step fails: the exported VM image must never hold them."""
+    try:
+        out = _steps(db, cm, ctfd, docker, registry, log)
+    except BaseException:
+        try:
+            _drop_credentials(log)
+        except OSError as e:
+            log(f"failed to delete the Nexus credentials: {e}")
+        raise
+    try:
+        return {**out, "nexus_credentials": _drop_credentials(log)}
+    except OSError as e:
+        log(f"failed: {e}")
+        raise BadGateway(f"cleanup stopped at the Nexus credentials: {e}", code="cleanup_failed")

@@ -1,3 +1,5 @@
+import dataclasses
+
 import httpx2 as httpx
 import pytest
 from sqlalchemy import func, select
@@ -114,12 +116,63 @@ def test_run_cleanup(db):
     cm, ctfd, docker, registry, lines = FakeCm(), FakeCtfd(), FakeDocker(), FakeRegistry(), []
     out = cleanup_service.run_cleanup(db, cm, ctfd, docker, registry, lines.append)
     assert out == {"instances": 3, "containers": 2, "networks": 1, "users": 2, "sessions": 1,
-                   "images": 1, "registry_tags": 1, "reclaimed_bytes": 7}
+                   "images": 1, "registry_tags": 1, "reclaimed_bytes": 7, "nexus_credentials": "absent"}
     assert len(cm.deleted) == 3 and ctfd.deleted == [2, 3]
     assert docker.calls == [("containers", "challenge-"), ("networks", "challenge-"), *IMAGE_STEP]
     assert registry.deleted == ["challsmith/old-app"]
     assert db.scalar(select(func.count()).select_from(WebSession)) == 0
     assert db.scalar(select(func.count()).select_from(Challenge)) == 1
+
+
+@pytest.fixture
+def secrets(tmp_path, monkeypatch):
+    stub = dataclasses.replace(cleanup_service.get_settings(), secrets_dir=str(tmp_path))
+    monkeypatch.setattr(cleanup_service, "get_settings", lambda: stub)
+    return tmp_path
+
+
+def test_cleanup_deletes_nexus_credentials(db, secrets):
+    (secrets / "nexus.credentials").write_text("NEXUS_USER=u\nNEXUS_PASSWORD=p\n")
+    out = cleanup_service.run_cleanup(db, FakeCm(), FakeCtfd(), FakeDocker(), FakeRegistry(), lambda _: None)
+    assert out["nexus_credentials"] == "deleted" and not (secrets / "nexus.credentials").exists()
+
+
+def test_cleanup_without_credentials(db, secrets):
+    out = cleanup_service.run_cleanup(db, FakeCm(), FakeCtfd(), FakeDocker(), FakeRegistry(), lambda _: None)
+    assert out["nexus_credentials"] == "absent"
+
+
+def test_failed_step_still_deletes_credentials(db, secrets):
+    (secrets / "nexus.credentials").write_text("NEXUS_USER=u")
+    with pytest.raises(BadGateway, match="ctfd down"):
+        cleanup_service.run_cleanup(db, FakeCm(), FakeCtfd(fail=True), FakeDocker(), FakeRegistry(), lambda _: None)
+    assert not (secrets / "nexus.credentials").exists()
+
+
+def test_credentials_delete_failure_is_reported(db, secrets, monkeypatch):
+    (secrets / "nexus.credentials").write_text("NEXUS_USER=u")
+
+    def boom(self):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(cleanup_service.Path, "unlink", boom)
+    with pytest.raises(BadGateway, match="Nexus credentials: .*read-only"):
+        cleanup_service.run_cleanup(db, FakeCm(), FakeCtfd(), FakeDocker(), FakeRegistry(), lambda _: None)
+    with pytest.raises(BadGateway, match="ctfd down"):  # the original error wins over the delete failure
+        cleanup_service.run_cleanup(db, FakeCm(), FakeCtfd(fail=True), FakeDocker(), FakeRegistry(), lambda _: None)
+
+
+def test_cli_dry_run_keeps_credentials(monkeypatch, capsys, secrets):
+    from app.cli import cleanup as cli
+
+    (secrets / "nexus.credentials").write_text("NEXUS_USER=u\nNEXUS_PASSWORD=p\n")
+    monkeypatch.setattr(cli, "get_settings", lambda: cleanup_service.get_settings())
+    monkeypatch.setattr(cli.ctfd_client, "CtfdClient", lambda *a: FakeCtfd())
+    monkeypatch.setattr(cli.docker_client, "DockerOps", lambda *a: FakeDocker())
+    monkeypatch.setattr(cli.registry_client, "RegistryClient", lambda *a: FakeRegistry())
+    assert cli.main(["--dry-run"]) == 0
+    assert "delete the Nexus credentials" in capsys.readouterr().out
+    assert (secrets / "nexus.credentials").exists()
 
 
 def test_reset_instances_only_touches_instances(db):

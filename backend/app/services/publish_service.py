@@ -3,13 +3,14 @@ import logging
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import quote
 
 from sqlalchemy.orm import Session
 
 from app.clients import ctfd_client, docker_client
 from app.clients.ctfd_client import CtfdNotFound
 from app.core.config import get_settings
-from app.utils import hash_util
+from app.utils import hash_util, nexus_util
 from app.schemas import challenge_schema
 from app.repositories import challenge_repository, publish_run_repository
 from app.services import challenge_service, cleanup_service
@@ -111,7 +112,11 @@ def run_publish(
     docker: docker_client.DockerOps,
     ctfd: ctfd_client.CtfdClient,
 ) -> None:
+    masked: list[str] = []  # credential values (raw, URL-quoted, basic-auth) to hide from the run log
+
     def log(line: str) -> None:
+        for secret in masked:
+            line = line.replace(secret, "***")
         # shortcut: one commit per line keeps the poller current, batch if build logs get huge
         with db_factory() as s:
             publish_run_repository.append_log(s, run_id, line)
@@ -129,7 +134,17 @@ def run_publish(
         with db_factory() as s:  # snapshot: later edits do not affect this run
             ch, meta, files = challenge_service.load_challenge(s, slug)
             snapshot_hash, ctfd_id = challenge_service.current_hash(s, ch), ch.ctfd_id
-        prefix = get_settings().registry_prefix
+        settings = get_settings()
+        prefix = settings.registry_prefix
+        creds = None
+        if settings.nexus_env:  # a bad credentials file must not fail a publish that does not use Nexus
+            creds = nexus_util.read_credentials(Path(settings.secrets_dir) / "nexus.credentials")  # ValueError never holds secrets
+            if creds is None:
+                log("note: no Nexus credentials found, using the Nexus URLs without authentication")
+            else:
+                # the user name stays: masking a short one like "dev" would garble paths such as /dev/null
+                forms = {creds[1], quote(creds[1], safe=""), nexus_util.basic_auth(creds)}
+                masked.extend(sorted(forms, key=len, reverse=True))
         images: dict[str, str] = {}
         for svc in meta.services:
             if svc.image:
@@ -142,9 +157,10 @@ def run_publish(
                 continue
             tag = f"{prefix}/{slug}-{svc.name}:{hash_util.service_hash(files, svc.name)[:12]}"
             log(f"building {tag}")
-            with tempfile.TemporaryDirectory() as tmp:
+            with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as sec:
                 _write_context(Path(tmp), files, svc.name)
-                docker.build(Path(tmp), tag, log)
+                secrets = nexus_util.write_secrets(Path(sec), settings.nexus_env, creds)
+                docker.build(Path(tmp), tag, log, secrets)
             docker.push(tag, log)
             images[svc.name] = tag
         scenario_ref, additional = build_additional(meta, images)

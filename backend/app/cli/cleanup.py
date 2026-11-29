@@ -2,6 +2,7 @@
 only the instance reset, or only print which images it would remove."""
 import argparse
 import sys
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,7 @@ PLAN = """This will delete:
   - every web app session (you will be logged out)
   - the unused images and registry tags below, then the build cache and anonymous volumes;
     the registry is garbage-collected (it restarts for a moment)
+  - the Nexus credentials file (nexus.credentials), so the exported image never holds it
 Challenges, kept images and other data are kept. The image list is computed again after the
 instances are gone, so it can only grow by images those instances used."""
 
@@ -50,13 +52,14 @@ def main(argv=None) -> int:
     cm = registry = None
     try:
         s = get_settings()
-        docker = docker_client.DockerOps(s.upstream_http_proxy, s.upstream_https_proxy, s.upstream_no_proxy)
+        docker = docker_client.DockerOps()
         if not args.instances_only:
             ctfd = ctfd_client.CtfdClient(s.ctfd_url, s.ctfd_admin_name, s.ctfd_admin_password)
             registry = registry_client.RegistryClient(s.registry_url)
             if args.dry_run or not args.yes:
                 print(format_plan(image_cleanup_service.plan(docker, registry, ctfd, print)))
             if args.dry_run:
+                print(f"The cleanup would also delete the Nexus credentials ({Path(s.secrets_dir, 'nexus.credentials')}).")
                 return 0
         if not args.yes:
             print(PLAN_INSTANCES if args.instances_only else PLAN)

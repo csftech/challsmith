@@ -2,6 +2,8 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 
+NEXUS_VARS = ("NEXUS_APK_URL", "NEXUS_PYPI_URL", "NEXUS_NPM_URL", "NEXUS_GOPROXY", "NEXUS_GOSUMDB")
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -19,9 +21,11 @@ class Settings:
     scenario_multi: str
     templates_dir: str
     data_dir: str
-    upstream_http_proxy: str
+    upstream_http_proxy: str  # Git sync only
     upstream_https_proxy: str
     upstream_no_proxy: str
+    nexus_env: dict[str, str]
+    secrets_dir: str
 
 
 @lru_cache
@@ -45,4 +49,6 @@ def get_settings() -> Settings:
         upstream_http_proxy=e("UPSTREAM_HTTP_PROXY", ""),
         upstream_https_proxy=e("UPSTREAM_HTTPS_PROXY", ""),
         upstream_no_proxy=e("UPSTREAM_NO_PROXY", ""),
+        nexus_env={k: os.environ[k] for k in NEXUS_VARS if os.environ.get(k)},
+        secrets_dir=e("SECRETS_DIR", "/run/challsmith-secrets"),
     )

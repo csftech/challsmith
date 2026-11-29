@@ -5,3 +5,4 @@ infra/scenarios/bin/
 tests/e2e/.venv/
 __pycache__/
 .superpowers/
+nexus.credentials
