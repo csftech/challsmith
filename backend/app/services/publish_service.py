@@ -112,7 +112,7 @@ def run_publish(
     docker: docker_client.DockerOps,
     ctfd: ctfd_client.CtfdClient,
 ) -> None:
-    masked: list[str] = []  # credential values (raw and URL-quoted) to hide from the run log
+    masked: list[str] = []  # credential values (raw, URL-quoted, basic-auth) to hide from the run log
 
     def log(line: str) -> None:
         for secret in masked:
@@ -142,7 +142,8 @@ def run_publish(
             if creds is None:
                 log("note: no Nexus credentials found, using the Nexus URLs without authentication")
             else:
-                masked.extend(sorted({v for c in creds for v in (c, quote(c, safe=""))}, key=len, reverse=True))
+                forms = {v for c in creds for v in (c, quote(c, safe=""))} | {nexus_util.basic_auth(creds)}
+                masked.extend(sorted(forms, key=len, reverse=True))
         images: dict[str, str] = {}
         for svc in meta.services:
             if svc.image:

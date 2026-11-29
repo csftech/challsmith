@@ -20,8 +20,16 @@ def test_partial_config_leaves_others_empty():
 
 
 def test_credentials_are_url_encoded():
-    out = nexus_util.render({"NEXUS_NPM_URL": "https://n.example/repository/npm/"}, ("a@b", "p:w/%"))
-    assert out["npmrc"] == "registry=https://a%40b:p%3Aw%2F%25@n.example/repository/npm/\n"
+    out = nexus_util.render({"NEXUS_APK_URL": "https://n.example/repository/alpine"}, ("a@b", "p:w/%"))
+    assert out["nexus_apk"] == "https://a%40b:p%3Aw%2F%25@n.example/repository/alpine"
+
+
+@pytest.mark.parametrize("url", ["https://n.example:8443/repository/npm/", "https://n.example:8443/repository/npm"])
+def test_npmrc_login_per_registry(url):
+    # npm drops a login inside the registry URL for tarballs; the nerf-dart _auth covers metadata and tarballs
+    out = nexus_util.render({"NEXUS_NPM_URL": url}, ("a@b", "p:w"))
+    assert out["npmrc"] == f"registry={url}\n//n.example:8443/repository/npm/:_auth=YUBiOnA6dw==\n"
+    assert nexus_util.render({"NEXUS_NPM_URL": url}, None)["npmrc"] == f"registry={url}\n"
 
 
 def test_apk_root_without_trailing_slash():
@@ -32,6 +40,12 @@ def test_apk_root_without_trailing_slash():
 def test_netrc_keeps_raw_password():
     out = nexus_util.render({"NEXUS_GOPROXY": "https://n.example/repository/go/"}, ("u", "p:w%"))
     assert out["go_netrc"] == "machine n.example login u password p:w%\n"
+
+
+def test_pip_conf_trusts_plain_http_host():
+    out = nexus_util.render({"NEXUS_PYPI_URL": "http://n.example:8081/repository/pypi/simple"}, ("u", "p"))
+    assert out["pip_conf"] == ("[global]\nindex-url = http://u:p@n.example:8081/repository/pypi/simple\n"
+                               "trusted-host = n.example:8081\n")
 
 
 @pytest.mark.parametrize("password", ["p w", "p#w", "p\tw"])
@@ -85,7 +99,7 @@ def test_netrc_ignores_legacy_goproxy():
 
 def test_netrc_takes_first_entry_of_list():
     out = nexus_util.render({"NEXUS_GOPROXY": "https://n.example:8443/repository/go/,direct"}, ("u", "p"))
-    assert out["go_netrc"] == "machine n.example login u password p\n"
+    assert out["go_netrc"] == "machine n.example:8443 login u password p\n"  # Go matches host:port
     assert nexus_util.render({"NEXUS_GOPROXY": "off"}, ("u", "p"))["go_netrc"] == ""
 
 

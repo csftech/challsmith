@@ -1,3 +1,4 @@
+import base64
 import os
 import sys
 from collections.abc import Mapping
@@ -38,7 +39,8 @@ def _netrc(env: Mapping[str, str], creds: tuple[str, str] | None) -> str:
     go = env.get("NEXUS_GOPROXY")  # the login is Nexus's: never attach it to a legacy GOPROXY host
     if not creds or not go:
         return ""
-    host = urlsplit(go.replace("|", ",").split(",")[0].strip()).hostname
+    # Go matches netrc machines against host[:port] of the https URL, so keep the port
+    host = urlsplit(go.replace("|", ",").split(",")[0].strip()).netloc
     if not host:
         return ""
     # Go's netrc parser splits on whitespace and treats # as a comment, with no quoting.
@@ -47,12 +49,32 @@ def _netrc(env: Mapping[str, str], creds: tuple[str, str] | None) -> str:
     return f"machine {host} login {creds[0]} password {creds[1]}\n"
 
 
+def _pip_conf(pypi: str, creds: tuple[str, str] | None) -> str:
+    conf = f"[global]\nindex-url = {_with_creds('NEXUS_PYPI_URL', pypi, creds)}\n"
+    parts = urlsplit(pypi)
+    # pip ignores a plain-http index unless its host is trusted
+    return conf + f"trusted-host = {parts.netloc}\n" if parts.scheme == "http" else conf
+
+
+def basic_auth(creds: tuple[str, str]) -> str:
+    return base64.b64encode(f"{creds[0]}:{creds[1]}".encode()).decode()
+
+
+def _npmrc(npm: str, creds: tuple[str, str] | None) -> str:
+    conf = f"registry={_with_creds('NEXUS_NPM_URL', npm, None)}\n"
+    if not creds:
+        return conf
+    # npm ignores a login inside the registry URL for tarballs, so give it per registry ("nerf dart" key)
+    parts = urlsplit(npm)
+    return conf + f"//{parts.netloc}{parts.path.rstrip('/')}/:_auth={basic_auth(creds)}\n"
+
+
 def render(env: Mapping[str, str], creds: tuple[str, str] | None) -> dict[str, str]:
     apk, pypi, npm = (env.get(k) or "" for k in ("NEXUS_APK_URL", "NEXUS_PYPI_URL", "NEXUS_NPM_URL"))
     return {
         "nexus_apk": _with_creds("NEXUS_APK_URL", apk.rstrip("/"), creds) if apk else "",
-        "pip_conf": f"[global]\nindex-url = {_with_creds('NEXUS_PYPI_URL', pypi, creds)}\n" if pypi else "",
-        "npmrc": f"registry={_with_creds('NEXUS_NPM_URL', npm, creds)}\n" if npm else "",
+        "pip_conf": _pip_conf(pypi, creds) if pypi else "",
+        "npmrc": _npmrc(npm, creds) if npm else "",
         "go_netrc": _netrc(env, creds),
     }
 

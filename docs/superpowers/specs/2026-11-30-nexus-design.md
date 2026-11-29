@@ -80,10 +80,10 @@
 
 | secret id | 內容 | Dockerfile 的使用方式 |
 |---|---|---|
-| `nexus_apk` | 帶帳密的 apk 根網址（一行文字） | `env=NEXUS_APK` 掛成環境變數，由 `RUN` 依 `/etc/alpine-release` 的主次版本組出 `main`、`community` 網址，以 `apk add --repositories-file /dev/null -X <main> -X <community>` 安裝，不寫入 `/etc/apk/repositories` |
-| `pip_conf` | `[global]\nindex-url = <帶帳密的網址>` | 掛在預設的 `/run/secrets/pip_conf`，同一行以 `PIP_CONFIG_FILE=/run/secrets/pip_conf pip install ...` 指定 |
-| `npmrc` | `registry=<帶帳密的網址>` | 掛在 `/run/secrets/npmrc`，同一行以 `NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci` 指定 |
-| `go_netrc` | netrc 格式：`machine <Nexus 主機> login <帳號> password <密碼>` | Go 的帳密改用 netrc 提供，不嵌進網址：`NETRC=/run/secrets/go_netrc`，`GOPROXY`、`GOSUMDB` 只放不含帳密的 Nexus 網址 |
+| `nexus_apk` | 帶帳密的 apk 根網址（一行文字） | `env=NEXUS_APK` 掛成環境變數，由 `RUN` 依 `/etc/alpine-release` 的主次版本組出 `main`、`community` 網址，以 `apk add --no-logfile --repositories-file /dev/null -X <main> -X <community>` 安裝，不寫入 `/etc/apk/repositories`，也不寫入 apk 3 的 `/var/log/apk.log`（它會記下含帳密的指令行） |
+| `pip_conf` | `[global]\nindex-url = <帶帳密的網址>`（http 網址另加 `trusted-host`，否則 pip 會忽略它） | 掛在預設的 `/run/secrets/pip_conf`，同一行以 `PIP_CONFIG_FILE=/run/secrets/pip_conf pip install ...` 指定 |
+| `npmrc` | `registry=<網址>` 加上 `//<主機與路徑>/:_auth=<base64(帳號:密碼)>`（npm 不會把網址裡的帳密用在 tarball） | 掛在 `/run/secrets/npmrc`，同一行以 `NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci` 指定 |
+| `go_netrc` | netrc 格式：`machine <Nexus 主機[:連接埠]> login <帳號> password <密碼>`（Go 只在 https 送出帳密，比對含連接埠） | Go 的帳密改用 netrc 提供，不嵌進網址：`NETRC=/run/secrets/go_netrc`，`GOPROXY`、`GOSUMDB` 只放不含帳密的 Nexus 網址 |
 
 所有 mount 都加 `required=false` 與 `mode=0444`，因此 `RUN` 不論以哪個使用者執行都讀得到，也不依賴使用者的家目錄。沒有提供 secret 時檔案不存在，pip、npm 會忽略不存在的設定檔，指令沿用映像檔預設的官方來源（實作時需實際驗證這一點）。apk 的寫法需在 `NEXUS_APK` 為空時改用一般的 `apk add`。（設計者的決定）
 
