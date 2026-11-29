@@ -11,7 +11,7 @@ def read_credentials(path: Path) -> tuple[str, str] | None:
     if not path.is_file():
         return None
     values = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         key, sep, value = line.partition("=")
         if sep:
             values[key.strip()] = value.strip()
@@ -21,30 +21,38 @@ def read_credentials(path: Path) -> tuple[str, str] | None:
     return values["NEXUS_USER"], values["NEXUS_PASSWORD"]
 
 
-def _with_creds(url: str, creds: tuple[str, str] | None) -> str:
+def _with_creds(name: str, url: str, creds: tuple[str, str] | None) -> str:
+    # never echo the URL in errors: it may contain a login
+    scheme, sep, rest = url.partition("://")
+    if not sep or not scheme or not rest:
+        raise ValueError(f"{name} must be a full URL such as https://host/path")
+    if "@" in rest.split("/", 1)[0]:
+        raise ValueError(f"{name} must not contain a login; put it in nexus.credentials")
     if not creds:
         return url
     user, password = (quote(c, safe="") for c in creds)
-    scheme, sep, rest = url.partition("://")
     return f"{scheme}{sep}{user}:{password}@{rest}"
 
 
 def _netrc(env: Mapping[str, str], creds: tuple[str, str] | None) -> str:
-    go = env.get("NEXUS_GOPROXY") or env.get("GOPROXY")
+    go = env.get("NEXUS_GOPROXY")  # the login is Nexus's: never attach it to a legacy GOPROXY host
     if not creds or not go:
+        return ""
+    host = urlsplit(go.replace("|", ",").split(",")[0].strip()).hostname
+    if not host:
         return ""
     # Go's netrc parser splits on whitespace and treats # as a comment, with no quoting.
     if any(ch.isspace() or ch == "#" for c in creds for ch in c):
         raise ValueError("Nexus user/password for the Go netrc must not contain whitespace or '#'")
-    return f"machine {urlsplit(go).hostname} login {creds[0]} password {creds[1]}\n"
+    return f"machine {host} login {creds[0]} password {creds[1]}\n"
 
 
 def render(env: Mapping[str, str], creds: tuple[str, str] | None) -> dict[str, str]:
     apk, pypi, npm = (env.get(k) or "" for k in ("NEXUS_APK_URL", "NEXUS_PYPI_URL", "NEXUS_NPM_URL"))
     return {
-        "nexus_apk": _with_creds(apk.rstrip("/"), creds) if apk else "",
-        "pip_conf": f"[global]\nindex-url = {_with_creds(pypi, creds)}\n" if pypi else "",
-        "npmrc": f"registry={_with_creds(npm, creds)}\n" if npm else "",
+        "nexus_apk": _with_creds("NEXUS_APK_URL", apk.rstrip("/"), creds) if apk else "",
+        "pip_conf": f"[global]\nindex-url = {_with_creds('NEXUS_PYPI_URL', pypi, creds)}\n" if pypi else "",
+        "npmrc": f"registry={_with_creds('NEXUS_NPM_URL', npm, creds)}\n" if npm else "",
         "go_netrc": _netrc(env, creds),
     }
 
@@ -56,9 +64,9 @@ def write_secrets(out_dir: Path, env: Mapping[str, str], creds: tuple[str, str] 
         path = out_dir / sid
         # create 0600 up front so the content is never briefly world-readable
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)  # tighten a pre-existing file before the content goes in
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(content)
-        os.chmod(path, 0o600)
         paths[sid] = path
     return paths
 

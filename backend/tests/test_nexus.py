@@ -38,7 +38,7 @@ def test_netrc_keeps_raw_password():
 def test_netrc_rejects_unrepresentable_password(password):
     # Go's netrc parser has no quoting: whitespace splits tokens and '#' starts a comment.
     with pytest.raises(ValueError):
-        nexus_util.render({"GOPROXY": "https://n.example/go"}, ("u", password))
+        nexus_util.render({"NEXUS_GOPROXY": "https://n.example/go"}, ("u", password))
 
 
 def test_go_env_prefers_nexus():
@@ -72,8 +72,38 @@ def test_write_secrets_writes_all_files(tmp_path):
 
 def test_cli_bad_credentials_exits_nonzero(tmp_path):
     f = tmp_path / "c"
-    f.write_text("NEXUS_USER=u\nNEXUS_PASSWORD=\n")
+    f.write_text("NEXUS_PASSWORD=Sup3rS3cret\n")
     r = subprocess.run([sys.executable, str(CLI), str(tmp_path / "out"), str(f)], capture_output=True, text=True, cwd=tmp_path)
     assert r.returncode != 0
-    assert "NEXUS_PASSWORD" in r.stderr
-    assert "u" not in r.stdout
+    assert "NEXUS_USER" in r.stderr
+    assert "Sup3rS3cret" not in r.stdout + r.stderr
+
+
+def test_netrc_ignores_legacy_goproxy():
+    assert nexus_util.render({"GOPROXY": "https://goproxy.io,direct"}, ("u", "p"))["go_netrc"] == ""
+
+
+def test_netrc_takes_first_entry_of_list():
+    out = nexus_util.render({"NEXUS_GOPROXY": "https://n.example:8443/repository/go/,direct"}, ("u", "p"))
+    assert out["go_netrc"] == "machine n.example login u password p\n"
+    assert nexus_util.render({"NEXUS_GOPROXY": "off"}, ("u", "p"))["go_netrc"] == ""
+
+
+@pytest.mark.parametrize("url", ["n.example/simple", "https://x:secretpw@n.example/simple"])
+def test_bad_url_raises_without_echo(url):
+    with pytest.raises(ValueError, match="NEXUS_PYPI_URL") as e:
+        nexus_util.render({"NEXUS_PYPI_URL": url}, ("u", "p"))
+    assert "secretpw" not in str(e.value) and "n.example" not in str(e.value)
+
+
+def test_read_credentials_bom(tmp_path):
+    f = tmp_path / "c"
+    f.write_bytes(b"\xef\xbb\xbfNEXUS_USER=u\nNEXUS_PASSWORD=p\n")
+    assert nexus_util.read_credentials(f) == ("u", "p")
+
+
+def test_write_secrets_tightens_existing_file(tmp_path):
+    (tmp_path / "npmrc").write_text("old")
+    (tmp_path / "npmrc").chmod(0o644)
+    nexus_util.write_secrets(tmp_path, {}, None)
+    assert (tmp_path / "npmrc").stat().st_mode & 0o777 == 0o600
