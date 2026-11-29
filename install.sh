@@ -36,8 +36,6 @@ if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
 else
   apt-get install -y docker.io docker-compose-v2 docker-buildx
 fi
-# build secrets (Nexus logins) need BuildKit through buildx
-docker buildx version >/dev/null 2>&1 || { echo "docker buildx is not available (needed for build secrets): install the docker buildx plugin and rerun." >&2; exit 1; }
 
 # 4. docker daemon config; restart only when something changed
 changed=0
@@ -71,6 +69,11 @@ fi
 systemctl daemon-reload
 systemctl enable --now docker
 [ "$changed" -eq 0 ] || systemctl restart docker
+# build secrets (Nexus logins) need BuildKit through buildx, and `--mount=type=secret,env=` needs the
+# Dockerfile 1.10 frontend built into Engine 27+ (no `# syntax=` line: pulling the frontend fails behind the proxy)
+docker buildx version >/dev/null 2>&1 || { echo "docker buildx is not available (needed for build secrets): install the docker buildx plugin and rerun." >&2; exit 1; }
+engine="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
+[ "${engine%%.*}" -ge 27 ] 2>/dev/null || { echo "Docker Engine 27 or newer is required (found ${engine:-none}): upgrade Docker and rerun." >&2; exit 1; }
 
 # 5. accounts (no passwords set here)
 getent group docker >/dev/null || groupadd docker
@@ -100,6 +103,10 @@ systemctl enable challsmith-boot-reset.service
 NEXUS_UTIL="$SRC/backend/app/utils/nexus_util.py"
 CREDS=/etc/challsmith/secrets/nexus.credentials
 install -d -m 700 /etc/challsmith/secrets
+# temp dirs, some holding rendered credentials, are removed on any exit
+chk= tmp= BUILD_SECRETS=
+trap 'rm -rf ${chk:+"$chk"} ${tmp:+"$tmp"} ${BUILD_SECRETS:+"$BUILD_SECRETS"}' EXIT
+trap 'exit 1' INT TERM HUP
 if [ -f "$SRC/nexus.credentials" ]; then
   chk="$(mktemp -d)"
   rc=0; python3 "$NEXUS_UTIL" "$chk" "$SRC/nexus.credentials" || rc=$?
@@ -148,9 +155,6 @@ chmod 600 "$DEST/infra/ctfd/setup.yaml"
 # 9. start the stack, wait for the registry, push scenarios
 # Build secrets live in an aps-only temp dir (compose and push.sh run as aps) until the scenarios are pushed.
 BUILD_SECRETS="$(mktemp -d /run/challsmith-build.XXXXXX)"
-tmp=
-trap 'rm -rf "$BUILD_SECRETS" ${tmp:+"$tmp"}' EXIT
-trap 'exit 1' INT TERM HUP
 chown aps:aps "$BUILD_SECRETS"; chmod 700 "$BUILD_SECRETS"
 creds_arg=(); [ ! -f "$CREDS" ] || creds_arg=("$CREDS")
 rc=0; python3 "$NEXUS_UTIL" "$BUILD_SECRETS" "${creds_arg[@]}" || rc=$?

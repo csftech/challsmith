@@ -15,14 +15,11 @@ services:
   ctfd:
     build:
       context: ./ctfd
-      # proxy and GIT_SSL_NO_VERIFY: declared only in the plugin stage (git clone), never in the final image
+      # company proxy for the plugin stage's git clone only (not predefined proxy args, which every RUN would get)
       args:
-        HTTP_PROXY: ${HTTP_PROXY:-}
-        HTTPS_PROXY: ${HTTPS_PROXY:-}
-        NO_PROXY: ${NO_PROXY:-}
-        http_proxy: ${HTTP_PROXY:-}
-        https_proxy: ${HTTPS_PROXY:-}
-        no_proxy: ${NO_PROXY:-}
+        CLONE_HTTP_PROXY: ${HTTP_PROXY:-}
+        CLONE_HTTPS_PROXY: ${HTTPS_PROXY:-}
+        CLONE_NO_PROXY: ${NO_PROXY:-}
         GIT_SSL_NO_VERIFY: ${GIT_SSL_NO_VERIFY:-}
       secrets: [pip_conf]
     image: challsmith/ctfd:3.8.9-cm0.10.1
