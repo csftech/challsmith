@@ -1,9 +1,15 @@
 FROM python:3.15-alpine AS base
-# proxy build args (HTTP_PROXY etc.) are predefined: used by RUN, not kept in the image
-RUN apk add --no-cache git docker-cli docker-cli-buildx
+# Nexus build secrets (optional, see infra/compose.yaml): exist only during their RUN, never in a layer.
+# NEXUS_APK is the repository root; without it apk uses the image's own repositories.
+RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
+    set -- git docker-cli docker-cli-buildx; \
+    if [ -z "${NEXUS_APK:-}" ]; then apk add --no-cache "$@"; \
+    else v="$(cut -d. -f1,2 /etc/alpine-release)"; \
+      apk add --no-cache --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
 WORKDIR /app
 COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
+    PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements.txt
 COPY backend/alembic.ini .
 COPY backend/alembic alembic
 COPY backend/app app
@@ -11,7 +17,8 @@ COPY backend/templates/ /app/templates/
 
 FROM base AS test
 COPY backend/requirements-dev.txt .
-RUN pip install --no-cache-dir -r requirements-dev.txt
+RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
+    PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements-dev.txt
 COPY backend/tests tests
 
 FROM base AS runtime
