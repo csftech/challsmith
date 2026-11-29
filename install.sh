@@ -113,6 +113,9 @@ if [ -f "$SRC/nexus.credentials" ]; then
   rm -rf "$chk"
   [ "$rc" -eq 0 ] || { echo "nexus.credentials or a NEXUS_* URL in challsmith.env is invalid (see above), aborting." >&2; exit 1; }
   install -o root -g root -m 600 "$SRC/nexus.credentials" "$CREDS"
+  # the repo copy would otherwise survive the cleanup and ship in the exported VM
+  rm -f "$SRC/nexus.credentials"
+  echo "Nexus credentials are now stored only in $CREDS (the repository copy was deleted)."
 fi
 
 # 6. copy repo
