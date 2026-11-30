@@ -9,6 +9,7 @@ Stable `code` values (the frontend translates by code; keep in sync with its mes
   publish:     publish_running cleanup_running digest_reference publish_run_not_found
                order_mismatch order_category_split ctfd_order_failed ctfd_unreachable
   cleanup:     confirm_mismatch cleanup_plan_failed cleanup_failed
+  scenarios:   scenario_rebuild_failed
   sync:        invalid_remote_url invalid_field remote_credentials remote_not_configured
                invalid_sync_request unexpected_archive_path preview_not_found
                decision_required changed_since_preview sync_failed

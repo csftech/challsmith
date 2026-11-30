@@ -26,6 +26,7 @@ class Settings:
     upstream_no_proxy: str
     nexus_env: dict[str, str]
     secrets_dir: str
+    scenarios_dir: str
 
     @property
     def proxy_env(self) -> dict[str, str]:
@@ -56,4 +57,5 @@ def get_settings() -> Settings:
         upstream_no_proxy=e("UPSTREAM_NO_PROXY", ""),
         nexus_env={k: os.environ[k] for k in NEXUS_VARS if os.environ.get(k)},
         secrets_dir=e("SECRETS_DIR", "/run/challsmith-secrets"),
+        scenarios_dir=e("SCENARIOS_DIR", "/app/scenarios"),
     )

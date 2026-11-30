@@ -69,7 +69,7 @@ def start_run(db: Session, slug: str) -> int:
     cleanup_service.lock_gate(db)
     if cleanup_service.cleanup_running(db):
         db.rollback()
-        raise Conflict("the pre-release cleanup is running; publish again when it has finished", code="cleanup_running")
+        raise Conflict("a cleanup or a scenario rebuild is running; publish again when it has finished", code="cleanup_running")
     ch = challenge_repository.get_by_slug_for_update(db, slug)
     if ch is None:
         raise NotFound("challenge not found")

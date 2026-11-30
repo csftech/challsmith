@@ -5,3 +5,5 @@
 backend/**/__pycache__
 backend/**/.pytest_cache
 nexus.credentials
+!infra/scenarios/
+infra/scenarios/bin

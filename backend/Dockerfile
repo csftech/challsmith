@@ -15,6 +15,7 @@ COPY backend/alembic.ini .
 COPY backend/alembic alembic
 COPY backend/app app
 COPY backend/templates/ /app/templates/
+COPY infra/scenarios /app/scenarios
 
 FROM base AS test
 COPY backend/requirements-dev.txt .
