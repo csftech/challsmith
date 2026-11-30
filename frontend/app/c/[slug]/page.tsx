@@ -167,11 +167,15 @@ export default function Editor() {
   async function saveMeta(prune = false) {
     setMetaMsg("");
     setMetaOk(false);
+    const next = toMeta(form!).slug;
+    // a rename leaves this page, so ask about unsaved file edits first; the prune retry already asked
+    if (!prune && next !== slug && dirty && !confirm(t("discardFile"))) {
+      setMetaMsg(t("saveCanceled"));
+      return;
+    }
     try {
       await api(`/challenges/${slug}${prune ? "?prune=true" : ""}`, jsonInit("PUT", toMeta(form!)));
-      const next = toMeta(form!).slug;
       if (next !== slug) {
-        if (dirty && !confirm(t("discardFile"))) return;
         router.replace(`/c/${next}`);
         return;
       }
