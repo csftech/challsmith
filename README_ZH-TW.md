@@ -96,7 +96,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
    發佈時 build context 裡的檔案權限是 `0644`、資料夾是 `0755`，所以腳本要用 `sh script` 執行，或在 `Dockerfile` 裡 `chmod +x`。
 4. 查看發佈 log，裡面有 docker 的輸出。build 或 push 失敗時，發佈會停在那一步，不會動到 CTFd，已發佈的版本維持原樣。
 
-題目的狀態有 `draft`（從未發佈）、`modified`（上次發佈後有修改）與 `published`。刪除題目時，它在 CTFd 的題目與 instance 也會一併刪除，而如果 CTFd 上的題目被手動刪掉，再發佈時會建立新的題目。每個 instance 的 flag 都放在環境變數 `FLAG`，見「題目 image 怎麼讀 flag」。
+題目的狀態有 `draft`（從未發佈）、`modified`（上次發佈後有修改）與 `published`。可以在編輯頁修改 slug。改名後題目會顯示為「有未發佈的修改」，重新發佈時會更新 CTFd 上的同一個題目，並改用新的 image 名稱，舊的 image 由清理移除。刪除題目時，它在 CTFd 的題目與 instance 也會一併刪除，而如果 CTFd 上的題目被手動刪掉，再發佈時會建立新的題目。每個 instance 的 flag 都放在環境變數 `FLAG`，見「題目 image 怎麼讀 flag」。
 
 ### 題目列表
 
@@ -152,7 +152,7 @@ PHP 題目如果需要 PECL extension（redis、mongodb、apcu、imagick）或�
 
 - 設定：要填遠端網址（`https://`、`http://`、`file://` 或本機路徑）、使用者名稱、access token、分支（預設 `main`）與 repo 內的目錄（預設 `challenges`）。token 存在 web app 的資料庫裡，api 不會把它回傳，而 git 的連線會經過 `challsmith.env` 設定的公司 proxy。
 - 匯出到 git：把每個題目提交成 `<目錄>/<slug>/` 並推送。每個題目的比對基準（上次同步時的狀態）只有在推送成功，或是沒有東西需要提交時，才會移動。推送失敗，或是只匯出而不推送時，基準維持不變，所以之後匯入時，git 上的舊版不會默默蓋掉你的修改。
-- 匯入：先預覽，來源可以是 git repo，也可以是上傳的備份壓縮檔。系統會依資料庫、來源與基準，把每個題目歸入五種狀態之一：
+- 匯入：先預覽，來源可以是 git repo，也可以是上傳的備份壓縮檔。系統會依資料庫、來源與基準，把每個題目歸入下列狀態之一：
 
 | 狀態 | 意思 | 套用時 |
 |---|---|---|
@@ -161,7 +161,9 @@ PHP 題目如果需要 PECL extension（redis、mongodb、apcu、imagick）或�
 | `source_changed` | 只有來源改過 | 以來源覆蓋資料庫 |
 | `db_changed` | 只有資料庫改過 | 不做任何事 |
 | `conflict` | 兩邊都改過 | 每個題目都要選 `source` 或 `db`，沒選就不能套用 |
+| `deleted_here` | 已在這裡改名或刪除，舊資料夾還在 git | 不做任何事（略過） |
 
+  下次匯出到 git 時，會刪掉已改名或已刪除題目的資料夾。在那之前，git 預覽會把這個資料夾標成 `deleted_here` 並略過。改名前做的備份檔仍然使用舊的 slug，還原時會多出一個題目。
   驗證不通過的題目會顯示為 `invalid` 並被略過。預覽之後如果有題目被改動，套用會被拒絕。
 - 下載備份：把所有題目打包成 `.tar.gz`。它不會移動比對基準，因為這個檔案可能根本不會被匯入到任何地方。匯入備份也不會移動基準，因為基準只跟著 git（git 匯出與 git 匯入）走。備份裡可能是比基準更舊的內容，如果基準跟著移過去，之後從 git 匯入時，就會不經詢問地用舊版覆蓋掉較新的內容。套用備份只會寫入你選擇的內容，基準維持原樣。
 

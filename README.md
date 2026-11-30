@@ -96,7 +96,7 @@ Open `http://127.0.0.1:3000` in the VM's browser and log in with `WEB_ADMIN_USER
    Publishing writes the build-context files as `0644` and directories as `0755`, so run scripts with `sh script` or `chmod +x` them in the `Dockerfile`.
 4. Read the publish log, which shows the docker output. If a build or push fails, publishing stops there, CTFd is not touched and the published version stays as it was.
 
-A challenge is `draft` (never published), `modified` (changed since the last publish) or `published`. Deleting a challenge also deletes its CTFd challenge and instances. Publishing a challenge whose CTFd challenge was deleted by hand creates a new one. Every instance gets its flag in the `FLAG` environment variable, see "How the image reads the flag".
+A challenge is `draft` (never published), `modified` (changed since the last publish) or `published`. The slug can be changed in the editor. After a rename the challenge shows as having unpublished changes; republishing updates the same CTFd challenge, which then uses the new image name, and cleanup removes the old image. Deleting a challenge also deletes its CTFd challenge and instances. Publishing a challenge whose CTFd challenge was deleted by hand creates a new one. Every instance gets its flag in the `FLAG` environment variable, see "How the image reads the flag".
 
 ### The challenge list
 
@@ -152,7 +152,7 @@ Both are on the Sync page of the web app.
 
 - Settings: the remote URL (`https://`, `http://`, `file://` or a local path), user name, access token, branch (default `main`) and the directory in the repository (default `challenges`). The token is stored in the web app's database and the api never returns it. git runs through the company proxy from `challsmith.env`.
 - Export to git: commits every challenge as `<directory>/<slug>/` and pushes. The comparison base of each challenge (the state at the last sync) moves only when the push succeeded, or when there was nothing to commit. If the push fails, or you export without pushing, the base stays, so a later import cannot let the old copy in git silently overwrite your changes.
-- Import: run a preview first, from the git repository or from an uploaded backup archive. Each challenge gets one of five states, from the database, the source and the base:
+- Import: run a preview first, from the git repository or from an uploaded backup archive. Each challenge gets one of these states, from the database, the source and the base:
 
 | State | Meaning | Apply does |
 |---|---|---|
@@ -161,7 +161,9 @@ Both are on the Sync page of the web app.
 | `source_changed` | Only the source changed | Overwrites the database |
 | `db_changed` | Only the database changed | Nothing |
 | `conflict` | Both changed | You choose `source` or `db` for each one, and apply is refused until you do |
+| `deleted_here` | Renamed or deleted here, the old folder is still in git | Nothing (skipped) |
 
+  The next git export deletes the folder of a renamed or deleted challenge. Until then the git preview marks that folder `deleted_here` and skips it. A backup made before a rename still uses the old slug, so restoring it brings back an extra challenge.
   A challenge that fails validation is shown as `invalid` and skipped. Apply refuses if a challenge changed after the preview.
 - Download backup: a `.tar.gz` of all challenges. It does not move the comparison base, because the file may never be imported anywhere. Importing a backup does not move it either: the base follows git only (git export and git import), so a backup can carry content older than the base, and moving the base to it would let a later git import overwrite newer content without asking. Applying a backup writes the content you chose and leaves the base as it was.
 

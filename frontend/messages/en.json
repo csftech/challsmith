@@ -99,7 +99,6 @@
     "bad_gateway": "A backend service could not be reached. Try again later.",
     "slug_exists": "A challenge with this slug already exists.",
     "slug_reserved": "This slug is reserved. Choose another one.",
-    "slug_immutable": "The slug cannot be changed after the challenge is created.",
     "unknown_template": "Unknown template.",
     "invalid_challenge": "The challenge settings are invalid. Check the fields.",
     "invalid_path": "Invalid file path.",
@@ -139,6 +138,7 @@
   },
   "editor": {
     "publish": "Publish",
+    "slug": "Slug",
     "name": "Title",
     "category": "Category",
     "tags": "Tags (comma separated)",
@@ -231,7 +231,8 @@
       "source_changed": "Source changed only",
       "db_changed": "Database changed only",
       "conflict": "Conflict",
-      "invalid": "Invalid"
+      "invalid": "Invalid",
+      "deleted_here": "Deleted here (skipped)"
     },
     "backupTitle": "Backup",
     "download": "Download backup"

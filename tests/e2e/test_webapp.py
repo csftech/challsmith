@@ -3,8 +3,8 @@ import re
 import secrets
 
 import requests
-from conftest import (CTFD, WEB, check, ctfd_challenge, get_until, put_file, publish, start_instance,
-                      submit, web_login)
+from conftest import (CTFD, INSTANCE_TIMEOUT, WEB, check, ctfd_challenge, get_until, put_file, publish,
+                      start_instance, submit, web_login)
 
 DOCKERFILE = "services/app/Dockerfile"
 
@@ -55,6 +55,24 @@ def test_republish_updates_same_challenge(web, admin, new_challenge):
     assert second["id"] == first["id"]  # PATCH, not a new challenge
     assert second["value"] == new_value
     assert check(web.get(f"{WEB}/api/challenges/{slug}"))["status"]["publish"] == "published"
+
+
+def test_rename_then_republish(web, admin, new_challenge):
+    old = new_challenge("php")
+    first = published(web, admin, old)  # the CTFd name is the old slug it was created with
+    new = old + "-r"
+    meta = check(web.get(f"{WEB}/api/challenges/{old}"))["meta"]
+    try:
+        check(web.put(f"{WEB}/api/challenges/{old}", json={**meta, "slug": new}))
+        assert web.get(f"{WEB}/api/challenges/{old}").status_code == 404
+        assert check(web.get(f"{WEB}/api/challenges/{new}"))["status"]["publish"] == "modified"
+        status, log = publish(web, new)
+        assert status == "succeeded", log
+        second = ctfd_challenge(admin, old)  # the name did not change, so look it up by old
+        assert second["id"] == first["id"]
+        assert f"/{new}-app:" in second["additional"]["image"]
+    finally:
+        web.delete(f"{WEB}/api/challenges/{new}", timeout=INSTANCE_TIMEOUT)
 
 
 def test_publish_failure_keeps_ctfd(web, admin, new_challenge):
