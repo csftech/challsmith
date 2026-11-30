@@ -21,11 +21,16 @@ class Settings:
     scenario_multi: str
     templates_dir: str
     data_dir: str
-    upstream_http_proxy: str  # Git sync only
+    upstream_http_proxy: str  # company proxy: Git sync and the docker CLI of a build only
     upstream_https_proxy: str
     upstream_no_proxy: str
     nexus_env: dict[str, str]
     secrets_dir: str
+
+    @property
+    def proxy_env(self) -> dict[str, str]:
+        return {"http_proxy": self.upstream_http_proxy, "https_proxy": self.upstream_https_proxy,
+                "no_proxy": self.upstream_no_proxy}
 
 
 @lru_cache

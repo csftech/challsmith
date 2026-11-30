@@ -76,11 +76,8 @@ def _repo(db: Session) -> git_client.GitRepo:
     s = _git_settings(db)
     if not s["remote_url"]:
         raise BadRequest("the git remote is not configured", code="remote_not_configured")
-    cfg = get_settings()
-    proxy = {"http_proxy": cfg.upstream_http_proxy, "https_proxy": cfg.upstream_https_proxy,
-             "no_proxy": cfg.upstream_no_proxy}
     try:
-        return git_client.GitRepo(git_root(), s, proxy)
+        return git_client.GitRepo(git_root(), s, get_settings().proxy_env)
     except GitError as e:
         raise BadRequest(str(e), code="sync_failed")
 

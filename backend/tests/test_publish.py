@@ -23,8 +23,8 @@ class FakeDocker:
     def __init__(self, fail_build=False):
         self.calls, self.fail_build, self.leak = [], fail_build, []
 
-    def build(self, context_dir, tag, log, secrets=None):
-        self.secrets = secrets
+    def build(self, context_dir, tag, log, secrets=None, proxy_env=None):
+        self.secrets, self.proxy_env = secrets, proxy_env
         for line in self.leak:
             log(line)
         assert (context_dir / "Dockerfile").exists()
@@ -309,6 +309,13 @@ def test_missing_credentials_logs_notice(db, monkeypatch, tmp_path):
     _nexus_settings(monkeypatch, tmp_path, {"NEXUS_PYPI_URL": "https://nexus.example/pypi/simple"})
     run, _ = _publish(db)
     assert run.status == "succeeded" and "no Nexus credentials found" in run.log
+
+
+def test_build_gets_company_proxy(db, monkeypatch):
+    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy="http://p:3128", upstream_no_proxy="n")
+    monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
+    _, docker = _publish(db)
+    assert docker.proxy_env == {"http_proxy": "", "https_proxy": "http://p:3128", "no_proxy": "n"}
 
 
 def test_no_nexus_no_notice(db, monkeypatch, tmp_path):

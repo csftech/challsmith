@@ -164,7 +164,11 @@ rc=0; python3 "$NEXUS_UTIL" "$BUILD_SECRETS" "${creds_arg[@]}" || rc=$?
 [ "$rc" -eq 0 ] || { echo "Cannot generate the Nexus build secrets (see above), aborting." >&2; exit 1; }
 chown aps:aps "$BUILD_SECRETS"/*
 # sudo resets the environment, so NEXUS_SECRETS_DIR goes through env; it is set only for the build (see infra/compose.yaml)
-dc() { sudo -u aps -H env ${NEXUS_SECRETS_DIR:+NEXUS_SECRETS_DIR="$NEXUS_SECRETS_DIR"} docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"; }
+# The lowercase proxy reaches compose itself, not the containers: BuildKit asks the client for registry tokens
+# (Docker Hub's anonymous one too), and the daemon proxy does not cover that. Uppercase would change compose's ${NO_PROXY}.
+dc() { sudo -u aps -H env ${NEXUS_SECRETS_DIR:+NEXUS_SECRETS_DIR="$NEXUS_SECRETS_DIR"} \
+  ${http_proxy:+http_proxy="$http_proxy"} ${https_proxy:+https_proxy="$https_proxy"} ${no_proxy:+no_proxy="$no_proxy"} \
+  docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"; }
 NEXUS_SECRETS_DIR="$BUILD_SECRETS" dc up -d --build
 # a failed ctfd-setup would leave CTFd's open /setup page for the first visitor to claim admin
 rc=0; dc wait ctfd-setup >/dev/null || rc=$?

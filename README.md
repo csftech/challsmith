@@ -50,11 +50,11 @@ If you change the CTFd admin password in CTFd, change `CTFD_ADMIN_PASSWORD` in `
 
 ### Company network
 
-On the host, apt and the GitHub release downloads go through the company proxy, and the Docker daemon pulls images through it (or through `DOCKER_REGISTRY_MIRROR`). Beyond that the proxy is used only for the `git clone` of the CTFd plugin (`CLONE_*` build args, `GIT_SSL_NO_VERIFY`) and the web app's Git sync (`UPSTREAM_*`). The packages that image builds install (apk, pip, npm, Go modules) never go through the proxy: they come from Nexus when it is configured (see below), otherwise they need direct internet access, so inside the company network configure Nexus. Set these in `challsmith.env`:
+On the host, apt and the GitHub release downloads go through the company proxy, and the Docker daemon pulls images through it (or through `DOCKER_REGISTRY_MIRROR`). The docker client that starts an image build (compose during the install, the web app when publishing) gets it as well, because BuildKit fetches the registry login token, Docker Hub's anonymous one included, through the client rather than the daemon; the build's `RUN` steps never see it. Beyond that the proxy is used only for the `git clone` of the CTFd plugin (`CLONE_*` build args, `GIT_SSL_NO_VERIFY`) and the web app's Git sync (`UPSTREAM_*`). The packages that image builds install (apk, pip, npm, Go modules) never go through the proxy: they come from Nexus when it is configured (see below), otherwise they need direct internet access, so inside the company network configure Nexus. Set these in `challsmith.env`:
 
 | Key | Purpose |
 |---|---|
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the GitHub release downloads of the Pulumi plugin and oras, the `git clone` of the CTFd plugin and the web app's Git sync. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release downloads of the Pulumi plugin and oras, the `git clone` of the CTFd plugin and the web app's Git sync. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
 | `DOCKER_REGISTRY_MIRROR` | Docker Hub proxy address, written to `registry-mirrors` in `/etc/docker/daemon.json`. |
 | `GOPROXY` | The company Go module mirror (Artifactory or Nexus style), for example `https://artifactory.example/api/go/go-remote`. Used when building the scenarios, which reach it directly (never through the proxy); `NEXUS_GOPROXY` wins over it. |
 | `GOSUMDB` | Optional checksum database, for example `sum.golang.org https://<mirror>/sumdb/sum.golang.org` when the mirror proxies it, or `off` only if the company requires it. Empty keeps Go's default. |
@@ -79,7 +79,7 @@ Docker Hub images are still pulled through the proxy and `DOCKER_REGISTRY_MIRROR
 - Put the login in `nexus.credentials` next to `challsmith.env` (copy `nexus.credentials.example`): two lines, `NEXUS_USER=` and `NEXUS_PASSWORD=`. Leave the file out if your Nexus needs no login. `sudo ./install.sh` moves it to `/etc/challsmith/secrets/nexus.credentials` (directory `0700`, file `0600`, owner root): the copy in the repository is deleted, and nothing goes to `/opt/challsmith`. Without a new file in the repository, the stored one stays.
 - `GIT_SSL_NO_VERIFY=true` makes the `git clone` of the CTFd plugin skip the TLS check, for a proxy with its own certificate.
 - A plain-http Nexus works for apk, pip and npm (over http the login travels unencrypted on the company network). Go is the exception: it refuses to send a login over http, so Go modules can't come from an http Nexus that requires a login; use an https Nexus or anonymous read for its Go repositories. A Nexus whose certificate comes from an internal CA is not supported yet.
-- The company proxy now serves only `docker pull` and that `git clone` of the CTFd plugin, plus the web app's own Git sync (the `UPSTREAM_*` variables). Challenge builds no longer get it.
+- The company proxy now serves only image pulls (the daemon, and the docker client of a build for registry tokens) and that `git clone` of the CTFd plugin, plus the web app's own Git sync (the `UPSTREAM_*` variables). The `RUN` steps of challenge builds no longer get it.
 
 Docker Engine 27 or newer is required (`install.sh` checks it, and checks for `docker buildx`), because the builds pass the login as BuildKit secrets.
 

@@ -1,3 +1,4 @@
+import os
 import subprocess
 from collections import deque
 from collections.abc import Callable
@@ -11,11 +12,14 @@ class DockerError(Exception):
 
 
 class DockerOps:
-    def _run(self, cmd: list[str], log: Log, shown: str | None = None, quiet: bool = False) -> list[str]:
-        """Run cmd, streaming merged stdout/stderr to log; raise DockerError on a non-zero exit."""
+    def _run(self, cmd: list[str], log: Log, shown: str | None = None, quiet: bool = False,
+             env: dict[str, str] | None = None) -> list[str]:
+        """Run cmd, streaming merged stdout/stderr to log; raise DockerError on a non-zero exit.
+        env is added to this process's environment for cmd only."""
         if not quiet:
             log("$ " + (shown or " ".join(cmd)))
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                             env={**os.environ, **env} if env else None)
         lines: list[str] = []
         tail: deque[str] = deque(maxlen=20)
         for line in p.stdout:
@@ -28,10 +32,13 @@ class DockerOps:
             raise DockerError(f"{cmd[0]} {cmd[1]} exited with {p.returncode}:\n" + "\n".join(tail))
         return lines
 
-    def build(self, context_dir: Path, tag: str, log: Log, secrets: dict[str, Path] | None = None) -> None:
+    def build(self, context_dir: Path, tag: str, log: Log, secrets: dict[str, Path] | None = None,
+              proxy_env: dict[str, str] | None = None) -> None:
         # the secret files hold the credentials; the command line only names their paths
         flags = [a for sid, p in (secrets or {}).items() for a in ("--secret", f"id={sid},src={p}")]
-        self._run(["docker", "build", "--progress=plain", "-t", tag, *flags, str(context_dir)], log)
+        # BuildKit asks the CLI for registry tokens (Docker Hub's anonymous one too), so the CLI needs the
+        # company proxy; the daemon pulls with its own. RUN steps never see the CLI's environment.
+        self._run(["docker", "build", "--progress=plain", "-t", tag, *flags, str(context_dir)], log, env=proxy_env)
 
     def push(self, tag: str, log: Log) -> None:
         self._run(["docker", "push", "--", tag], log)
