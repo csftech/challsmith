@@ -14,7 +14,7 @@ export class ApiError extends Error {
 }
 
 // codes whose English detail carries the cause (git or docker output, the CTFd error, the bad field)
-const WITH_CAUSE = new Set(["sync_failed", "cleanup_failed", "cleanup_plan_failed", "ctfd_unreachable",
+const WITH_CAUSE = new Set(["sync_failed", "cleanup_failed", "scenario_rebuild_failed", "cleanup_plan_failed", "ctfd_unreachable",
   "ctfd_order_failed", "slug_reserved", "bad_gateway"]);
 
 // Translated text for a backend error code, else the raw message (backend detail stays English).

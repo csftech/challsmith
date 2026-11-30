@@ -18,6 +18,7 @@ type Result = {
   reclaimed_bytes: number;
   nexus_credentials: "deleted" | "absent";
 };
+type Scenarios = Record<"single" | "multi", string | null>;
 type Plan = {
   images: { ref: string; id: string; size: number }[];
   registry: { repo: string; tag: string; digest: string }[];
@@ -73,10 +74,27 @@ export default function Cleanup() {
   const [result, setResult] = useState<Result | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planError, setPlanError] = useState("");
+  const [digests, setDigests] = useState<Scenarios | null>(null);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [rebuildError, setRebuildError] = useState("");
+  const [log, setLog] = useState<string[]>([]);
 
   useEffect(() => {
     api<Plan>("/cleanup/images").then(setPlan, (e) => setPlanError(errorText(e)));
+    api<Scenarios>("/scenarios").then(setDigests, (e) => setRebuildError(errorText(e)));
   }, []);
+
+  async function rebuild() {
+    setRebuilding(true);
+    setRebuildError("");
+    try {
+      setLog((await api<{ log: string[] }>("/scenarios/rebuild", jsonInit("POST", {}))).log);
+      setDigests(await api<Scenarios>("/scenarios"));
+    } catch (e) {
+      setRebuildError(errorText(e));
+    }
+    setRebuilding(false);
+  }
 
   async function go() {
     setBusy(true);
@@ -94,6 +112,29 @@ export default function Cleanup() {
 
   return (
     <Shell title={nav("cleanup")}>
+      <div className="card">
+        <h2>{t("scenario")}</h2>
+        <ul>
+          {(["single", "multi"] as const).map((k) => (
+            <li key={k}>
+              <code>{k}</code>: {digests?.[k] ? <code>{digests[k].slice(7, 19)}</code> : digests ? t("notBuilt") : common("loading")}
+            </li>
+          ))}
+        </ul>
+        <div className="row">
+          <button onClick={rebuild} disabled={rebuilding}>
+            {rebuilding ? t("rebuilding") : t("rebuild")}
+          </button>
+          <span>{t("scenarioNote")}</span>
+        </div>
+        {rebuildError && <div className="error">{rebuildError}</div>}
+        {log.length > 0 && (
+          <details>
+            <summary>{t("rebuildLog")}</summary>
+            <pre>{log.join("\n")}</pre>
+          </details>
+        )}
+      </div>
       <div className="card">
         <p>{t("intro")}</p>
         <ul>
