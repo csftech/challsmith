@@ -3,10 +3,12 @@ import dataclasses
 import httpx2 as httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.api import deps
 from app.clients.docker_client import DockerError
 from app.clients.registry_client import RegistryError
+from app.core.db import get_engine
 from app.main import app
 from app.repositories import setting_repository
 from app.services import challenge_service, cleanup_service, publish_service, scenario_service
@@ -199,6 +201,21 @@ def test_rebuild_refused_while_rebuilding(api, db):
     cleanup_service.begin(db)
     r = api.post("/scenarios/rebuild")
     assert r.status_code == 409 and r.json()["code"] == "cleanup_running"
+
+
+def test_a_new_run_in_the_gate_window_is_not_overwritten(api, db, monkeypatch):
+    real_end = cleanup_service.end
+
+    def end_then_restart(d):
+        real_end(d)
+        with Session(get_engine()) as other:
+            scenario_service.start(other)  # a second POST landing right after the gate is released
+
+    monkeypatch.setattr(cleanup_service, "end", end_then_restart)
+    api.post("/scenarios/rebuild")
+    assert scenario_service.current() == {"status": "running", "log": ""}
+    monkeypatch.undo()
+    cleanup_service.end(db)
 
 
 def test_background_closes_its_registry_client(api):

@@ -20,6 +20,7 @@ CLEAR_CACHE = ["rm", "-rf", "/root/.cache/chall-manager/oci"]
 # in memory is enough: one worker, and a restart clears the cleanup gate (and so the run) too
 _state = {"status": "idle", "log": ""}
 _lock = threading.Lock()
+_runs = 0  # bumped per start(); a run only writes its final status while it is still the latest
 
 
 def status(registry) -> dict[str, str | None]:
@@ -60,7 +61,9 @@ def rebuild(db: Session, docker, registry, log) -> dict:
 def start(db: Session) -> None:
     """Take the gate and mark the rebuild running; run() does the work and releases the gate."""
     cleanup_service.begin(db)
+    global _runs
     with _lock:
+        _runs += 1
         _state.update(status="running", log="")
 
 
@@ -71,6 +74,7 @@ def _log(line: str) -> None:
 
 def run(db_factory: Callable[[], Session], docker, registry_factory: Callable[[], RegistryClient]) -> None:
     status = "failed"
+    mine = _runs
     try:
         registry = registry_factory()
         try:
@@ -86,7 +90,8 @@ def run(db_factory: Callable[[], Session], docker, registry_factory: Callable[[]
                 cleanup_service.end(db)
         finally:
             with _lock:
-                _state["status"] = status
+                if _runs == mine:
+                    _state["status"] = status
 
 
 def current() -> dict:
