@@ -1,4 +1,5 @@
 import functools
+from collections.abc import Callable
 
 from fastapi import Depends, Header
 from sqlalchemy.orm import Session
@@ -48,3 +49,8 @@ def get_registry_client():
         yield registry
     finally:
         registry.close()
+
+
+def get_registry_factory() -> Callable[[], registry_client.RegistryClient]:
+    """For background work that outlives the request, so it opens and closes its own client."""
+    return lambda: registry_client.RegistryClient(get_settings().registry_url)
