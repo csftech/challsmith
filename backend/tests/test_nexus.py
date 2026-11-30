@@ -16,7 +16,7 @@ def test_no_config_all_empty():
 def test_partial_config_leaves_others_empty():
     out = nexus_util.render({"NEXUS_PYPI_URL": "https://n.example/repository/pypi/simple"}, None)
     assert out["pip_conf"] == "[global]\nindex-url = https://n.example/repository/pypi/simple\n"
-    assert [out[i] for i in ("nexus_apk", "npmrc", "go_netrc")] == ["", "", ""]
+    assert [out[i] for i in ("nexus_apk", "npmrc")] == ["", ""]
 
 
 def test_credentials_are_url_encoded():
@@ -37,26 +37,10 @@ def test_apk_root_without_trailing_slash():
     assert out["nexus_apk"] == "https://u:p@n.example/repository/alpine"
 
 
-def test_netrc_keeps_raw_password():
-    out = nexus_util.render({"NEXUS_GOPROXY": "https://n.example/repository/go/"}, ("u", "p:w%"))
-    assert out["go_netrc"] == "machine n.example login u password p:w%\n"
-
-
 def test_pip_conf_trusts_plain_http_host():
     out = nexus_util.render({"NEXUS_PYPI_URL": "http://n.example:8081/repository/pypi/simple"}, ("u", "p"))
     assert out["pip_conf"] == ("[global]\nindex-url = http://u:p@n.example:8081/repository/pypi/simple\n"
                                "trusted-host = n.example:8081\n")
-
-
-@pytest.mark.parametrize("password", ["p w", "p#w", "p\tw"])
-def test_netrc_rejects_unrepresentable_password(password):
-    # Go's netrc parser has no quoting: whitespace splits tokens and '#' starts a comment.
-    with pytest.raises(ValueError):
-        nexus_util.render({"NEXUS_GOPROXY": "https://n.example/go"}, ("u", password))
-
-
-def test_go_env_prefers_nexus():
-    assert nexus_util.go_env({"NEXUS_GOPROXY": "a", "GOPROXY": "b", "GOSUMDB": "c"}) == {"GOPROXY": "a", "GOSUMDB": "c"}
 
 
 def test_read_credentials_crlf_and_spaces(tmp_path):
@@ -99,16 +83,6 @@ def test_cli_bad_credentials_exits_nonzero(tmp_path):
     assert r.returncode != 0
     assert "NEXUS_USER" in r.stderr
     assert "Sup3rS3cret" not in r.stdout + r.stderr
-
-
-def test_netrc_ignores_legacy_goproxy():
-    assert nexus_util.render({"GOPROXY": "https://goproxy.io,direct"}, ("u", "p"))["go_netrc"] == ""
-
-
-def test_netrc_takes_first_entry_of_list():
-    out = nexus_util.render({"NEXUS_GOPROXY": "https://n.example:8443/repository/go/,direct"}, ("u", "p"))
-    assert out["go_netrc"] == "machine n.example:8443 login u password p\n"  # Go matches host:port
-    assert nexus_util.render({"NEXUS_GOPROXY": "off"}, ("u", "p"))["go_netrc"] == ""
 
 
 @pytest.mark.parametrize("url", ["n.example/simple", "https://x:secretpw@n.example/simple"])

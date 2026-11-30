@@ -15,8 +15,9 @@ export DEBIAN_FRONTEND=noninteractive
 
 # values may be single-quoted (e.g. URLs containing &), which sourcing handles
 set -a; . "$SRC/challsmith.env"; set +a
-[ -n "${WEB_ADMIN_PASSWORD:-}" ] || { echo "WEB_ADMIN_PASSWORD is empty in challsmith.env: set the web app login password and rerun." >&2; exit 1; }
-: "${HTTP_PROXY:=}" "${HTTPS_PROXY:=}" "${NO_PROXY:=}" "${DOCKER_REGISTRY_MIRROR:=}"
+[ -z "${GOPROXY:-}${GOSUMDB:-}" ] || echo "WARNING: GOPROXY and GOSUMDB in challsmith.env are no longer used; set NEXUS_GOPROXY and NEXUS_GOSUMDB instead." >&2
+[ -z "${DOCKER_REGISTRY_MIRROR:-}" ] || echo "WARNING: DOCKER_REGISTRY_MIRROR in challsmith.env is no longer used: images are pulled through HTTP_PROXY. An earlier install may have left registry-mirrors in /etc/docker/daemon.json (the original is daemon.json.bak)." >&2
+: "${HTTP_PROXY:=}" "${HTTPS_PROXY:=}" "${NO_PROXY:=}"
 NO_PROXY_ALL="localhost,127.0.0.1,registry${NO_PROXY:+,$NO_PROXY}"
 [ -z "$HTTP_PROXY$HTTPS_PROXY" ] || export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" no_proxy="$NO_PROXY_ALL"
 
@@ -39,23 +40,7 @@ fi
 
 # 4. docker daemon config; restart only when something changed
 changed=0
-install -d /etc/docker /etc/systemd/system/docker.service.d
-# no mirror: leave daemon.json untouched; else merge only registry-mirrors (original kept once)
-if [ -n "$DOCKER_REGISTRY_MIRROR" ]; then
-  [ -f /etc/docker/daemon.json ] || echo "{}" > /etc/docker/daemon.json
-  [ -e /etc/docker/daemon.json.bak ] || cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
-  rc=0
-  python3 - "$DOCKER_REGISTRY_MIRROR" <<PY || rc=$?
-import json, sys
-p = "/etc/docker/daemon.json"
-d = json.load(open(p))
-if d.get("registry-mirrors") == [sys.argv[1]]:
-    sys.exit(3)
-d["registry-mirrors"] = [sys.argv[1]]
-json.dump(d, open(p, "w"), indent=2)
-PY
-  case $rc in 0) changed=1 ;; 3) ;; *) echo "Cannot merge /etc/docker/daemon.json (invalid JSON?), aborting." >&2; exit 1 ;; esac
-fi
+install -d /etc/systemd/system/docker.service.d
 dropin=/etc/systemd/system/docker.service.d/http-proxy.conf
 if [ -n "$HTTP_PROXY$HTTPS_PROXY" ]; then
   new="[Service]
@@ -130,22 +115,28 @@ chmod 750 "$DEST"
 chmod 600 "$ENVF"
 
 # 7. secrets: fill only when empty (rsync replaced the env file, so prefer the previous install's value)
-fill() { # $1 = key; an installed non-empty value always wins
+NEW_SECRETS=" "
+fill() { # $1 = key, $2 = random bytes (default 32); an installed non-empty value always wins
   old="$(sed -n "s/^$1=//p" "$OLD_ENV" | head -n1)"
   cur="$(sed -n "s/^$1=//p" "$ENVF" | head -n1)"
   if [ -n "$old" ]; then
     [ -z "$cur" ] || [ "$cur" = "$old" ] || echo "WARNING: $1 in challsmith.env differs from the installed value; ignored, keeping the installed one." >&2
     val="$old"
   elif [ -z "$cur" ]; then
-    val="$(openssl rand -hex 32)"
+    val="$(openssl rand -hex "${2:-32}")"; NEW_SECRETS+="$1 "
   else
     return 0
   fi
-  if grep -qE "^$1=" "$ENVF"; then sed -i "s|^$1=.*|$1=$val|" "$ENVF"; else echo "$1=$val" >> "$ENVF"; fi
+  # awk with ENVIRON writes the value verbatim (sed would expand & and choke on |), and cat keeps the file mode
+  t="$(mktemp "$ENVF.XXXXXX")"
+  K="$1" V="$val" awk 'index($0, ENVIRON["K"] "=") == 1 {print ENVIRON["K"] "=" ENVIRON["V"]; d = 1; next} {print} END {if (!d) print ENVIRON["K"] "=" ENVIRON["V"]}' "$ENVF" > "$t"
+  cat "$t" > "$ENVF"; rm -f "$t"
 }
 fill CTFD_SECRET_KEY
 fill CTFD_DB_PASSWORD
 fill APP_DB_PASSWORD
+fill WEB_ADMIN_PASSWORD 16
+fill CTFD_ADMIN_PASSWORD 16
 [ "$OLD_ENV" = /dev/null ] || rm -f "$OLD_ENV"
 
 # 8. render ctfd-setup.yaml (reload env so generated secrets and admin values are current)
@@ -243,9 +234,9 @@ else
   echo "oras $ORAS_VERSION installed."
 fi
 
-# No proxy for the golang build container: modules come from Nexus (login via netrc) or the official proxy.
-sudo -u aps -H env NEXUS_GOPROXY="${NEXUS_GOPROXY:-}" NEXUS_GOSUMDB="${NEXUS_GOSUMDB:-}" GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" \
-  GO_NETRC="$BUILD_SECRETS/go_netrc" ORAS_BIN="$ORAS_BIN" "$DEST/infra/scenarios/push.sh" v1
+# No proxy for the golang build container: modules come from Nexus (anonymous read) or the official proxy.
+sudo -u aps -H env NEXUS_GOPROXY="${NEXUS_GOPROXY:-}" NEXUS_GOSUMDB="${NEXUS_GOSUMDB:-}" \
+  ORAS_BIN="$ORAS_BIN" "$DEST/infra/scenarios/push.sh" v1
 rm -rf "$BUILD_SECRETS"
 # chall-manager caches scenarios by reference (on disk and in memory), so a re-pushed :v1 is
 # only picked up after clearing the cache and restarting it. Running instances are unaffected.
@@ -300,4 +291,9 @@ cat <<MSG
 challsmith installed. CTFd: http://127.0.0.1:8000
 Web app: http://127.0.0.1:3000
 TODO: set passwords with 'sudo passwd aps' and 'sudo passwd ops'.
+Web app and CTFd admin passwords: sudo grep ADMIN_PASSWORD $ENVF
 MSG
+# generated passwords are shown once, by the install that created them
+for k in WEB_ADMIN_PASSWORD CTFD_ADMIN_PASSWORD; do
+  case "$NEW_SECRETS" in *" $k "*) echo "Generated $k: $(sed -n "s/^$k=//p" "$ENVF" | head -n1)" ;; esac
+done
