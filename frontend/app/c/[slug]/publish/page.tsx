@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
 import { api, ApiError } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
+import { usePolledRun } from "@/lib/use-polled-run";
 
 type Run = { status: "running" | "succeeded" | "failed"; log: string };
 
@@ -16,35 +17,10 @@ export default function Publish() {
   const errorText = useErrorText();
   const { slug } = useParams<{ slug: string }>();
   const [runId, setRunId] = useState<number | null>(null);
-  const [run, setRun] = useState<Run | null>(null);
   const [error, setError] = useState("");
+  const { run, setRun, error: pollError } = usePolledRun<Run>(runId === null ? null : `/publish-runs/${runId}`);
   const logRef = useRef<HTMLPreElement>(null);
   const running = runId !== null && (run === null || run.status === "running");
-
-  useEffect(() => {
-    if (runId === null) return;
-    let stop = false;
-    let fails = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      try {
-        const r = await api<Run>(`/publish-runs/${runId}`);
-        if (stop) return;
-        fails = 0;
-        setError("");
-        setRun(r);
-        if (r.status !== "running") return;
-      } catch (e) {
-        if (stop) return;
-        setError(errorText(e));
-        // 4xx will not fix itself; other errors get a few retries
-        if ((e instanceof ApiError && e.status >= 400 && e.status < 500) || ++fails >= 5) return;
-      }
-      timer = setTimeout(tick, 1000);
-    };
-    tick();
-    return () => { stop = true; clearTimeout(timer); };
-  }, [runId]);
 
   useEffect(() => {
     logRef.current?.scrollTo(0, logRef.current.scrollHeight);
@@ -71,7 +47,7 @@ export default function Publish() {
         <button className="primary" onClick={start} disabled={running}>{t("start")}</button>
         {run && <strong>{t(run.status)}</strong>}
       </div>
-      {error && <div className="error">{error}</div>}
+      {(error || pollError) && <div className="error">{error || pollError}</div>}
       {runId !== null && <pre className="log" ref={logRef}>{run?.log ?? ""}</pre>}
     </Shell>
   );
