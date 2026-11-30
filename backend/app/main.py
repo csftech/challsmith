@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_engine
 from app.api.deps import require_session
 from app.api.routes import auth, challenges, cleanup, publish, scenarios, sync, templates
-from app.services import publish_service
+from app.services import cleanup_service, publish_service
 from app.services.errors import DomainError
 
 
@@ -15,6 +15,7 @@ from app.services.errors import DomainError
 async def lifespan(_):
     with Session(get_engine()) as db:
         publish_service.fail_interrupted(db)
+        cleanup_service.end(db)  # a mark holder ran in this container and died with it
     yield
 
 

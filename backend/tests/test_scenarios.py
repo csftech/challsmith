@@ -1,6 +1,8 @@
 import dataclasses
 
+import httpx2 as httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from app.api import deps
 from app.clients.docker_client import DockerError
@@ -143,3 +145,31 @@ def test_publish_refused_while_rebuilding(db):
     cleanup_service.begin(db)
     with pytest.raises(Conflict, match="scenario rebuild"):
         publish_service.start_run(db, "c1")
+
+
+def test_route_turns_a_registry_transport_error_into_502(api):
+    class Down(FakeRegistry):
+        def push_artifact(self, *a):
+            raise httpx.ConnectError("registry down")
+
+    app.dependency_overrides[deps.get_registry_client] = lambda: Down()
+    r = api.post("/scenarios/rebuild")
+    assert r.status_code == 502 and r.json()["code"] == "scenario_rebuild_failed" and "registry down" in r.json()["detail"]
+
+
+def test_route_turns_an_os_error_into_502(api):
+    class NoOutput(FakeDocker):
+        def build_output(self, *a, **k):
+            raise FileNotFoundError("out/single/main")
+
+    app.dependency_overrides[deps.get_docker_ops] = lambda: NoOutput()
+    r = api.post("/scenarios/rebuild")
+    assert r.status_code == 502 and r.json()["code"] == "scenario_rebuild_failed" and "out/single/main" in r.json()["detail"]
+
+
+def test_startup_clears_a_stale_rebuild_mark(db):
+    cleanup_service.begin(db)
+    with TestClient(app):
+        pass
+    db.expire_all()
+    assert not cleanup_service.cleanup_running(db)

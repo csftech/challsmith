@@ -26,9 +26,9 @@ Ubuntu 26.04 VM
       └─ registry              registry 3.1，127.0.0.1:5000，存題目 image 與 scenario
 ```
 
-所有對外的 port 都只綁在 127.0.0.1，另有防火牆擋住 `ops` 連往 container 與 registry（見「安全注意事項」）。題目 image 與 scenario 推到 `localhost:5000`，chall-manager 則以 `registry:5000/...` 拉取。
+所有對外的 port 都只綁在 127.0.0.1，另有防火牆擋住 `ops` 連往 container 與 registry（見「安全注意事項」）。題目 image 推到 `localhost:5000`，api 則以 `registry:5000` 把 scenario 推到同一個 registry，chall-manager 以 `registry:5000/...` 拉取兩者。
 
-兩個 scenario 以 Go 撰寫（Go 1.27、pulumi-docker v5.3.0），由 api 以 BuildKit build，並以 OCI artifact 推到 registry，安裝時由 `install.sh` 執行，之後也能按清理頁的重新建置按鈕：
+兩個 scenario 以 Go 撰寫（Go 1.27、pulumi-docker v5.3.0），由 api 以 BuildKit build，並以 OCI artifact 推到 registry，安裝時由 `install.sh` 執行，之後也能按清理頁的重新建置按鈕。按鈕重新建置的是 api image 內的 scenario 原始碼，所以修改 `infra/scenarios` 之後要重新執行 `sudo ./install.sh`：
 
 - `registry:5000/challsmith/scenarios/single:v1` 啟動單一 container。
 - `registry:5000/challsmith/scenarios/multi:v1` 在每個 instance 專屬的 Docker network 上啟動多個 container，其中一個是入口服務。
@@ -139,7 +139,7 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
       apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
 ```
 
-請保留 `required=false,mode=0444`：前者讓沒有提供 secret 時 build 照常進行，後者讓任何 `USER` 都讀得到。沒有掛入 secret 的步驟會連官方來源，在公司網路內會失敗。
+每個 secret 掛載都請保留 `required=false`，讓沒有提供 secret 時 build 照常進行。檔案形式的掛載另外要保留 `mode=0444`，讓任何 `USER` 都讀得到（像 Go 範例那樣的 `env=` 掛載沒有 mode）。沒有掛入 secret 的步驟會連官方來源，在公司網路內會失敗。
 
 ### 需要 PECL extension 的 PHP 題目
 

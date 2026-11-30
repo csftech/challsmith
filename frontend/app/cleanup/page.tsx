@@ -87,6 +87,7 @@ export default function Cleanup() {
   async function rebuild() {
     setRebuilding(true);
     setRebuildError("");
+    setLog([]);
     try {
       setLog((await api<{ log: string[] }>("/scenarios/rebuild", jsonInit("POST", {}))).log);
       setDigests(await api<Scenarios>("/scenarios"));

@@ -1,3 +1,4 @@
+import httpx2 as httpx
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -26,7 +27,7 @@ def rebuild(
     lines: list[str] = []
     try:
         digests = scenario_service.rebuild(db, docker, registry, lines.append)
-    except (DockerError, RegistryError) as e:
+    except (DockerError, RegistryError, httpx.HTTPError, OSError) as e:
         tail = "\n".join(str(e).splitlines()[-TAIL:])
         raise BadGateway(f"scenario rebuild failed: {tail}", code="scenario_rebuild_failed")
     return {"digests": digests, "log": lines}

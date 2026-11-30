@@ -111,6 +111,9 @@ rsync -a --chmod=o-rwx --exclude=.git --exclude=.env --exclude=nexus.credentials
 # the image sources must match the repo exactly: drop files an older version left behind (both build with COPY . .)
 rsync -a --delete --chmod=o-rwx --exclude=.git --exclude=.env --exclude=node_modules --exclude=.next "$SRC/frontend/" "$DEST/frontend/"
 rsync -a --delete --chmod=o-rwx --exclude=.git --exclude=.env --exclude=__pycache__ --exclude=.pytest_cache "$SRC/backend/" "$DEST/backend/"
+# leftovers of the oras-based install: they would land in the api image and every scenario build context
+rm -rf "$DEST/infra/scenarios/push.sh" "$DEST/infra/scenarios/bin" "$DEST/bin/oras"
+rmdir "$DEST/bin" 2>/dev/null || true
 chown -R aps:aps "$DEST"
 chmod 750 "$DEST"
 chmod 600 "$ENVF"
@@ -148,7 +151,7 @@ chown aps:aps "$DEST/infra/ctfd/setup.yaml"
 chmod 600 "$DEST/infra/ctfd/setup.yaml"
 
 # 9. start the stack, wait for the registry, push scenarios
-# Build secrets live in an aps-only temp dir (compose and the api run as aps) until the scenarios are pushed.
+# Build secrets live in an aps-only temp dir (compose runs as aps); only `dc up --build` reads them.
 BUILD_SECRETS="$(mktemp -d /run/challsmith-build.XXXXXX)"
 chown aps:aps "$BUILD_SECRETS"; chmod 700 "$BUILD_SECRETS"
 creds_arg=(); [ ! -f "$CREDS" ] || creds_arg=("$CREDS")
@@ -162,6 +165,7 @@ dc() { sudo -u aps -H env ${NEXUS_SECRETS_DIR:+NEXUS_SECRETS_DIR="$NEXUS_SECRETS
   ${http_proxy:+http_proxy="$http_proxy"} ${https_proxy:+https_proxy="$https_proxy"} ${no_proxy:+no_proxy="$no_proxy"} \
   docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"; }
 NEXUS_SECRETS_DIR="$BUILD_SECRETS" dc up -d --build
+rm -rf "$BUILD_SECRETS"
 # a failed ctfd-setup would leave CTFd's open /setup page for the first visitor to claim admin
 rc=0; dc wait ctfd-setup >/dev/null || rc=$?
 [ "$rc" -eq 0 ] || { echo "ctfd-setup failed (exit $rc), see: docker compose -p challsmith logs ctfd-setup" >&2; exit 1; }
@@ -221,9 +225,8 @@ else
 fi
 
 # The api builds the scenarios (BuildKit), pushes them to the registry and restarts chall-manager.
-dc exec -T api python -m app.cli.scenarios \
+dc exec -T api python -u -m app.cli.scenarios \
   || { echo "Building the scenarios failed (see the output above), aborting." >&2; exit 1; }
-rm -rf "$BUILD_SECRETS"
 
 # 10. Burp Suite (merged Professional/Community installer; runs as Community without a licence)
 # verify_sha256 <file> <expected sha256 | "">: empty expected = warn and skip; mismatch aborts.

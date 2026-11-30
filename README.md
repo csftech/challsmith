@@ -26,9 +26,9 @@ Ubuntu 26.04 VM
       └─ registry              registry 3.1, 127.0.0.1:5000, challenge images and scenarios
 ```
 
-All published ports bind to 127.0.0.1, and a firewall keeps `ops` away from the containers and the registry (see "Security notes"). Challenge images and scenarios are pushed to `localhost:5000`; chall-manager pulls them as `registry:5000/...`.
+All published ports bind to 127.0.0.1, and a firewall keeps `ops` away from the containers and the registry (see "Security notes"). Challenge images are pushed to `localhost:5000`, and the api pushes the scenarios to the same registry as `registry:5000`; chall-manager pulls both as `registry:5000/...`.
 
-The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0) and are built by the api (BuildKit) and pushed to the registry as OCI artifacts, by `install.sh` and by the rebuild button on the cleanup page:
+The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0) and are built by the api (BuildKit) and pushed to the registry as OCI artifacts, by `install.sh` and by the rebuild button on the cleanup page. The button rebuilds the scenario sources that are inside the api image, so after editing `infra/scenarios` rerun `sudo ./install.sh`:
 
 - `registry:5000/challsmith/scenarios/single:v1` starts one container.
 - `registry:5000/challsmith/scenarios/multi:v1` starts several containers on a per-instance Docker network, with one entry service.
@@ -139,7 +139,7 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
       apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
 ```
 
-Keep `required=false,mode=0444`: the first lets the build run when no secret is given, the second lets any `USER` read it. A step that does not mount a secret goes to the official sources and fails inside the company network.
+Keep `required=false` on every secret mount so the build runs when no secret is given. On a file mount also keep `mode=0444`, which lets any `USER` read it (an `env=` mount, like the Go example, has no mode). A step that does not mount a secret goes to the official sources and fails inside the company network.
 
 ### PHP challenges with PECL extensions
 
