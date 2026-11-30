@@ -16,6 +16,7 @@ export DEBIAN_FRONTEND=noninteractive
 # values may be single-quoted (e.g. URLs containing &), which sourcing handles
 set -a; . "$SRC/challsmith.env"; set +a
 [ -z "${GOPROXY:-}${GOSUMDB:-}" ] || echo "WARNING: GOPROXY and GOSUMDB in challsmith.env are no longer used; set NEXUS_GOPROXY and NEXUS_GOSUMDB instead." >&2
+[ -z "${ORAS_TARBALL:-}${ORAS_CHECKSUMS:-}" ] || echo "WARNING: ORAS_TARBALL and ORAS_CHECKSUMS in challsmith.env are no longer used: the api builds and pushes the scenarios." >&2
 [ -z "${DOCKER_REGISTRY_MIRROR:-}" ] || echo "WARNING: DOCKER_REGISTRY_MIRROR in challsmith.env is no longer used: images are pulled through HTTP_PROXY. An earlier install may have left registry-mirrors in /etc/docker/daemon.json (the original is daemon.json.bak)." >&2
 : "${HTTP_PROXY:=}" "${HTTPS_PROXY:=}" "${NO_PROXY:=}"
 NO_PROXY_ALL="localhost,127.0.0.1,registry${NO_PROXY:+,$NO_PROXY}"
@@ -147,7 +148,7 @@ chown aps:aps "$DEST/infra/ctfd/setup.yaml"
 chmod 600 "$DEST/infra/ctfd/setup.yaml"
 
 # 9. start the stack, wait for the registry, push scenarios
-# Build secrets live in an aps-only temp dir (compose and push.sh run as aps) until the scenarios are pushed.
+# Build secrets live in an aps-only temp dir (compose and the api run as aps) until the scenarios are pushed.
 BUILD_SECRETS="$(mktemp -d /run/challsmith-build.XXXXXX)"
 chown aps:aps "$BUILD_SECRETS"; chmod 700 "$BUILD_SECRETS"
 creds_arg=(); [ ! -f "$CREDS" ] || creds_arg=("$CREDS")
@@ -177,12 +178,11 @@ curl -fsS --noproxy '*' -o /dev/null http://127.0.0.1:5000/v2/ || { echo "Regist
 dc exec -T api python -c "import sys; from app.clients.ctfd_client import CtfdClient; from app.core.config import get_settings; s = get_settings(); CtfdClient(s.ctfd_url, s.ctfd_admin_name, s.ctfd_admin_password).set_config('chall-manager:chall-manager_mana_total', int(sys.argv[1]))" "${CM_MANA_TOTAL:-0}" \
   || { echo "Cannot apply CM_MANA_TOTAL to CTFd" >&2; exit 1; }
 
-# 9b. GitHub release artifacts (checksum-verified; oras: sha256, pulumi-docker: SHA-1): Pulumi docker plugin and oras.
-# pulumi-docker version comes from infra/scenarios/go.mod; the oras version is defined here only.
-ORAS_VERSION=1.4.0
+# 9b. GitHub release artifacts (checksum-verified; pulumi-docker publishes SHA-1): the Pulumi docker plugin.
+# The pulumi-docker version comes from infra/scenarios/go.mod.
 PULUMI_DOCKER_VERSION="$(sed -n 's|.*pulumi-docker/sdk/v5 v||p' "$DEST/infra/scenarios/go.mod" | head -n1)"
 [ -n "$PULUMI_DOCKER_VERSION" ] || { echo "Cannot read pulumi-docker version from infra/scenarios/go.mod" >&2; exit 1; }
-: "${PULUMI_DOCKER_PLUGIN:=}" "${PULUMI_DOCKER_CHECKSUMS:=}" "${ORAS_TARBALL:=}" "${ORAS_CHECKSUMS:=}"
+: "${PULUMI_DOCKER_PLUGIN:=}" "${PULUMI_DOCKER_CHECKSUMS:=}"
 
 # fetch_verified <source url|path> <asset name> <checksums name> <local checksums file|""> <out file>
 fetch_verified() {
@@ -220,28 +220,10 @@ else
   echo "Pulumi docker plugin $PULUMI_DOCKER_VERSION installed."
 fi
 
-# oras binary
-ORAS_BIN="$DEST/bin/oras"
-if [ -x "$ORAS_BIN" ] && "$ORAS_BIN" version 2>/dev/null | grep -qE "^Version: +$ORAS_VERSION$"; then
-  echo "oras $ORAS_VERSION already installed, skipping."
-else
-  asset="oras_${ORAS_VERSION}_linux_amd64.tar.gz"
-  fetch_verified "${ORAS_TARBALL:-https://github.com/oras-project/oras/releases/download/v$ORAS_VERSION/$asset}" \
-    "$asset" "oras_${ORAS_VERSION}_checksums.txt" "$ORAS_CHECKSUMS" "$tmp/$asset"
-  mkdir "$tmp/oras"; tar -xzf "$tmp/$asset" -C "$tmp/oras" oras || { echo "Cannot extract oras from $asset" >&2; exit 1; }
-  install -d -o aps -g aps -m 755 "$DEST/bin"
-  install -o aps -g aps -m 755 "$tmp/oras/oras" "$ORAS_BIN"
-  echo "oras $ORAS_VERSION installed."
-fi
-
-# No proxy for the golang build container: modules come from Nexus (anonymous read) or the official proxy.
-sudo -u aps -H env NEXUS_GOPROXY="${NEXUS_GOPROXY:-}" NEXUS_GOSUMDB="${NEXUS_GOSUMDB:-}" \
-  ORAS_BIN="$ORAS_BIN" "$DEST/infra/scenarios/push.sh" v1
+# The api builds the scenarios (BuildKit), pushes them to the registry and restarts chall-manager.
+dc exec -T api python -m app.cli.scenarios \
+  || { echo "Building the scenarios failed (see the output above), aborting." >&2; exit 1; }
 rm -rf "$BUILD_SECRETS"
-# chall-manager caches scenarios by reference (on disk and in memory), so a re-pushed :v1 is
-# only picked up after clearing the cache and restarting it. Running instances are unaffected.
-dc exec -T chall-manager rm -rf /root/.cache/chall-manager/oci
-dc restart chall-manager >/dev/null
 
 # 10. Burp Suite (merged Professional/Community installer; runs as Community without a licence)
 # verify_sha256 <file> <expected sha256 | "">: empty expected = warn and skip; mismatch aborts.

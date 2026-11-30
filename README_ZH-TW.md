@@ -28,7 +28,7 @@ Ubuntu 26.04 VM
 
 所有對外的 port 都只綁在 127.0.0.1，另有防火牆擋住 `ops` 連往 container 與 registry（見「安全注意事項」）。題目 image 與 scenario 推到 `localhost:5000`，chall-manager 則以 `registry:5000/...` 拉取。
 
-兩個 scenario 以 Go 撰寫（Go 1.27、pulumi-docker v5.3.0），由 `install.sh` build 並以 OCI artifact 推到 registry：
+兩個 scenario 以 Go 撰寫（Go 1.27、pulumi-docker v5.3.0），由 api 以 BuildKit build，並以 OCI artifact 推到 registry，安裝時由 `install.sh` 執行，之後也能按清理頁的重新建置按鈕：
 
 - `registry:5000/challsmith/scenarios/single:v1` 啟動單一 container。
 - `registry:5000/challsmith/scenarios/multi:v1` 在每個 instance 專屬的 Docker network 上啟動多個 container，其中一個是入口服務。
@@ -38,7 +38,7 @@ Ubuntu 26.04 VM
 需要一台 Ubuntu 26.04 Desktop VM，能直接或經由公司 proxy 連上網路，並需要 Docker Engine 27 以上（安裝程式會安裝 Docker，引擎版本較舊或沒有 `docker buildx` 時會停止）。
 
 1. 把 repo 複製到 VM，執行 `cp challsmith.env.example challsmith.env` 後編輯。CTFd 管理者的名稱與 email 必填。`CTFD_ADMIN_PASSWORD`、`WEB_ADMIN_PASSWORD`（web app 的密碼，`WEB_ADMIN_USER` 是它的帳號，預設為 `admin`）、`CTFD_SECRET_KEY`、`CTFD_DB_PASSWORD` 與 `APP_DB_PASSWORD`（web app 的 PostgreSQL）留空時會自動產生。產生管理者密碼的那次安裝會在最後印出一次，之後可以用 `sudo grep ADMIN_PASSWORD /opt/challsmith/challsmith.env` 查詢。每次重新執行時，已安裝的值都優先於 repo 裡的 `challsmith.env`，所以要改密碼時，請編輯 `/opt/challsmith/challsmith.env` 再重新執行 `sudo ./install.sh`。web app 以 CTFd 的管理者帳號登入 CTFd。`CM_MANA_TOTAL` 是每位使用者的 mana 上限，預設為 0，代表不限制（見下方說明）。
-2. 執行 `sudo ./install.sh`，可以重複執行。它會安裝 Docker、寫入 Docker daemon 的 proxy 設定、建立使用者 `aps`（docker 群組）與 `ops`（已存在的 `ops` 會被移出 docker、sudo、adm 與 lxd 群組）、安裝 `ops` 的防火牆、把 repo 複製到 `/opt/challsmith`（`frontend/` 與 `backend/` 會完全同步，repo 刪掉的檔案在那裡也會刪掉）、啟動 compose 專案、build 並推送 scenario，最後安裝 Burp Suite（PortSwigger 的合併版安裝程式，版本由 `BURP_VERSION` 固定，並以 SHA-256 驗證）。第一次開啟時，Burp 會讓使用者選擇 Professional 或 Community，新人選 Community 即可，不需要授權。舊版安裝在 `/opt/BurpSuiteCommunity`，安裝程式不會動它，可以自行刪除。
+2. 執行 `sudo ./install.sh`，可以重複執行。它會安裝 Docker、寫入 Docker daemon 的 proxy 設定、建立使用者 `aps`（docker 群組）與 `ops`（已存在的 `ops` 會被移出 docker、sudo、adm 與 lxd 群組）、安裝 `ops` 的防火牆、把 repo 複製到 `/opt/challsmith`（`frontend/` 與 `backend/` 會完全同步，repo 刪掉的檔案在那裡也會刪掉）、啟動 compose 專案、由 api build 並推送 scenario，最後安裝 Burp Suite（PortSwigger 的合併版安裝程式，版本由 `BURP_VERSION` 固定，並以 SHA-256 驗證）。第一次開啟時，Burp 會讓使用者選擇 Professional 或 Community，新人選 Community 即可，不需要授權。舊版安裝在 `/opt/BurpSuiteCommunity`，安裝程式不會動它，可以自行刪除。
 3. 設定密碼：`sudo passwd aps` 與 `sudo passwd ops`。
 4. 開啟 `http://127.0.0.1:8000`，用管理者帳號登入 CTFd（密碼見步驟 1）。web app 在 `http://127.0.0.1:3000`，帳密是 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD`。
 
@@ -58,17 +58,17 @@ Ubuntu 26.04 VM
 
 | 設定 | 用途 |
 |---|---|
-| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin 與 oras、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
+| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
 
-build scenario 時使用 `NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB`（見下文），沒有設定時使用官方的 Go proxy。使用 Nexus 時，build scenario 的過程不需要連到 `storage.googleapis.com`（公開的 proxy 會把部分 module 轉址到那裡，Nexus 不會）。build 容器以 `CGO_ENABLED=0`、`GOOS=linux` 與 `GOTOOLCHAIN=local` 執行，Go 不會下載 toolchain，所以 `go.mod` 比 `golang:1.27-alpine` image 新時，build 會直接失敗。只有在開發用 VM 上（不屬於安裝流程），本機的 `go` 若比 `go.mod` 舊，執行 `go test` 會下載 toolchain，這個下載同樣會連到 `storage.googleapis.com`，請改用下方的 golang 容器。
+由 api build scenario 時使用 `NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB`（見下文），沒有設定時使用官方的 Go proxy。使用 Nexus 時，build scenario 的過程不需要連到 `storage.googleapis.com`（公開的 proxy 會把部分 module 轉址到那裡，Nexus 不會）。build 以 `CGO_ENABLED=0`、`GOOS=linux` 與 `GOTOOLCHAIN=local` 執行，Go 不會下載 toolchain，所以 `go.mod` 比 `golang:1.27-alpine` image 新時，build 會直接失敗。只有在開發用 VM 上（不屬於安裝流程），本機的 `go` 若比 `go.mod` 舊，執行 `go test` 會下載 toolchain，這個下載同樣會連到 `storage.googleapis.com`，請改用下方的 golang 容器。
 
-舊版的 `GOPROXY`、`GOSUMDB` 與 `DOCKER_REGISTRY_MIRROR` 已不再讀取，仍有設定時安裝程式會提出警告。以前用 `DOCKER_REGISTRY_MIRROR` 安裝過的環境，`/etc/docker/daemon.json` 裡會留著 `registry-mirrors`（原始檔案在 `daemon.json.bak`），mirror 已經不存在時請自行移除。
+舊版的 `GOPROXY`、`GOSUMDB`、`DOCKER_REGISTRY_MIRROR`、`ORAS_TARBALL` 與 `ORAS_CHECKSUMS` 已不再讀取，仍有設定時安裝程式會提出警告。以前用 `DOCKER_REGISTRY_MIRROR` 安裝過的環境，`/etc/docker/daemon.json` 裡會留著 `registry-mirrors`（原始檔案在 `daemon.json.bak`），mirror 已經不存在時請自行移除。
 
 proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有 proxy 變數設為空值，scenario 也對題目容器做同樣的事），因此題目 instance 無法連到公司 proxy，也不會被導向 proxy。
 
-安裝程式會從 GitHub release 下載兩個檔案，並用旁邊的 checksum 檔驗證：Pulumi docker provider plugin（裝進 chall-manager 的 Pulumi home，也就是 volume `cm-pulumi`，pulumi-docker 只提供 SHA-1）與 oras 1.4.0（SHA-256）。設好 proxy 變數後，這兩個下載不需要其他設定。
+安裝程式會從 GitHub release 下載 Pulumi docker provider plugin（裝進 chall-manager 的 Pulumi home，也就是 volume `cm-pulumi`），並用旁邊的 checksum 檔驗證（pulumi-docker 只提供 SHA-1）。設好 proxy 變數後，這個下載不需要其他設定。
 
-如果要改用別的來源，把 `PULUMI_DOCKER_PLUGIN` 或 `ORAS_TARBALL` 設成另一個 URL 或本機檔案的絕對路徑。URL 會用同目錄的 checksum 檔驗證。本機檔案則要把 `PULUMI_DOCKER_CHECKSUMS` 或 `ORAS_CHECKSUMS` 設成本機的 checksum 檔，否則會略過驗證並顯示警告。checksum 檔與下載檔來自同一個主機，所以這項檢查只能發現檔案損毀，無法防範主機本身被入侵。
+如果要改用別的來源，把 `PULUMI_DOCKER_PLUGIN` 設成另一個 URL 或本機檔案的絕對路徑。URL 會用同目錄的 checksum 檔驗證。本機檔案則要把 `PULUMI_DOCKER_CHECKSUMS` 設成本機的 checksum 檔，否則會略過驗證並顯示警告。checksum 檔與下載檔來自同一個主機，所以這項檢查只能發現檔案損毀，無法防範主機本身被入侵。
 
 plugin 版本從 `infra/scenarios/go.mod` 讀取（pulumi-docker v5.3.0），自行提供的 plugin 也必須是這個版本。
 
@@ -183,7 +183,7 @@ PHP 題目如果需要 PECL extension（redis、mongodb、apcu、imagick）或�
 - CTFd 題目會執行的 image，從每個 `dynamic_iac` 題目的 `additional` 讀取，單一 container 看 `image`，多 container 看 `services[].image`。
 - registry 裡的 scenario，也就是 `challsmith/scenarios/*`。
 - 範本的基底 image，包括 `backend/templates/**/Dockerfile` 裡每個 `FROM`，以及 `template.yml` 裡只指定 image 的服務（例如 `mariadb:11`），本機與 registry 裡的 mirror 副本都算。
-- `challsmith.env` 的 `CLEANUP_KEEP_IMAGES` 列出的 image。格式是以逗號分隔、比對 `repo:tag` 的萬用字元，預設為 `csftech/php-ext:*,golang:1.27-alpine`，安裝時要用 golang 建置 scenario。
+- `challsmith.env` 的 `CLEANUP_KEEP_IMAGES` 列出的 image。格式是以逗號分隔、比對 `repo:tag` 的萬用字元，預設為 `csftech/php-ext:*,golang:1.27-alpine`，安裝與重新建置時要用 golang 建置 scenario。
 
 registry tag 是依 manifest digest 刪除的，所以如果有保留的 tag 指向同一個 digest，這個 tag 也會留下。其他的都會移除，例如舊的 build、e2e 的 image、手動 pull 的 image，需要時可以透過 Docker Hub mirror 或下次發佈取回。確認之前，清理頁面會列出要移除與保留的項目，`sudo ./cleanup.sh --dry-run` 會印出同樣的清單，不做任何變更。instance 關閉之後會重新計算一次清單，只有那些 instance 用到的 image 也會一併移除。
 
