@@ -418,3 +418,24 @@ def test_archive_preview_ignores_removals(api, db):
     rename_slug(api, "c1", "c2")
     items = {i["slug"]: i["status"] for i in archive_preview(api, data).json()["items"]}
     assert items == {"c1": "new"}
+
+
+def test_rename_during_export_stays_queued(api, db, tmp_path, monkeypatch):
+    make(api)
+    remote = bare(tmp_path)
+    configure(api, remote)
+    assert export(api)["pushed"] is True
+    orig = sync_service._folders
+
+    def snapshot_then_rename(d):
+        out = orig(d)
+        monkeypatch.setattr(sync_service, "_folders", orig)
+        rename_slug(api, "c1", "c2")  # lands after the snapshot, before the push
+        return out
+
+    monkeypatch.setattr(sync_service, "_folders", snapshot_then_rename)
+    assert export(api)["error"] is None
+    assert challenge_service.pending_git_removals(db) == ["c1"]
+    assert export(api)["pushed"] is True
+    assert remote_slugs(tmp_path, remote) == ["c2"]
+    assert challenge_service.pending_git_removals(db) == []

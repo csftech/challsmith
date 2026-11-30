@@ -99,9 +99,9 @@ def _hash_of_folder(folder: dict[str, bytes]) -> str:
 
 def git_export(db: Session, push: bool) -> dict:
     repo = _repo(db)
+    removals = challenge_service.pending_git_removals(db)  # before the snapshot: a rename landing in between stays queued
     folders = _folders(db)
     hashes = {slug: _hash_of_folder(f) for slug, f in folders.items()}
-    removals = challenge_service.pending_git_removals(db)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     result = repo.commit_and_push(folders, f"challsmith export {now}", push, remove=removals)
     # a failed or skipped push leaves origin without these versions: moving the base would let the old copy win later
