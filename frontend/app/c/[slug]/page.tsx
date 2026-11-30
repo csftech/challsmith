@@ -11,7 +11,7 @@ import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
 import { nginx } from "@codemirror/legacy-modes/mode/nginx";
 import CodeMirror from "@uiw/react-codemirror";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -103,6 +103,7 @@ export default function Editor() {
   const errorText = useErrorText();
   const cmTheme = useCmTheme();
   const { slug } = useParams<{ slug: string }>();
+  const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
   const [files, setFiles] = useState<Detail["files"]>([]);
   const [metaMsg, setMetaMsg] = useState("");
@@ -166,8 +167,18 @@ export default function Editor() {
   async function saveMeta(prune = false) {
     setMetaMsg("");
     setMetaOk(false);
+    const next = toMeta(form!).slug;
+    // a rename leaves this page, so ask about unsaved file edits first; the prune retry already asked
+    if (!prune && next !== slug && dirty && !confirm(t("discardFile"))) {
+      setMetaMsg(t("saveCanceled"));
+      return;
+    }
     try {
       await api(`/challenges/${slug}${prune ? "?prune=true" : ""}`, jsonInit("PUT", toMeta(form!)));
+      if (next !== slug) {
+        router.replace(`/c/${next}`);
+        return;
+      }
       const d = await load();
       setForm(toForm(d.meta));
       setSaved(JSON.stringify(toMeta(toForm(d.meta))));
@@ -303,6 +314,8 @@ export default function Editor() {
       </div>
       <div className="editor">
         <section className="panel form">
+          <label htmlFor="slug">{t("slug")}</label>
+          <input id="slug" value={meta.slug} onChange={(e) => setMeta({ slug: e.target.value })} />
           <label htmlFor="name">{t("name")}</label>
           <input id="name" value={meta.name} onChange={(e) => setMeta({ name: e.target.value })} />
           <label htmlFor="cat">{t("category")}</label>
