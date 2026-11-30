@@ -6,7 +6,9 @@ from sqlalchemy import select
 
 from app.api import deps
 from app.main import app
-from app.services import challenge_service
+from app.repositories import setting_repository
+from app.schemas.challenge_schema import RESERVED_SLUGS
+from app.services import challenge_service, publish_service
 from app.models import Challenge
 from test_auth import admin_env, bearer, login  # noqa: F401  (fixture reused)
 
@@ -102,7 +104,6 @@ def test_put_meta(api):
     meta = api.get("/challenges/c1").json()["meta"]
     assert api.put("/challenges/c1", json={**meta, "value": 250}).status_code == 200
     assert api.get("/challenges/c1").json()["meta"]["value"] == 250
-    assert api.put("/challenges/c1", json={**meta, "slug": "other"}).status_code == 400
     r = api.put("/challenges/c1", json={**meta, "value": -1})
     assert r.status_code == 422 and r.json()["detail"]
     assert api.put("/challenges/nope", json=meta).status_code == 404
@@ -210,3 +211,81 @@ def test_put_meta_orphans(api):
     paths = {f["path"] for f in files}
     assert not paths & set(gone_paths)
     assert {f["path"] for f in d["files"]} - set(gone_paths) == paths
+
+
+def _put(api, cur, **over):
+    meta = api.get(f"/challenges/{cur}").json()["meta"]
+    return api.put(f"/challenges/{cur}", json={**meta, **over})
+
+
+def test_rename_moves_everything(api, db):
+    make(api)
+    files = api.get("/challenges/c1").json()["files"]
+    ch, _, _ = challenge_service.load_challenge(db, "c1")
+    ch.ctfd_id, ch.sync_hash = 7, "h"
+    db.commit()
+    assert _put(api, "c1", slug="c2").status_code == 200
+    assert api.get("/challenges/c1").status_code == 404
+    d = api.get("/challenges/c2").json()
+    assert d["files"] == files and d["meta"]["slug"] == "c2"
+    ch = db.scalars(select(Challenge)).one()
+    assert (ch.slug, ch.ctfd_id, ch.sync_hash) == ("c2", 7, "h")
+    assert challenge_service.pending_git_removals(db) == ["c1"]
+
+
+def test_rename_to_existing_is_409(api):
+    make(api)
+    make(api, "c2")
+    r = _put(api, "c1", slug="c2")
+    assert r.status_code == 409 and r.json()["code"] == "slug_exists"
+
+
+def test_rename_to_reserved_is_400(api):
+    make(api)
+    r = _put(api, "c1", slug=next(iter(RESERVED_SLUGS)))
+    assert r.status_code == 400 and r.json()["code"] == "slug_reserved"
+
+
+def test_rename_during_publish_is_409(api, db):
+    make(api)
+    publish_service.start_run(db, "c1")
+    r = _put(api, "c1", slug="c2")
+    assert r.status_code == 409 and r.json()["code"] == "publish_running"
+    assert api.get("/challenges/c1").status_code == 200
+
+
+def test_rename_with_category_change(api, db):
+    make(api)
+    make(api, "c2")
+    assert _put(api, "c2", category="other").status_code == 200
+    assert _put(api, "c1", slug="c3", category="other").status_code == 200
+    rows = {c.slug: c for c in db.scalars(select(Challenge))}
+    assert set(rows) == {"c2", "c3"} and rows["c3"].meta["category"] == "other"
+    assert rows["c3"].position > rows["c2"].position
+
+
+def test_delete_marks_git_removal(api, db):
+    from test_image_cleanup import FakeDocker, FakeRegistry
+
+    app.dependency_overrides[deps.get_docker_ops] = lambda: FakeDocker([])
+    app.dependency_overrides[deps.get_registry_client] = lambda: FakeRegistry([])
+    make(api)
+    try:
+        assert api.delete("/challenges/c1").status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+    assert challenge_service.pending_git_removals(db) == ["c1"]
+
+
+def test_git_removals_are_unique_and_clearable(db):
+    for s in ("c1", "c1", "c2"):
+        challenge_service.mark_git_removal(db, s)
+    db.commit()
+    assert challenge_service.pending_git_removals(db) == ["c1", "c2"]
+    challenge_service.clear_git_removals(db, ["c1"])
+    db.commit()
+    assert challenge_service.pending_git_removals(db) == ["c2"]
+    challenge_service.clear_git_removals(db, ["c2"])
+    db.commit()
+    assert challenge_service.pending_git_removals(db) == []
+    assert setting_repository.get(db, challenge_service.GIT_REMOVALS_KEY) is None
