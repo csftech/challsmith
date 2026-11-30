@@ -17,6 +17,8 @@ from app.services.errors import BadGateway, BadRequest, Conflict, NotFound, TooL
 
 MAX_FILE = 20 * 1024 * 1024
 ORDER_LOCK = 0x6F7264  # advisory lock: one writer of the order (DB and CTFd) at a time
+GIT_REMOVALS_KEY = "git_pending_deletions"
+GIT_REMOVALS_LOCK = 0x676974  # advisory lock: read-modify-write of the pending Git deletions
 
 logger = logging.getLogger(__name__)
 
@@ -82,8 +84,10 @@ def delete_challenge(db: Session, ch: Challenge, ctfd: ctfd_client.CtfdClient, d
     others = set().union(*(_repos(c) for c in challenge_repository.list_all(db) if c.id != ch.id))
     repos = _repos(ch) - others  # slug "a" + service "b-c" and slug "a-b" + service "c" share a repo
     challenge_repository.delete_challenge(db, ch)
+    mark_git_removal(db, ch.slug)
     db.commit()
     try:
+        repos -= image_cleanup_service.ctfd_repos(ctfd)  # a renamed challenge may still run images under this slug
         image_cleanup_service.remove_repos(docker, registry, repos, logger.info)
     except Exception:
         logger.warning("could not remove the images of %s", ch.slug, exc_info=True)  # pre-release cleanup catches them
@@ -222,19 +226,58 @@ def detail(db: Session, slug: str) -> dict:
 
 
 def update_meta(db: Session, slug: str, meta: challenge_schema.ChallengeMeta, prune: bool) -> None:
-    ch, _, files = load_challenge(db, slug)
-    if meta.slug != slug:
-        raise BadRequest("slug cannot be changed", code="slug_immutable")
+    setting_repository.lock_key(db, ORDER_LOCK)  # before the row lock, as list_summaries and save_order
+    ch = challenge_repository.get_by_slug_for_update(db, slug)  # excludes publish_service.start_run on this row
+    if ch is None:
+        raise NotFound("challenge not found")
+    files = _files(db, ch)
+    renamed = meta.slug != slug
+    if renamed:
+        if meta.slug in challenge_schema.RESERVED_SLUGS:
+            raise BadRequest("slug is reserved", code="slug_reserved")
+        if publish_run_repository.get_running(db, ch) is not None:
+            raise Conflict("a publish is running for this challenge; wait for it to finish before renaming", code="publish_running")
+        if challenge_repository.slug_exists(db, meta.slug):
+            raise Conflict("slug already exists", code="slug_exists")
     folders = {s.name for s in meta.services if not s.image}
     orphans = sorted(p for p in files if p.startswith("services/") and p.split("/")[1] not in folders)
     if orphans and not prune:
         raise Conflict({"orphans": orphans}, code="orphan_files")
     if meta.category != meta_of(ch).category:
-        setting_repository.lock_key(db, ORDER_LOCK)
         rows = [r._replace(category=meta.category) if r.slug == slug else r for r in _rows(challenge_repository.list_all(db))]
         challenge_repository.set_positions(db, order_service.move_to_category_end(rows, slug, meta.category))
     ch.meta = meta.model_dump(mode="json")
-    put_files(db, ch, remove=orphans)
+    try:
+        if renamed:
+            ch.slug = meta.slug
+            mark_git_removal(db, slug)  # flushes the new slug
+        put_files(db, ch, remove=orphans)
+    except IntegrityError:  # two renames to the same name raced
+        db.rollback()
+        raise Conflict("slug already exists", code="slug_exists")
+
+
+def mark_git_removal(db: Session, slug: str) -> None:
+    """Queue a slug whose folder the next Git export must delete. Caller commits."""
+    db.flush()  # a pending delete or rename takes its row before the queue lock
+    setting_repository.lock_key(db, GIT_REMOVALS_LOCK)
+    slugs = set(pending_git_removals(db, fresh=True))
+    slugs.add(slug)
+    setting_repository.put(db, GIT_REMOVALS_KEY, {"slugs": sorted(slugs)})
+
+
+def pending_git_removals(db: Session, fresh: bool = False) -> list[str]:
+    return (setting_repository.get(db, GIT_REMOVALS_KEY, fresh) or {}).get("slugs", [])
+
+
+def clear_git_removals(db: Session, slugs: list[str]) -> None:
+    """Drop exported slugs from the queue (the setting goes when empty). Caller commits."""
+    setting_repository.lock_key(db, GIT_REMOVALS_LOCK)
+    left = sorted(set(pending_git_removals(db, fresh=True)) - set(slugs))
+    if left:
+        setting_repository.put(db, GIT_REMOVALS_KEY, {"slugs": left})
+    else:
+        setting_repository.delete(db, GIT_REMOVALS_KEY)
 
 
 def read_file(db: Session, slug: str, path: str) -> bytes:

@@ -314,3 +314,161 @@ def test_preview_store_is_bounded_and_apply_is_single_use(api, db):
     assert api.post("/sync/apply", json={"preview_id": ids[0], "decisions": {}}).status_code == 404
     assert api.post("/sync/apply", json={"preview_id": ids[-1], "decisions": {}}).status_code == 200
     assert api.post("/sync/apply", json={"preview_id": ids[-1], "decisions": {}}).status_code == 404
+
+
+def rename_slug(api, cur, new):
+    meta = api.get(f"/challenges/{cur}").json()["meta"]
+    r = api.put(f"/challenges/{cur}", json={**meta, "slug": new})
+    assert r.status_code == 200, r.text
+
+
+def export(api, push=True):
+    return api.post("/sync/git/export", json={"push": push}).json()
+
+
+def remote_slugs(tmp_path, remote):
+    subprocess.run(["git", "clone", "-q", "-b", "main", str(remote), str(tmp_path / "chk")], check=True, capture_output=True)
+    return sorted(p.name for p in (tmp_path / "chk/challenges").iterdir())
+
+
+def test_rename_then_export_removes_old_folder(api, db, tmp_path):
+    make(api)
+    remote = bare(tmp_path)
+    configure(api, remote)
+    assert export(api)["pushed"] is True
+    rename_slug(api, "c1", "c2")
+    assert export(api)["pushed"] is True
+    assert remote_slugs(tmp_path, remote) == ["c2"]
+    assert challenge_service.pending_git_removals(db) == []
+    items = api.post("/sync/git/preview").json()["items"]
+    assert [(i["slug"], i["status"]) for i in items] == [("c2", "unchanged")]
+
+
+def test_delete_then_export_removes_folder(api, db, tmp_path):
+    make(api)
+    make(api, "c2")
+    remote = bare(tmp_path)
+    configure(api, remote)
+    assert export(api)["pushed"] is True
+    assert api.delete("/challenges/c1").status_code == 200
+    assert export(api)["pushed"] is True
+    assert remote_slugs(tmp_path, remote) == ["c2"]
+    assert challenge_service.pending_git_removals(db) == []
+
+
+def test_rename_back_before_export_keeps_folder(api, db, tmp_path):
+    make(api)
+    remote = bare(tmp_path)
+    configure(api, remote)
+    assert export(api)["pushed"] is True
+    rename_slug(api, "c1", "c2")
+    rename_slug(api, "c2", "c1")
+    assert challenge_service.pending_git_removals(db) == ["c1", "c2"]
+    assert export(api)["error"] is None  # content is unchanged, so no commit
+    assert remote_slugs(tmp_path, remote) == ["c1"]
+    assert challenge_service.pending_git_removals(db) == []
+
+
+def test_never_exported_removal_is_cleared(api, db, tmp_path):
+    make(api)
+    configure(api, bare(tmp_path))
+    assert export(api)["pushed"] is True
+    make(api, "c9")
+    assert api.delete("/challenges/c9").status_code == 200
+    assert challenge_service.pending_git_removals(db) == ["c9"]
+    r = export(api)
+    assert r["error"] is None and r["commit"] is None
+    assert challenge_service.pending_git_removals(db) == []
+
+
+def test_export_without_push_keeps_removals(api, db, tmp_path):
+    make(api)
+    configure(api, bare(tmp_path))
+    assert export(api)["pushed"] is True
+    rename_slug(api, "c1", "c2")
+    r = export(api, push=False)
+    assert r["commit"] and r["pushed"] is False
+    assert challenge_service.pending_git_removals(db) == ["c1"]
+
+
+def test_export_push_failure_keeps_removals(api, db, tmp_path):
+    make(api)
+    configure(api, tmp_path / "missing.git")
+    rename_slug(api, "c1", "c2")
+    assert export(api)["error"]
+    assert challenge_service.pending_git_removals(db) == ["c1"]
+
+
+def test_preview_marks_deleted_here_and_apply_skips(api, db, tmp_path):
+    make(api)
+    configure(api, bare(tmp_path))
+    assert export(api)["pushed"] is True
+    rename_slug(api, "c1", "c2")
+    pv = api.post("/sync/git/preview").json()
+    assert {i["slug"]: i["status"] for i in pv["items"]} == {"c1": "deleted_here"}
+    r = api.post("/sync/apply", json={"preview_id": pv["preview_id"], "decisions": {}})
+    assert r.status_code == 200, r.text
+    assert "c1" not in r.json()["applied"]
+    assert api.get("/challenges/c1").status_code == 404
+
+
+def test_archive_preview_ignores_removals(api, db):
+    make(api)
+    data = api.get("/backup").content
+    rename_slug(api, "c1", "c2")
+    items = {i["slug"]: i["status"] for i in archive_preview(api, data).json()["items"]}
+    assert items == {"c1": "new"}
+
+
+def test_rename_during_export_stays_queued(api, db, tmp_path, monkeypatch):
+    make(api)
+    remote = bare(tmp_path)
+    configure(api, remote)
+    assert export(api)["pushed"] is True
+    orig = sync_service._folders
+
+    def snapshot_then_rename(d):
+        out = orig(d)
+        monkeypatch.setattr(sync_service, "_folders", orig)
+        rename_slug(api, "c1", "c2")  # lands after the snapshot, before the push
+        return out
+
+    monkeypatch.setattr(sync_service, "_folders", snapshot_then_rename)
+    assert export(api)["error"] is None
+    assert challenge_service.pending_git_removals(db) == ["c1"]
+    assert export(api)["pushed"] is True
+    assert remote_slugs(tmp_path, remote) == ["c2"]
+    assert challenge_service.pending_git_removals(db) == []
+
+
+def test_rename_during_export_keeps_earlier_queue_entries_straight(api, db, tmp_path, monkeypatch):
+    from app.main import app
+    from app.api import deps
+    from test_challenges import FakeCtfd
+    from test_image_cleanup import FakeDocker, FakeRegistry
+
+    make(api, "c0")
+    make(api)
+    remote = bare(tmp_path)
+    configure(api, remote)
+    assert export(api)["pushed"] is True
+    app.dependency_overrides[deps.get_docker_ops] = lambda: FakeDocker([])
+    app.dependency_overrides[deps.get_registry_client] = lambda: FakeRegistry([])
+    app.dependency_overrides[deps.get_ctfd_client] = lambda: FakeCtfd()
+    try:
+        assert api.delete("/challenges/c0").status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+    assert challenge_service.pending_git_removals(db) == ["c0"]
+    orig = sync_service._folders
+
+    def snapshot_then_rename(d):
+        out = orig(d)
+        monkeypatch.setattr(sync_service, "_folders", orig)
+        rename_slug(api, "c1", "c2")
+        return out
+
+    monkeypatch.setattr(sync_service, "_folders", snapshot_then_rename)
+    assert export(api)["error"] is None
+    db.expire_all()
+    assert challenge_service.pending_git_removals(db) == ["c1"]

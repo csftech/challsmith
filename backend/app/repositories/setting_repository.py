@@ -4,8 +4,9 @@ from sqlalchemy.orm import Session
 from app.models import Setting
 
 
-def get(db: Session, key: str) -> dict | None:
-    row = db.get(Setting, key)
+def get(db: Session, key: str, fresh: bool = False) -> dict | None:
+    """fresh: read the committed row even if the session already holds it (after taking a lock)."""
+    row = db.get(Setting, key, populate_existing=fresh)
     return None if row is None else row.value
 
 

@@ -126,14 +126,15 @@ class GitRepo:
                     out.setdefault(parts[0], {})[parts[1]] = data
             return out
 
-    def commit_and_push(self, folders: dict[str, dict[str, bytes]], message: str, push: bool) -> dict:
+    def commit_and_push(self, folders: dict[str, dict[str, bytes]], message: str, push: bool,
+                        remove: list[str] = ()) -> dict:
         with self.lock:
             try:
-                return self._commit_and_push(folders, message, push)
+                return self._commit_and_push(folders, message, push, remove)
             except GitError as e:
                 return {"commit": None, "pushed": False, "error": str(e)}
 
-    def _commit_and_push(self, folders, message, push) -> dict:
+    def _commit_and_push(self, folders, message, push, remove) -> dict:
         has_remote = self.fetch()
         if has_remote:
             self._run("checkout", "-q", "-f", "-B", self.branch, f"origin/{self.branch}")
@@ -142,6 +143,9 @@ class GitRepo:
             self._run("read-tree", "--empty")
         self._run("clean", "-qfdx")
         root = self.workdir / self.s["dir"]
+        for slug in remove:  # renamed or deleted challenges; a slug that is live again is rewritten below
+            if slug not in folders:
+                shutil.rmtree(root / slug, ignore_errors=True)
         for slug, folder in folders.items():
             shutil.rmtree(root / slug, ignore_errors=True)
             for rel, data in folder.items():

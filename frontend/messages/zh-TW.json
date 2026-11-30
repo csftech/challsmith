@@ -99,7 +99,6 @@
     "bad_gateway": "無法連線到後端服務，請稍後再試。",
     "slug_exists": "已經有題目使用這個 slug。",
     "slug_reserved": "這個 slug 是保留字，請換一個。",
-    "slug_immutable": "題目建立後就不能修改 slug。",
     "unknown_template": "找不到這個範本。",
     "invalid_challenge": "題目設定有誤，請檢查各欄位。",
     "invalid_path": "檔案路徑不正確。",
@@ -140,6 +139,7 @@
   },
   "editor": {
     "publish": "發佈",
+    "slug": "Slug",
     "name": "標題",
     "category": "分類",
     "tags": "標籤（以逗號分隔）",
@@ -232,7 +232,8 @@
       "source_changed": "只有來源改過",
       "db_changed": "只有資料庫改過",
       "conflict": "衝突",
-      "invalid": "格式錯誤"
+      "invalid": "格式錯誤",
+      "deleted_here": "已在這裡刪除（略過）"
     },
     "backupTitle": "備份",
     "download": "下載備份"
