@@ -117,7 +117,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 
 ### 在自己的 Dockerfile 使用 Nexus
 
-發佈時，每個服務的 build 都會收到三個 BuildKit secret：`nexus_apk`、`pip_conf` 與 `npmrc`。沒有設定 Nexus 時它們是空的，所以同一份 `Dockerfile` 也能用官方來源 build。secret 只在對應的 `RUN` 執行期間存在，帳密不會進入 layer、`docker history` 或發佈記錄。要在自己的安裝步驟使用，請照範本的做法，在該行 `RUN` 掛入 secret，並在同一行讓指令讀它：
+發佈時，每個服務的 build 都會收到五個 BuildKit secret：`nexus_apk`、`pip_conf`、`npmrc`、`goproxy` 與 `gosumdb`。沒有設定 Nexus 時它們是空的，所以同一份 `Dockerfile` 也能用官方來源 build。secret 只在對應的 `RUN` 執行期間存在，帳密不會進入 layer、`docker history` 或發佈記錄。要在自己的安裝步驟使用，請照範本的做法，在該行 `RUN` 掛入 secret，並在同一行讓指令讀它：
 
 ```dockerfile
 # pip
@@ -126,8 +126,10 @@ RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
 # npm
 RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
     NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
-# Go 沒有 secret：GOPROXY 與 GOSUMDB 請自行設為 Nexus 網址（匿名讀取）
-RUN CGO_ENABLED=0 GOOS=linux go build ./...
+# Go
+RUN --mount=type=secret,id=goproxy,env=GOPROXY,required=false \
+    --mount=type=secret,id=gosumdb,env=GOSUMDB,required=false \
+    CGO_ENABLED=0 GOOS=linux go build ./...
 # apk：NEXUS_APK 是 repository 的根網址，完整的 RUN 見 backend/templates/tcp/app/Dockerfile
 # --no-logfile 讓帳密不寫進 /var/log/apk.log（apk 3，Alpine 3.23 以後；較舊的 apk 沒有這個記錄檔，請拿掉這個參數）
 RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \

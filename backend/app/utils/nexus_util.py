@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-SECRET_IDS = ("nexus_apk", "pip_conf", "npmrc")
+SECRET_IDS = ("nexus_apk", "pip_conf", "npmrc", "goproxy", "gosumdb")
 
 
 def read_credentials(path: Path) -> tuple[str, str] | None:
@@ -65,6 +65,8 @@ def render(env: Mapping[str, str], creds: tuple[str, str] | None) -> dict[str, s
         "nexus_apk": _with_creds("NEXUS_APK_URL", apk.rstrip("/"), creds) if apk else "",
         "pip_conf": _pip_conf(pypi, creds) if pypi else "",
         "npmrc": _npmrc(npm, creds) if npm else "",
+        "goproxy": env.get("NEXUS_GOPROXY") or "",  # Go never gets the Nexus login
+        "gosumdb": env.get("NEXUS_GOSUMDB") or "",
     }
 
 

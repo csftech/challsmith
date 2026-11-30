@@ -117,7 +117,7 @@ A challenge is `draft` (never published), `modified` (changed since the last pub
 
 ### Using Nexus in your own Dockerfile
 
-Publishing passes three BuildKit secrets to every service build: `nexus_apk`, `pip_conf` and `npmrc`. They are empty when Nexus is not configured, so the same `Dockerfile` also builds with the official sources. A secret exists only while its `RUN` executes, so the login never reaches a layer, `docker history` or the publish log. To use it in your own install step, mount the secret on that `RUN` and point the tool at it on the same line, as the templates do:
+Publishing passes five BuildKit secrets to every service build: `nexus_apk`, `pip_conf`, `npmrc`, `goproxy` and `gosumdb`. They are empty when Nexus is not configured, so the same `Dockerfile` also builds with the official sources. A secret exists only while its `RUN` executes, so the login never reaches a layer, `docker history` or the publish log. To use it in your own install step, mount the secret on that `RUN` and point the tool at it on the same line, as the templates do:
 
 ```dockerfile
 # pip
@@ -126,8 +126,10 @@ RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
 # npm
 RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
     NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
-# Go gets no secret: set GOPROXY and GOSUMDB to the Nexus URLs yourself (anonymous read)
-RUN CGO_ENABLED=0 GOOS=linux go build ./...
+# Go
+RUN --mount=type=secret,id=goproxy,env=GOPROXY,required=false \
+    --mount=type=secret,id=gosumdb,env=GOSUMDB,required=false \
+    CGO_ENABLED=0 GOOS=linux go build ./...
 # apk: NEXUS_APK is the repository root; see backend/templates/tcp/app/Dockerfile for the full RUN
 # --no-logfile keeps the login out of /var/log/apk.log (apk 3, Alpine 3.23 and later; older apk keeps no log, drop the flag there)
 RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \

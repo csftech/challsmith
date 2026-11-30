@@ -13,6 +13,17 @@ def test_no_config_all_empty():
     assert nexus_util.render({}, None) == {i: "" for i in nexus_util.SECRET_IDS}
 
 
+def test_go_secrets_are_the_raw_urls():
+    env = {"NEXUS_GOPROXY": "https://n.example/repository/go/", "NEXUS_GOSUMDB": "sum.golang.org https://n.example/repository/sumdb"}
+    out = nexus_util.render(env, ("u", "p"))
+    assert (out["goproxy"], out["gosumdb"]) == (env["NEXUS_GOPROXY"], env["NEXUS_GOSUMDB"])
+
+
+def test_go_secrets_empty_when_unset():
+    out = nexus_util.render({"NEXUS_NPM_URL": "https://n.example/repository/npm/"}, ("u", "p"))
+    assert (out["goproxy"], out["gosumdb"]) == ("", "")
+
+
 def test_partial_config_leaves_others_empty():
     out = nexus_util.render({"NEXUS_PYPI_URL": "https://n.example/repository/pypi/simple"}, None)
     assert out["pip_conf"] == "[global]\nindex-url = https://n.example/repository/pypi/simple\n"
