@@ -335,3 +335,21 @@ def test_rename_race_on_flush_is_409(api, monkeypatch):
     r = _put(api, "c1", slug="c2")
     assert r.status_code == 409 and r.json()["code"] == "slug_exists"
     assert api.get("/challenges/c1").status_code == 200
+
+
+def test_queue_read_under_lock_sees_other_sessions_commit(db):
+    from sqlalchemy.orm import Session
+    from app.core.db import get_engine
+    from app.models import Setting
+
+    challenge_service.mark_git_removal(db, "a")
+    db.commit()
+    held = db.get(Setting, challenge_service.GIT_REMOVALS_KEY)  # a live reference keeps it in the identity map
+    assert held.value == {"slugs": ["a"]}
+    with Session(get_engine()) as other:
+        challenge_service.mark_git_removal(other, "b")
+        other.commit()
+    challenge_service.clear_git_removals(db, ["a"])
+    db.commit()
+    db.expire_all()
+    assert challenge_service.pending_git_removals(db) == ["b"]
