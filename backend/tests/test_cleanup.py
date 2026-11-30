@@ -351,7 +351,7 @@ def test_publish_refused_while_cleaning(db):
             return []
 
     cleanup_service.run_cleanup(db, Probe(), FakeCtfd(), FakeDocker(), FakeRegistry(), lambda _: None)
-    assert seen and "cleanup is running" in seen[0]
+    assert seen and "scenario rebuild is running" in seen[0]
     assert setting_repository.get(db, cleanup_service.MARK) is None  # cleared afterwards
     publish_service.start_run(db, "c1")  # and publishing works again
 

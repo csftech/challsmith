@@ -1,7 +1,9 @@
-# api build context is the repo root: send only backend/ (keeps .env, challsmith.env and
-# infra/ctfd/setup.yaml, which hold credentials, out of the build context).
+# api build context is the repo root: send only backend/ and infra/scenarios/ (the scenario sources the api builds);
+# this keeps .env, challsmith.env and infra/ctfd/setup.yaml, which hold credentials, out of the build context.
 *
 !backend/
 backend/**/__pycache__
 backend/**/.pytest_cache
 nexus.credentials
+!infra/scenarios/
+infra/scenarios/bin

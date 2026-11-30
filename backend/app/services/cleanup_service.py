@@ -12,12 +12,12 @@ CONFIRM = "CLEANUP"
 GATE = 0x636C6E  # advisory lock shared by publish start and cleanup start
 MARK = "cleanup_running"
 STALE = timedelta(hours=1)  # a mark older than this is from a killed cleanup, not a running one
-BUSY = "a publish is running; wait for it to finish before the cleanup (it would delete the new image)"
+BUSY = "a publish is running; wait for it to finish before a cleanup or a scenario rebuild"
 
 
 def refuse_if_publishing(db: Session) -> None:
     if publish_run_repository.any_running(db):
-        raise Conflict(BUSY, code="cleanup_running")
+        raise Conflict(BUSY, code="publish_running")
 
 
 def cleanup_running(db: Session) -> bool:
@@ -30,17 +30,17 @@ def lock_gate(db: Session) -> None:
     setting_repository.lock_key(db, GATE)
 
 
-def _begin(db: Session) -> None:
+def begin(db: Session) -> None:
     lock_gate(db)
     refuse_if_publishing(db)
     if cleanup_running(db):
         db.rollback()
-        raise Conflict("another cleanup is running", code="cleanup_running")
+        raise Conflict("a cleanup or a scenario rebuild is running", code="cleanup_running")
     setting_repository.put(db, MARK, {"since": datetime.now(UTC).isoformat()})
     db.commit()
 
 
-def _end(db: Session) -> None:
+def end(db: Session) -> None:
     db.rollback()
     setting_repository.delete(db, MARK)
     db.commit()
@@ -62,14 +62,14 @@ def run_cleanup(db: Session, cm, ctfd, docker, registry, log) -> dict:
     """Instances, leftover scenario containers/networks, trainee users, web sessions, then unused images, then the Nexus credentials file;
     stops at the first failure. Refused while a publish runs; publishes are refused while it runs."""
     try:
-        _begin(db)
+        begin(db)
     except Conflict:
         db.rollback()
         raise
     try:
         return _run(db, cm, ctfd, docker, registry, log)
     finally:
-        _end(db)
+        end(db)
 
 
 def _steps(db: Session, cm, ctfd, docker, registry, log) -> dict:

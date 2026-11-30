@@ -40,6 +40,13 @@ class DockerOps:
         # company proxy; the daemon pulls with its own. RUN steps never see the CLI's environment.
         self._run(["docker", "build", "--progress=plain", "-t", tag, *flags, str(context_dir)], log, env=proxy_env)
 
+    def build_output(self, context_dir: Path, dest: Path, log: Log, secrets: dict[str, Path] | None = None,
+                     proxy_env: dict[str, str] | None = None) -> None:
+        """Build and export the final stage's files to dest instead of making an image."""
+        flags = [a for sid, p in (secrets or {}).items() for a in ("--secret", f"id={sid},src={p}")]
+        self._run(["docker", "build", "--progress=plain", "--output", f"type=local,dest={dest}", *flags,
+                   str(context_dir)], log, env=proxy_env)
+
     def push(self, tag: str, log: Log) -> None:
         self._run(["docker", "push", "--", tag], log)
 
@@ -93,15 +100,26 @@ class DockerOps:
 
     def compose_container(self, project: str, service: str, mount: str, log: Log) -> tuple[str, str, str]:
         """(container id, image, volume mounted at `mount`) of a compose service's only container."""
+        cid = self.service_container(project, service, log)
+        fmt = "{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination \"" + mount + "\"}}{{.Name}}{{end}}{{end}}"
+        image, volume = self._run(["docker", "inspect", "--format", fmt, cid], log, quiet=True)[0].split("\t")
+        if not volume:
+            raise DockerError(f"{service} container has no volume at {mount}")
+        return cid, image, volume
+
+    def service_container(self, project: str, service: str, log: Log) -> str:
+        """Id of a compose service's only container (running or not)."""
         ids = self._run(["docker", "ps", "-a", "-q", "--filter", f"label=com.docker.compose.project={project}",
                          "--filter", f"label=com.docker.compose.service={service}"], log, quiet=True)
         if len(ids) != 1:
             raise DockerError(f"expected one {project} {service} container, found {len(ids)}")
-        fmt = "{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination \"" + mount + "\"}}{{.Name}}{{end}}{{end}}"
-        image, volume = self._run(["docker", "inspect", "--format", fmt, ids[0]], log, quiet=True)[0].split("\t")
-        if not volume:
-            raise DockerError(f"{service} container has no volume at {mount}")
-        return ids[0], image, volume
+        return ids[0]
+
+    def exec(self, container: str, cmd: list[str], log: Log) -> None:
+        self._run(["docker", "exec", container, *cmd], log)
+
+    def restart(self, container: str, log: Log) -> None:
+        self._run(["docker", "restart", container], log)
 
     def stop_container(self, cid: str, log: Log) -> None:
         self._run(["docker", "stop", "--", cid], log)

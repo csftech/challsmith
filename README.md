@@ -26,9 +26,9 @@ Ubuntu 26.04 VM
       └─ registry              registry 3.1, 127.0.0.1:5000, challenge images and scenarios
 ```
 
-All published ports bind to 127.0.0.1, and a firewall keeps `ops` away from the containers and the registry (see "Security notes"). Challenge images and scenarios are pushed to `localhost:5000`; chall-manager pulls them as `registry:5000/...`.
+All published ports bind to 127.0.0.1, and a firewall keeps `ops` away from the containers and the registry (see "Security notes"). Challenge images are pushed to `localhost:5000`, and the api pushes the scenarios to the same registry as `registry:5000`; chall-manager pulls both as `registry:5000/...`.
 
-The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0) and are built and pushed to the registry as OCI artifacts by `install.sh`:
+The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0) and are built by the api (BuildKit) and pushed to the registry as OCI artifacts, by `install.sh` and by the rebuild button on the cleanup page. The button rebuilds the scenario sources that are inside the api image, so after editing `infra/scenarios` rerun `sudo ./install.sh`:
 
 - `registry:5000/challsmith/scenarios/single:v1` starts one container.
 - `registry:5000/challsmith/scenarios/multi:v1` starts several containers on a per-instance Docker network, with one entry service.
@@ -38,7 +38,7 @@ The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0) and are buil
 You need an Ubuntu 26.04 Desktop VM with internet access, directly or through the company proxies, and Docker Engine 27 or newer (the installer installs Docker and stops if the engine is older or `docker buildx` is missing).
 
 1. Copy the repository to the VM, then `cp challsmith.env.example challsmith.env` and edit it. The CTFd admin name and email are required. `CTFD_ADMIN_PASSWORD`, `WEB_ADMIN_PASSWORD` (the web app's password; `WEB_ADMIN_USER` is its user name, default `admin`), `CTFD_SECRET_KEY`, `CTFD_DB_PASSWORD` and `APP_DB_PASSWORD` (the web app's PostgreSQL) are generated when left empty. The install that generates an admin password prints it once at the end; later, read both with `sudo grep ADMIN_PASSWORD /opt/challsmith/challsmith.env`. The installed values win over the repository's `challsmith.env` on every rerun, so to change one, edit `/opt/challsmith/challsmith.env` and rerun `sudo ./install.sh`. The web app signs in to CTFd with the CTFd admin account. `CM_MANA_TOTAL` is the per-user mana limit (default 0, unlimited; see below).
-2. Run `sudo ./install.sh`. It is safe to re-run. It installs Docker, writes the Docker daemon proxy settings, creates the users `aps` (docker group) and `ops` (an existing `ops` is removed from the docker, sudo, adm and lxd groups), installs the `ops` firewall, copies the repository to `/opt/challsmith` (`frontend/` and `backend/` are mirrored exactly, so files removed from the repository are removed there too), starts the compose project, builds and pushes the scenarios, and installs Burp Suite (PortSwigger's merged installer, pinned by `BURP_VERSION` and verified by SHA-256). On first launch Burp asks whether to use Professional or Community; trainees choose Community (no licence needed). Installs from before this lived in `/opt/BurpSuiteCommunity`, which the installer leaves alone and you can delete.
+2. Run `sudo ./install.sh`. It is safe to re-run. It installs Docker, writes the Docker daemon proxy settings, creates the users `aps` (docker group) and `ops` (an existing `ops` is removed from the docker, sudo, adm and lxd groups), installs the `ops` firewall, copies the repository to `/opt/challsmith` (`frontend/` and `backend/` are mirrored exactly, so files removed from the repository are removed there too), starts the compose project, has the api build and push the scenarios, and installs Burp Suite (PortSwigger's merged installer, pinned by `BURP_VERSION` and verified by SHA-256). On first launch Burp asks whether to use Professional or Community; trainees choose Community (no licence needed). Installs from before this lived in `/opt/BurpSuiteCommunity`, which the installer leaves alone and you can delete.
 3. Set the passwords: `sudo passwd aps` and `sudo passwd ops`.
 4. Open `http://127.0.0.1:8000` and log in to CTFd with the admin account (see step 1 for the password). The web app is at `http://127.0.0.1:3000`, with `WEB_ADMIN_USER` and `WEB_ADMIN_PASSWORD`.
 
@@ -58,17 +58,17 @@ On the host, apt and the GitHub release downloads go through the company proxy, 
 
 | Key | Purpose |
 |---|---|
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release downloads of the Pulumi plugin and oras, the `git clone` of the CTFd plugin and the web app's Git sync. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release download of the Pulumi plugin, the `git clone` of the CTFd plugin and the web app's Git sync. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
 
-The scenarios are built with `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` (see below) or the official Go proxy. With Nexus, nothing in the scenario build needs `storage.googleapis.com` (the public proxy redirects some modules there, a mirror does not). The build container runs with `CGO_ENABLED=0`, `GOOS=linux` and `GOTOOLCHAIN=local`, so Go never downloads a toolchain: a `go.mod` newer than the `golang:1.27-alpine` image fails the build instead. On the dev VM only (not part of the install), a native `go` older than `go.mod` downloads a toolchain for `go test`, which also goes to `storage.googleapis.com`; use the golang container shown below instead.
+The api builds the scenarios with `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` (see below) or the official Go proxy. With Nexus, nothing in the scenario build needs `storage.googleapis.com` (the public proxy redirects some modules there, a mirror does not). The build runs with `CGO_ENABLED=0`, `GOOS=linux` and `GOTOOLCHAIN=local`, so Go never downloads a toolchain: a `go.mod` newer than the `golang:1.27-alpine` image fails the build instead. On the dev VM only (not part of the install), a native `go` older than `go.mod` downloads a toolchain for `go test`, which also goes to `storage.googleapis.com`; use the golang container shown below instead.
 
-The keys `GOPROXY`, `GOSUMDB` and `DOCKER_REGISTRY_MIRROR` of older versions are no longer read, and the installer warns when they are still set. An earlier install with `DOCKER_REGISTRY_MIRROR` left `registry-mirrors` in `/etc/docker/daemon.json` (the original is in `daemon.json.bak`); remove it by hand if the mirror is gone.
+The keys `GOPROXY`, `GOSUMDB`, `DOCKER_REGISTRY_MIRROR`, `ORAS_TARBALL` and `ORAS_CHECKSUMS` of older versions are no longer read, and the installer warns when they are still set. An earlier install with `DOCKER_REGISTRY_MIRROR` left `registry-mirrors` in `/etc/docker/daemon.json` (the original is in `daemon.json.bak`); remove it by hand if the mirror is gone.
 
 The proxy is never passed to the stack's service containers or to challenge containers (compose sets every proxy variable to empty, and the scenarios do the same for challenge containers), so a challenge instance cannot reach or be steered through the company proxy.
 
-The installer downloads two files from GitHub releases and verifies them against the checksum file published next to them: the Pulumi docker provider plugin (installed into the Pulumi home of chall-manager, volume `cm-pulumi`; pulumi-docker publishes SHA-1) and the oras binary 1.4.0 (SHA-256). With the proxy variables set, these downloads need no further configuration.
+The installer downloads the Pulumi docker provider plugin from the GitHub releases (installed into the Pulumi home of chall-manager, volume `cm-pulumi`) and verifies it against the checksum file published next to it (pulumi-docker publishes SHA-1). With the proxy variables set, this download needs no further configuration.
 
-To override the download, set `PULUMI_DOCKER_PLUGIN` or `ORAS_TARBALL` to a different URL or to an absolute local file path. A URL is verified against the checksum file in the same directory. For a local file, set `PULUMI_DOCKER_CHECKSUMS` or `ORAS_CHECKSUMS` to a local checksum file, otherwise verification is skipped with a warning. The checksum file comes from the same host as the download, so this check detects corruption but not a compromised host.
+To override the download, set `PULUMI_DOCKER_PLUGIN` to a different URL or to an absolute local file path. A URL is verified against the checksum file in the same directory. For a local file, set `PULUMI_DOCKER_CHECKSUMS` to a local checksum file, otherwise verification is skipped with a warning. The checksum file comes from the same host as the download, so this check detects corruption but not a compromised host.
 
 The plugin version is read from `infra/scenarios/go.mod` (pulumi-docker v5.3.0), and a plugin you supply yourself must be that version.
 
@@ -117,7 +117,7 @@ A challenge is `draft` (never published), `modified` (changed since the last pub
 
 ### Using Nexus in your own Dockerfile
 
-Publishing passes three BuildKit secrets to every service build: `nexus_apk`, `pip_conf` and `npmrc`. They are empty when Nexus is not configured, so the same `Dockerfile` also builds with the official sources. A secret exists only while its `RUN` executes, so the login never reaches a layer, `docker history` or the publish log. To use it in your own install step, mount the secret on that `RUN` and point the tool at it on the same line, as the templates do:
+Publishing passes five BuildKit secrets to every service build: `nexus_apk`, `pip_conf`, `npmrc`, `goproxy` and `gosumdb`. They are empty when Nexus is not configured, so the same `Dockerfile` also builds with the official sources. A secret exists only while its `RUN` executes, so the login never reaches a layer, `docker history` or the publish log. To use it in your own install step, mount the secret on that `RUN` and point the tool at it on the same line, as the templates do:
 
 ```dockerfile
 # pip
@@ -126,8 +126,10 @@ RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
 # npm
 RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
     NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
-# Go gets no secret: set GOPROXY and GOSUMDB to the Nexus URLs yourself (anonymous read)
-RUN CGO_ENABLED=0 GOOS=linux go build ./...
+# Go
+RUN --mount=type=secret,id=goproxy,env=GOPROXY,required=false \
+    --mount=type=secret,id=gosumdb,env=GOSUMDB,required=false \
+    CGO_ENABLED=0 GOOS=linux go build ./...
 # apk: NEXUS_APK is the repository root; see backend/templates/tcp/app/Dockerfile for the full RUN
 # --no-logfile keeps the login out of /var/log/apk.log (apk 3, Alpine 3.23 and later; older apk keeps no log, drop the flag there)
 RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
@@ -137,7 +139,7 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
       apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
 ```
 
-Keep `required=false,mode=0444`: the first lets the build run when no secret is given, the second lets any `USER` read it. A step that does not mount a secret goes to the official sources and fails inside the company network.
+Keep `required=false` on every secret mount so the build runs when no secret is given. On a file mount also keep `mode=0444`, which lets any `USER` read it (an `env=` mount, like the Go example, has no mode). A step that does not mount a secret goes to the official sources and fails inside the company network.
 
 ### PHP challenges with PECL extensions
 
@@ -183,7 +185,7 @@ These images and registry tags are always kept:
 - images that a CTFd challenge runs, read from each `dynamic_iac` challenge's `additional` (single `image`, multi `services[].image`);
 - the scenarios, `challsmith/scenarios/*` in the registry;
 - the template base images (every `FROM` in `backend/templates/**/Dockerfile` and every image-only service in a `template.yml`, such as `mariadb:11`, local and as registry mirror copies);
-- what `CLEANUP_KEEP_IMAGES` in `challsmith.env` lists: comma-separated globs on `repo:tag`, default `csftech/php-ext:*,golang:1.27-alpine` (golang builds the scenarios at install).
+- what `CLEANUP_KEEP_IMAGES` in `challsmith.env` lists: comma-separated globs on `repo:tag`, default `csftech/php-ext:*,golang:1.27-alpine` (golang builds the scenarios, at install and on a rebuild).
 
 A registry tag is deleted by its manifest digest, so a tag whose digest a kept tag also points to stays. Everything else goes: old builds, e2e images, images pulled by hand. They come back through the Docker Hub mirror or the next publish. The Cleanup page lists what will be removed and what is kept before you confirm; `sudo ./cleanup.sh --dry-run` prints the same list and changes nothing. The list is computed again after the instances are gone, so the run can remove the images that only those instances used.
 
