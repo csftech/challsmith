@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-SECRET_IDS = ("nexus_apk", "pip_conf", "npmrc", "go_netrc")
+SECRET_IDS = ("nexus_apk", "pip_conf", "npmrc")
 
 
 def read_credentials(path: Path) -> tuple[str, str] | None:
@@ -39,20 +39,6 @@ def _with_creds(name: str, url: str, creds: tuple[str, str] | None) -> str:
     return f"{scheme}{sep}{user}:{password}@{rest}"
 
 
-def _netrc(env: Mapping[str, str], creds: tuple[str, str] | None) -> str:
-    go = env.get("NEXUS_GOPROXY")  # the login is Nexus's: never attach it to a legacy GOPROXY host
-    if not creds or not go:
-        return ""
-    # Go matches netrc machines against host[:port] of the https URL, so keep the port
-    host = urlsplit(go.replace("|", ",").split(",")[0].strip()).netloc
-    if not host:
-        return ""
-    # Go's netrc parser splits on whitespace and treats # as a comment, with no quoting.
-    if any(ch.isspace() or ch == "#" for c in creds for ch in c):
-        raise ValueError("Nexus user/password for the Go netrc must not contain whitespace or '#'")
-    return f"machine {host} login {creds[0]} password {creds[1]}\n"
-
-
 def _pip_conf(pypi: str, creds: tuple[str, str] | None) -> str:
     conf = f"[global]\nindex-url = {_with_creds('NEXUS_PYPI_URL', pypi, creds)}\n"
     parts = urlsplit(pypi)
@@ -79,7 +65,6 @@ def render(env: Mapping[str, str], creds: tuple[str, str] | None) -> dict[str, s
         "nexus_apk": _with_creds("NEXUS_APK_URL", apk.rstrip("/"), creds) if apk else "",
         "pip_conf": _pip_conf(pypi, creds) if pypi else "",
         "npmrc": _npmrc(npm, creds) if npm else "",
-        "go_netrc": _netrc(env, creds),
     }
 
 
@@ -95,15 +80,6 @@ def write_secrets(out_dir: Path, env: Mapping[str, str], creds: tuple[str, str] 
             f.write(content)
         paths[sid] = path
     return paths
-
-
-def go_env(env: Mapping[str, str]) -> dict[str, str]:
-    out = {}
-    for name in ("GOPROXY", "GOSUMDB"):
-        value = env.get(f"NEXUS_{name}") or env.get(name)
-        if value:
-            out[name] = value
-    return out
 
 
 def main(argv: list[str]) -> int:

@@ -203,8 +203,6 @@ secrets:
     file: ${NEXUS_SECRETS_DIR:-./nexus-empty}/pip_conf
   npmrc:
     file: ${NEXUS_SECRETS_DIR:-./nexus-empty}/npmrc
-  go_netrc:
-    file: ${NEXUS_SECRETS_DIR:-./nexus-empty}/go_netrc
 
 volumes:
   app-db:

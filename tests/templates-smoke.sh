@@ -22,7 +22,7 @@ ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 build() { # template service -> image name
   docker build -q --secret id=nexus_apk,src="$sec/nexus_apk" --secret id=pip_conf,src="$sec/pip_conf" \
-    --secret id=npmrc,src="$sec/npmrc" --secret id=go_netrc,src="$sec/go_netrc" --label "cs-smoke=$sfx" -t "cs-smoke-$1-$2:$sfx" "$repo/backend/templates/$1/$2" >/dev/null
+    --secret id=npmrc,src="$sec/npmrc" --label "cs-smoke=$sfx" -t "cs-smoke-$1-$2:$sfx" "$repo/backend/templates/$1/$2" >/dev/null
 }
 run() { # name image [extra docker args]
   n=$1; i=$2; shift 2

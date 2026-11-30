@@ -37,29 +37,32 @@ Ubuntu 26.04 VM
 
 需要一台 Ubuntu 26.04 Desktop VM，能直接或經由公司 proxy 連上網路，並需要 Docker Engine 27 以上（安裝程式會安裝 Docker，引擎版本較舊或沒有 `docker buildx` 時會停止）。
 
-1. 把 repo 複製到 VM，執行 `cp challsmith.env.example challsmith.env` 後編輯。CTFd 管理者的名稱、email 與密碼必填，web app 的密碼 `WEB_ADMIN_PASSWORD` 也必填（`WEB_ADMIN_USER` 是它的帳號，預設為 `admin`）。`CTFD_SECRET_KEY`、`CTFD_DB_PASSWORD` 與 `APP_DB_PASSWORD`（web app 的 PostgreSQL）留空時會自動產生。web app 以 CTFd 的管理者帳號登入 CTFd。`CM_MANA_TOTAL` 是每位使用者的 mana 上限，預設為 0，代表不限制（見下方說明）。
+1. 把 repo 複製到 VM，執行 `cp challsmith.env.example challsmith.env` 後編輯。CTFd 管理者的名稱與 email 必填。`CTFD_ADMIN_PASSWORD`、`WEB_ADMIN_PASSWORD`（web app 的密碼，`WEB_ADMIN_USER` 是它的帳號，預設為 `admin`）、`CTFD_SECRET_KEY`、`CTFD_DB_PASSWORD` 與 `APP_DB_PASSWORD`（web app 的 PostgreSQL）留空時會自動產生。產生管理者密碼的那次安裝會在最後印出一次，之後可以用 `sudo grep ADMIN_PASSWORD /opt/challsmith/challsmith.env` 查詢。每次重新執行時，已安裝的值都優先於 repo 裡的 `challsmith.env`，所以要改密碼時，請編輯 `/opt/challsmith/challsmith.env` 再重新執行 `sudo ./install.sh`。web app 以 CTFd 的管理者帳號登入 CTFd。`CM_MANA_TOTAL` 是每位使用者的 mana 上限，預設為 0，代表不限制（見下方說明）。
 2. 執行 `sudo ./install.sh`，可以重複執行。它會安裝 Docker、寫入 Docker daemon 的 proxy 設定、建立使用者 `aps`（docker 群組）與 `ops`（已存在的 `ops` 會被移出 docker、sudo、adm 與 lxd 群組）、安裝 `ops` 的防火牆、把 repo 複製到 `/opt/challsmith`（`frontend/` 與 `backend/` 會完全同步，repo 刪掉的檔案在那裡也會刪掉）、啟動 compose 專案、build 並推送 scenario，最後安裝 Burp Suite（PortSwigger 的合併版安裝程式，版本由 `BURP_VERSION` 固定，並以 SHA-256 驗證）。第一次開啟時，Burp 會讓使用者選擇 Professional 或 Community，新人選 Community 即可，不需要授權。舊版安裝在 `/opt/BurpSuiteCommunity`，安裝程式不會動它，可以自行刪除。
 3. 設定密碼：`sudo passwd aps` 與 `sudo passwd ops`。
-4. 開啟 `http://127.0.0.1:8000`，用 `challsmith.env` 裡的管理者帳號登入 CTFd。web app 在 `http://127.0.0.1:3000`，帳密是 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD`。
+4. 開啟 `http://127.0.0.1:8000`，用管理者帳號登入 CTFd（密碼見步驟 1）。web app 在 `http://127.0.0.1:3000`，帳密是 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD`。
 
 預設不限制 mana：`CM_MANA_TOTAL=0` 時 CTFd plugin 會忽略 mana，新人可以同時開任意數量題目的 instance。web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 設為正整數時才有作用，此時同一位使用者所有執行中 instance 的 mana 總和不能超過它。既有的安裝是從舊範例複製了 `CM_MANA_TOTAL=5`，請在 `challsmith.env` 改成 `0` 並重新執行 `sudo ./install.sh` 來解除限制。
 
 如果 `challsmith.env` 裡還留著舊範例的 Burp Suite Community 下載網址 `BURP_DOWNLOAD_URL`（`product=community` 那一行），安裝程式會忽略它並改用固定的預設網址，偵測得到舊那一行時會顯示提示（沒有加引號的那一行，讀檔時會在 `&` 被截斷，本來就等於沒設定，所以不會有提示）；把那一行刪掉最保險。
 
-如果在 CTFd 裡改了管理者密碼，要把 `challsmith.env` 的 `CTFD_ADMIN_PASSWORD` 一併改掉，再重新執行 `sudo ./install.sh`，否則 web app 會連不上 CTFd。在 web app 推出之前安裝的環境，會留下過時的 `/opt/challsmith/api` 目錄，安裝程式不會刪除它，可以自行手動移除。
+如果在 CTFd 裡改了管理者密碼，要把 `/opt/challsmith/challsmith.env` 的 `CTFD_ADMIN_PASSWORD` 一併改掉，再重新執行 `sudo ./install.sh`，否則 web app 會連不上 CTFd。在 web app 推出之前安裝的環境，會留下過時的 `/opt/challsmith/api` 目錄，安裝程式不會刪除它，可以自行手動移除。
+
+### 解除安裝
+
+`sudo ./uninstall.sh` 會把 challsmith 從 VM 移除，包括所有 Docker 容器、image、network 與 build cache（範圍是整個 Docker，不只 challsmith 的部分，Docker 還有其他用途的機器請勿執行）、challsmith 的 systemd 服務與 `ops` 防火牆、`/etc/challsmith`（含 Nexus 帳密）以及 `/opt/challsmith`。它會先列出要刪除的項目，輸入 `yes` 才會執行（加 `--yes` 可略過確認）。Docker volume（題目、CTFd 的使用者與解題紀錄、存放 scenario 與題目 image 的 registry）會保留，`/opt/challsmith/challsmith.env` 也會保留，因為裡面自動產生的密碼要跟這些資料對得上，之後再執行 `sudo ./install.sh` 就能接回原本的資料（有使用 Nexus 的話，請先放回 `nexus.credentials`）。加上 `--volumes` 會連這些一起刪除，而且無法復原。Docker 本身、proxy 設定、Burp Suite 與使用者 `aps`、`ops` 都不會動到，腳本最後會列出所有保留的項目。
 
 ### 公司網路
 
-主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它（或 `DOCKER_REGISTRY_MIRROR`）拉取 image。啟動 image build 的 docker client（安裝時的 compose、發布題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟則看不到它。除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy，有設定 Nexus 時從 Nexus 取得（見下文），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
+主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它拉取 image。啟動 image build 的 docker client（安裝時的 compose、發布題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟則看不到它。除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy，有設定 Nexus 時從 Nexus 取得（見下文），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
 
 | 設定 | 用途 |
 |---|---|
 | `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin 與 oras、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
-| `DOCKER_REGISTRY_MIRROR` | Docker Hub proxy 位址，寫入 `/etc/docker/daemon.json` 的 `registry-mirrors`。 |
-| `GOPROXY` | 公司的 Go module mirror（Artifactory 或 Nexus 類型），例如 `https://artifactory.example/api/go/go-remote`，build scenario 時直接連線使用，不經過 proxy。`NEXUS_GOPROXY` 的優先順序比它高。 |
-| `GOSUMDB` | 選填的 checksum 資料庫，例如 mirror 有代理時可設為 `sum.golang.org https://<mirror>/sumdb/sum.golang.org`，只有公司要求時才設為 `off`。留空則使用 Go 的預設值。 |
 
-`GOPROXY` 指向 mirror 時，build scenario 的過程不需要連到 `storage.googleapis.com`（公開的 proxy 會把部分 module 轉址到那裡，mirror 不會）。build 容器也以 `GOTOOLCHAIN=local` 執行，Go 不會下載 toolchain，所以 `go.mod` 比 `golang:1.27-alpine` image 新時，build 會直接失敗。只有在開發用 VM 上（不屬於安裝流程），本機的 `go` 若比 `go.mod` 舊，執行 `go test` 會下載 toolchain，這個下載同樣會連到 `storage.googleapis.com`，請改用下方的 golang 容器。
+build scenario 時使用 `NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB`（見下文），沒有設定時使用官方的 Go proxy。使用 Nexus 時，build scenario 的過程不需要連到 `storage.googleapis.com`（公開的 proxy 會把部分 module 轉址到那裡，Nexus 不會）。build 容器以 `CGO_ENABLED=0`、`GOOS=linux` 與 `GOTOOLCHAIN=local` 執行，Go 不會下載 toolchain，所以 `go.mod` 比 `golang:1.27-alpine` image 新時，build 會直接失敗。只有在開發用 VM 上（不屬於安裝流程），本機的 `go` 若比 `go.mod` 舊，執行 `go test` 會下載 toolchain，這個下載同樣會連到 `storage.googleapis.com`，請改用下方的 golang 容器。
+
+舊版的 `GOPROXY`、`GOSUMDB` 與 `DOCKER_REGISTRY_MIRROR` 已不再讀取，仍有設定時安裝程式會提出警告。以前用 `DOCKER_REGISTRY_MIRROR` 安裝過的環境，`/etc/docker/daemon.json` 裡會留著 `registry-mirrors`（原始檔案在 `daemon.json.bak`），mirror 已經不存在時請自行移除。
 
 proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有 proxy 變數設為空值，scenario 也對題目容器做同樣的事），因此題目 instance 無法連到公司 proxy，也不會被導向 proxy。
 
@@ -69,16 +72,16 @@ proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有
 
 plugin 版本從 `infra/scenarios/go.mod` 讀取（pulumi-docker v5.3.0），自行提供的 plugin 也必須是這個版本。
 
-需要 PECL extension 的 php-fpm base image 不在這裡 build，因為公司內沒有 PECL proxy。請在公司外先包好，再透過 Docker Hub proxy 拉取。
+需要 PECL extension 的 php-fpm base image 不在這裡 build，因為公司內沒有 PECL proxy。請在公司外先包好，再透過公司 proxy 拉取。
 
 ### Nexus 套件來源
 
-Docker Hub 的 image 仍然透過 proxy 與 `DOCKER_REGISTRY_MIRROR` 拉取，但 image build 時安裝的套件（apk、pip、npm、Go module）可以改從公司的 Nexus 取得，不必連官方來源。這些設定都是選填，全部不設定時，build 與以前一樣使用官方來源。
+Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套件（apk、pip、npm、Go module）可以改從公司的 Nexus 取得，不必連官方來源。這些設定都是選填，全部不設定時，build 與以前一樣使用官方來源。
 
-- 在 `challsmith.env` 設定 `NEXUS_APK_URL`、`NEXUS_PYPI_URL`、`NEXUS_NPM_URL`、`NEXUS_GOPROXY`、`NEXUS_GOSUMDB` 其中需要的項目（見 `challsmith.env.example`）。網址不含帳密，而且 `NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB` 的優先順序高於 `GOPROXY` 與 `GOSUMDB`。
+- 在 `challsmith.env` 設定 `NEXUS_APK_URL`、`NEXUS_PYPI_URL`、`NEXUS_NPM_URL`、`NEXUS_GOPROXY`、`NEXUS_GOSUMDB` 其中需要的項目（見 `challsmith.env.example`）。網址不含帳密，`NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB` 也用於 build scenario。
 - 帳密放在 `challsmith.env` 旁邊的 `nexus.credentials`（複製 `nexus.credentials.example`），共兩行：`NEXUS_USER=` 與 `NEXUS_PASSWORD=`。Nexus 不需要登入時，不放這個檔案即可。`sudo ./install.sh` 會把它移到 `/etc/challsmith/secrets/nexus.credentials`（目錄 `0700`、檔案 `0600`、擁有者 root），並刪除 repo 裡的那一份，也不會放進 `/opt/challsmith`。repo 裡沒有新檔案時，沿用已存放的那一份。
 - `GIT_SSL_NO_VERIFY=true` 會讓 CTFd plugin 的 `git clone` 略過 TLS 憑證檢查，適用於 proxy 使用自簽憑證的環境。
-- apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 是例外，它拒絕經由 http 送出帳密，所以需要登入的 http Nexus 無法提供 Go 模組，要改用 https 的 Nexus，或讓它的 Go 倉庫允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前也不支援。
+- apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 不會拿到帳密，所以 Nexus 裡的 Go proxy 與 checksum 倉庫要允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前也不支援。
 - 公司 proxy 現在只用於拉取 image（daemon，以及 build 的 docker client 取得 registry token）、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`UPSTREAM_*` 變數）。題目 build 的 `RUN` 步驟不再帶 proxy。
 
 需要 Docker Engine 27 以上，因為 build 是用 BuildKit secret 傳遞帳密。`install.sh` 會檢查版本，也會檢查 `docker buildx` 是否可用。
@@ -114,7 +117,7 @@ Docker Hub 的 image 仍然透過 proxy 與 `DOCKER_REGISTRY_MIRROR` 拉取，�
 
 ### 在自己的 Dockerfile 使用 Nexus
 
-發佈時，每個服務的 build 都會收到四個 BuildKit secret：`nexus_apk`、`pip_conf`、`npmrc` 與 `go_netrc`。沒有設定 Nexus 時它們是空的，所以同一份 `Dockerfile` 也能用官方來源 build。secret 只在對應的 `RUN` 執行期間存在，帳密不會進入 layer、`docker history` 或發佈記錄。要在自己的安裝步驟使用，請照範本的做法，在該行 `RUN` 掛入 secret，並在同一行讓指令讀它：
+發佈時，每個服務的 build 都會收到三個 BuildKit secret：`nexus_apk`、`pip_conf` 與 `npmrc`。沒有設定 Nexus 時它們是空的，所以同一份 `Dockerfile` 也能用官方來源 build。secret 只在對應的 `RUN` 執行期間存在，帳密不會進入 layer、`docker history` 或發佈記錄。要在自己的安裝步驟使用，請照範本的做法，在該行 `RUN` 掛入 secret，並在同一行讓指令讀它：
 
 ```dockerfile
 # pip
@@ -123,9 +126,8 @@ RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
 # npm
 RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
     NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
-# Go（GOPROXY 與 GOSUMDB 請自行設為 Nexus 網址，不含帳密）
-RUN --mount=type=secret,id=go_netrc,required=false,mode=0444 \
-    NETRC=/run/secrets/go_netrc go build ./...
+# Go 沒有 secret：GOPROXY 與 GOSUMDB 請自行設為 Nexus 網址（匿名讀取）
+RUN CGO_ENABLED=0 GOOS=linux go build ./...
 # apk：NEXUS_APK 是 repository 的根網址，完整的 RUN 見 backend/templates/tcp/app/Dockerfile
 # --no-logfile 讓帳密不寫進 /var/log/apk.log（apk 3，Alpine 3.23 以後；較舊的 apk 沒有這個記錄檔，請拿掉這個參數）
 RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
@@ -139,7 +141,7 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
 
 ### 需要 PECL extension 的 PHP 題目
 
-PHP 題目如果需要 PECL extension（redis、mongodb、apcu、imagick）或大量內建 extension，或只是想省掉安裝步驟，可以用 `FROM csftech/php-ext:8.3-fpm-alpine`。要鎖定修補版時，改用固定 tag，例如 `csftech/php-ext:8.3.37-fpm-alpine3.24`。image 由 [challsmith-base-images](https://github.com/csftech/challsmith-base-images) 建置，在公司內透過 Docker Hub proxy 拉取。
+PHP 題目如果需要 PECL extension（redis、mongodb、apcu、imagick）或大量內建 extension，或只是想省掉安裝步驟，可以用 `FROM csftech/php-ext:8.3-fpm-alpine`。要鎖定修補版時，改用固定 tag，例如 `csftech/php-ext:8.3.37-fpm-alpine3.24`。image 由 [challsmith-base-images](https://github.com/csftech/challsmith-base-images) 建置，在公司內透過公司 proxy 拉取。
 
 - php-fpm 不會幫你設定。如果 PHP 要讀 `FLAG`，必須自己加上 `clear_env = no`，做法同 `nginx-php-db` 範本。
 - 8.6 的 image 目前沒有 redis、apcu、imagick，因為它們還無法在 PHP 8.6 上編譯。
