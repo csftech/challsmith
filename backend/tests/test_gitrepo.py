@@ -113,3 +113,21 @@ def test_symlink_invalidates_only_its_slug(tmp_path, remote):
     repo.fetch()
     tree = repo.read_tree()
     assert list(tree) == ["c2"] and list(repo.invalid) == ["c1"]
+
+
+def test_export_removes_listed_folders(tmp_path, remote):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push({**folders(), "b": {"challenge.yml": b"x"}}, "first", push=True)
+    r = repo.commit_and_push(folders(), "second", push=True, remove=["b", "never-there"])
+    assert r["error"] is None and r["pushed"]
+    c = clone(tmp_path, remote)
+    assert [p.name for p in (c / "challenges").iterdir()] == ["c1"]
+
+
+def test_export_keeps_listed_folder_still_in_folders(tmp_path, remote):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push(folders(), "first", push=True)
+    r = repo.commit_and_push(folders(b"new"), "second", push=True, remove=["c1"])
+    assert r["error"] is None
+    c = clone(tmp_path, remote)
+    assert (c / "challenges/c1/src/index.php").read_bytes() == b"new"
