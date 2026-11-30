@@ -50,11 +50,11 @@ Ubuntu 26.04 VM
 
 ### 公司網路
 
-主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它（或 `DOCKER_REGISTRY_MIRROR`）拉取 image。除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy，有設定 Nexus 時從 Nexus 取得（見下文），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
+主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它（或 `DOCKER_REGISTRY_MIRROR`）拉取 image。啟動 image build 的 docker client（安裝時的 compose、發布題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟則看不到它。除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy，有設定 Nexus 時從 Nexus 取得（見下文），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
 
 | 設定 | 用途 |
 |---|---|
-| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、從 GitHub release 下載 Pulumi plugin 與 oras、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
+| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin 與 oras、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
 | `DOCKER_REGISTRY_MIRROR` | Docker Hub proxy 位址，寫入 `/etc/docker/daemon.json` 的 `registry-mirrors`。 |
 | `GOPROXY` | 公司的 Go module mirror（Artifactory 或 Nexus 類型），例如 `https://artifactory.example/api/go/go-remote`，build scenario 時直接連線使用，不經過 proxy。`NEXUS_GOPROXY` 的優先順序比它高。 |
 | `GOSUMDB` | 選填的 checksum 資料庫，例如 mirror 有代理時可設為 `sum.golang.org https://<mirror>/sumdb/sum.golang.org`，只有公司要求時才設為 `off`。留空則使用 Go 的預設值。 |
@@ -79,7 +79,7 @@ Docker Hub 的 image 仍然透過 proxy 與 `DOCKER_REGISTRY_MIRROR` 拉取，�
 - 帳密放在 `challsmith.env` 旁邊的 `nexus.credentials`（複製 `nexus.credentials.example`），共兩行：`NEXUS_USER=` 與 `NEXUS_PASSWORD=`。Nexus 不需要登入時，不放這個檔案即可。`sudo ./install.sh` 會把它移到 `/etc/challsmith/secrets/nexus.credentials`（目錄 `0700`、檔案 `0600`、擁有者 root），並刪除 repo 裡的那一份，也不會放進 `/opt/challsmith`。repo 裡沒有新檔案時，沿用已存放的那一份。
 - `GIT_SSL_NO_VERIFY=true` 會讓 CTFd plugin 的 `git clone` 略過 TLS 憑證檢查，適用於 proxy 使用自簽憑證的環境。
 - apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 是例外，它拒絕經由 http 送出帳密，所以需要登入的 http Nexus 無法提供 Go 模組，要改用 https 的 Nexus，或讓它的 Go 倉庫允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前也不支援。
-- 公司 proxy 現在只用於 `docker pull`、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`UPSTREAM_*` 變數）。題目的 build 不再帶 proxy。
+- 公司 proxy 現在只用於拉取 image（daemon，以及 build 的 docker client 取得 registry token）、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`UPSTREAM_*` 變數）。題目 build 的 `RUN` 步驟不再帶 proxy。
 
 需要 Docker Engine 27 以上，因為 build 是用 BuildKit secret 傳遞帳密。`install.sh` 會檢查版本，也會檢查 `docker buildx` 是否可用。
 

@@ -164,7 +164,7 @@ services:
       NEXUS_NPM_URL: ${NEXUS_NPM_URL:-}
       NEXUS_GOPROXY: ${NEXUS_GOPROXY:-}
       NEXUS_GOSUMDB: ${NEXUS_GOSUMDB:-}
-      # company proxy: only for the Git sync's git subprocess, never for builds or service containers
+      # company proxy: only for the Git sync's git and the build's docker CLI (registry tokens), never for RUN steps or service containers
       UPSTREAM_HTTP_PROXY: ${HTTP_PROXY:-}
       UPSTREAM_HTTPS_PROXY: ${HTTPS_PROXY:-}
       UPSTREAM_NO_PROXY: ${NO_PROXY:-}

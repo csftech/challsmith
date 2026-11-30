@@ -160,7 +160,7 @@ def run_publish(
             with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as sec:
                 _write_context(Path(tmp), files, svc.name)
                 secrets = nexus_util.write_secrets(Path(sec), settings.nexus_env, creds)
-                docker.build(Path(tmp), tag, log, secrets)
+                docker.build(Path(tmp), tag, log, secrets, settings.proxy_env)
             docker.push(tag, log)
             images[svc.name] = tag
         scenario_ref, additional = build_additional(meta, images)
