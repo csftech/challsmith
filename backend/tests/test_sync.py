@@ -439,3 +439,36 @@ def test_rename_during_export_stays_queued(api, db, tmp_path, monkeypatch):
     assert export(api)["pushed"] is True
     assert remote_slugs(tmp_path, remote) == ["c2"]
     assert challenge_service.pending_git_removals(db) == []
+
+
+def test_rename_during_export_keeps_earlier_queue_entries_straight(api, db, tmp_path, monkeypatch):
+    from app.main import app
+    from app.api import deps
+    from test_challenges import FakeCtfd
+    from test_image_cleanup import FakeDocker, FakeRegistry
+
+    make(api, "c0")
+    make(api)
+    remote = bare(tmp_path)
+    configure(api, remote)
+    assert export(api)["pushed"] is True
+    app.dependency_overrides[deps.get_docker_ops] = lambda: FakeDocker([])
+    app.dependency_overrides[deps.get_registry_client] = lambda: FakeRegistry([])
+    app.dependency_overrides[deps.get_ctfd_client] = lambda: FakeCtfd()
+    try:
+        assert api.delete("/challenges/c0").status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+    assert challenge_service.pending_git_removals(db) == ["c0"]
+    orig = sync_service._folders
+
+    def snapshot_then_rename(d):
+        out = orig(d)
+        monkeypatch.setattr(sync_service, "_folders", orig)
+        rename_slug(api, "c1", "c2")
+        return out
+
+    monkeypatch.setattr(sync_service, "_folders", snapshot_then_rename)
+    assert export(api)["error"] is None
+    db.expire_all()
+    assert challenge_service.pending_git_removals(db) == ["c1"]

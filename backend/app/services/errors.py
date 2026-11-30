@@ -3,7 +3,7 @@
 Stable `code` values (the frontend translates by code; keep in sync with its messages):
   generic defaults: bad_request unauthorized not_found conflict too_large unprocessable bad_gateway
   auth:        unauthorized
-  challenges:  slug_exists slug_reserved slug_immutable unknown_template invalid_challenge
+  challenges:  slug_exists slug_reserved unknown_template invalid_challenge
                invalid_path file_too_large archive_too_large missing_file_name invalid_archive
                orphan_files file_not_found
   publish:     publish_running cleanup_running digest_reference publish_run_not_found

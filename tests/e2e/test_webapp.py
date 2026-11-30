@@ -72,7 +72,7 @@ def test_rename_then_republish(web, admin, new_challenge):
         assert second["id"] == first["id"]
         assert f"/{new}-app:" in second["additional"]["image"]
     finally:
-        web.delete(f"{WEB}/api/challenges/{new}", timeout=INSTANCE_TIMEOUT)
+        assert web.delete(f"{WEB}/api/challenges/{new}", timeout=INSTANCE_TIMEOUT).ok
 
 
 def test_publish_failure_keeps_ctfd(web, admin, new_challenge):

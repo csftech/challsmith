@@ -194,6 +194,12 @@ def execute(p: CleanupPlan, docker, registry, log) -> dict:
     return {"images": len(p.images), "registry_tags": len(p.registry), "reclaimed_bytes": p.reclaimable_bytes}
 
 
+def ctfd_repos(ctfd) -> set[str]:
+    """Registry repos (no tag) the CTFd challenges run."""
+    hosts = registry_hosts()
+    return {p.rsplit(":", 1)[0] for ref in ctfd_images(ctfd.list_iac_additional()) if (p := _path(ref, hosts))}
+
+
 def remove_repos(docker, registry, repos: set[str], log) -> None:
     """Local tags and registry manifests of these registry repos (`challsmith/<slug>-<service>`).
     A digest another repo's tag also points to stays. No garbage collection here."""

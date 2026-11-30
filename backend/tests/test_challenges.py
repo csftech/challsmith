@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.api import deps
 from app.main import app
-from app.repositories import setting_repository
+from app.repositories import challenge_repository, setting_repository
 from app.schemas.challenge_schema import RESERVED_SLUGS
 from app.services import challenge_service, publish_service
 from app.models import Challenge
@@ -154,6 +154,16 @@ def test_status_published_then_modified(api, db):
     assert api.get("/challenges").json()["items"][0]["sync"] == "modified"
 
 
+class FakeCtfd:
+    def __init__(self, additional=(), fail=False):
+        self.additional, self.fail = list(additional), fail
+
+    def list_iac_additional(self):
+        if self.fail:
+            raise RuntimeError("ctfd down")
+        return self.additional
+
+
 def test_delete_challenge(api, db):
     from test_image_cleanup import FakeDocker, FakeRegistry
 
@@ -162,6 +172,7 @@ def test_delete_challenge(api, db):
     registry = FakeRegistry([("challsmith/c1-app", "1", "d1"), ("challsmith/c1-app-x", "1", "d2")])
     app.dependency_overrides[deps.get_docker_ops] = lambda: docker
     app.dependency_overrides[deps.get_registry_client] = lambda: registry
+    app.dependency_overrides[deps.get_ctfd_client] = lambda: FakeCtfd()
     make(api)
     try:
         assert api.delete("/challenges/c1").status_code == 200
@@ -289,3 +300,38 @@ def test_git_removals_are_unique_and_clearable(db):
     db.commit()
     assert challenge_service.pending_git_removals(db) == []
     assert setting_repository.get(db, challenge_service.GIT_REMOVALS_KEY) is None
+
+
+def _delete_after_rename(api, ctfd):
+    from test_image_cleanup import FakeDocker, FakeRegistry
+
+    registry = FakeRegistry([("challsmith/c1-app", "x", "d1")])
+    app.dependency_overrides[deps.get_docker_ops] = lambda: FakeDocker([])
+    app.dependency_overrides[deps.get_registry_client] = lambda: registry
+    app.dependency_overrides[deps.get_ctfd_client] = lambda: ctfd
+    make(api)
+    try:
+        assert _put(api, "c1", slug="c2").status_code == 200
+        make(api)  # a new c1 owns the old repo name again
+        assert api.delete("/challenges/c1").status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+    return registry
+
+
+def test_delete_keeps_images_ctfd_still_runs(api):
+    ctfd = FakeCtfd([{"image": "localhost:5000/challsmith/c1-app:x"}])
+    assert _delete_after_rename(api, ctfd).deleted == []
+
+
+def test_delete_skips_images_when_ctfd_unreadable(api):
+    assert _delete_after_rename(api, FakeCtfd(fail=True)).deleted == []
+
+
+def test_rename_race_on_flush_is_409(api, monkeypatch):
+    make(api)
+    make(api, "c2")
+    monkeypatch.setattr(challenge_repository, "slug_exists", lambda db, slug: False)
+    r = _put(api, "c1", slug="c2")
+    assert r.status_code == 409 and r.json()["code"] == "slug_exists"
+    assert api.get("/challenges/c1").status_code == 200
