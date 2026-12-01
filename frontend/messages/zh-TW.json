@@ -183,7 +183,7 @@
     "orphanConfirm": "這個變更會讓下列服務的檔案失去對應的服務，確認後會一併刪除：\n\n{list}",
     "newPath": "新檔案路徑（例如 services/web/app.py）",
     "deleteChallenge": "確定刪除題目 {slug}？這也會刪除 CTFd 上已發佈的題目。",
-    "rename": "改名／搬移",
+    "rename": "搬移／改名",
     "moveTo": "搬移到…",
     "copyTo": "複製到…",
     "download": "下載",

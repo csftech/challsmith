@@ -290,10 +290,10 @@ export default function Editor() {
     const d = await load();
     const alive = (p: string) => roots.includes(p) || d.files.some((f) => isUnder(f.path, p));
     setChecked(new Set());
-    setPicked((p) => {
-      const n = p && map(p);
-      return n && alive(n) ? n : null;
-    });
+    // picked as of before the operation; pick() also moves the upload target
+    const n = picked && map(picked);
+    if (n && alive(n)) pick(n, d.files.some((f) => f.path === n));
+    else setPicked(null);
   }
 
   function remap(items: { src: string; dst: string }[]) {
