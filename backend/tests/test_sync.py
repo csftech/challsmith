@@ -485,3 +485,16 @@ def test_rename_during_export_keeps_earlier_queue_entries_straight(api, db, tmp_
     assert export(api)["error"] is None
     db.expire_all()
     assert challenge_service.pending_git_removals(db) == ["c1"]
+
+
+def test_preview_rejects_file_folder_clash_per_slug(api, db):
+    make(api)
+    make(api, "c2")
+    good = folder_of(db, "c2")
+    clash = dict(folder_of(db, "c1"))
+    clash["shared/x"] = b"1"
+    clash["shared/x/y"] = b"2"
+    data = archive_util.make_tar_gz({"c1": clash, "c2": good})
+    items = {i["slug"]: i for i in archive_preview(api, data).json()["items"]}
+    assert items["c1"]["status"] == "invalid" and "shared/x" in items["c1"]["error"]
+    assert items["c2"]["status"] == "unchanged"

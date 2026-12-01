@@ -31,8 +31,10 @@ def _files(db: Session, ch: Challenge) -> dict[str, bytes]:
     return challenge_repository.files_of(db, ch)
 
 
-def load_challenge(db: Session, slug: str) -> tuple[Challenge, challenge_schema.ChallengeMeta, dict[str, bytes]]:
-    ch = challenge_repository.get_by_slug(db, slug)
+def load_challenge(
+    db: Session, slug: str, lock: bool = False
+) -> tuple[Challenge, challenge_schema.ChallengeMeta, dict[str, bytes]]:
+    ch = (challenge_repository.get_by_slug_for_update if lock else challenge_repository.get_by_slug)(db, slug)
     if ch is None:
         raise NotFound("challenge not found")
     return ch, meta_of(ch), _files(db, ch)
@@ -291,13 +293,31 @@ def read_file(db: Session, slug: str, path: str) -> bytes:
     return files[path]
 
 
+def _reject_clashes(files: dict[str, bytes], new) -> None:
+    """400 when a new path would be both a file and a folder (clashes already in `files` are ignored)."""
+    new = set(new) - files.keys()
+    for c in challenge_schema.path_clashes(files.keys() | new):
+        if c in new or any(n.startswith(c + "/") for n in new):
+            raise BadRequest("file and folder share a name", code="invalid_path")
+
+
 def prepare_put(db: Session, slug: str, path: str) -> tuple[Challenge, str]:
-    ch, meta, _ = load_challenge(db, slug)
-    return ch, service_path(meta, path, need_rest=True)
+    ch, meta, files = load_challenge(db, slug)
+    path = service_path(meta, path, need_rest=True)
+    _reject_clashes(files, [path])
+    return ch, path
+
+
+def commit_put(db: Session, slug: str, path: str, content: bytes) -> None:
+    """Write after the body is read: re-checks under the row lock, since the pre-check was unlocked."""
+    ch, meta, files = load_challenge(db, slug, lock=True)
+    path = service_path(meta, path, need_rest=True)
+    _reject_clashes(files, [path])
+    put_files(db, ch, {path: content})
 
 
 def remove_file(db: Session, slug: str, path: str) -> None:
-    ch, meta, files = load_challenge(db, slug)
+    ch, meta, files = load_challenge(db, slug, lock=True)
     path = service_path(meta, path, need_rest=True)
     if path not in files:
         raise NotFound("file not found", code="file_not_found")
@@ -305,7 +325,7 @@ def remove_file(db: Session, slug: str, path: str) -> None:
 
 
 def upload(db: Session, slug: str, dir: str, filename: str | None, fileobj: BinaryIO) -> list[str]:
-    ch, meta, _ = load_challenge(db, slug)
+    _, meta, _ = load_challenge(db, slug)
     base = service_path(meta, dir, need_rest=False)
     name = basename(filename or "")
     if name.lower().endswith(".zip"):
@@ -314,16 +334,21 @@ def upload(db: Session, slug: str, dir: str, filename: str | None, fileobj: Bina
         if len(data) > archive_util.MAX_TOTAL:
             raise BadRequest("archive too large", code="archive_too_large")
         try:
-            new = {f"{base}/{p}": c for p, c in archive_util.extract_zip(data).items()}
+            new = {challenge_schema.safe_relpath(f"{base}/{p}"): c for p, c in archive_util.extract_zip(data).items()}
         except ValueError as e:
             raise BadRequest(str(e), code="invalid_archive")
     else:
         if not name:
             raise BadRequest("missing file name", code="missing_file_name")
+        if name in (".", ".."):
+            raise BadRequest("invalid file name", code="invalid_path")
         try:
             target = challenge_schema.safe_relpath(f"{base}/{name}")
         except ValueError as e:
             raise BadRequest(str(e), code="invalid_path")
         new = {target: bounded(fileobj.read(MAX_FILE + 1), MAX_FILE)}
+    ch, locked, files = load_challenge(db, slug, lock=True)  # locked only for the checks and the write
+    service_path(locked, dir, need_rest=False)  # the service may have become an image since the first check
+    _reject_clashes(files, new)
     put_files(db, ch, new)
     return sorted(new)

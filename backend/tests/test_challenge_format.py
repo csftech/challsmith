@@ -93,3 +93,42 @@ def test_dump_omits_shared_false():
     out = challenge_schema.dump_challenge_yml(meta)
     assert b"shared: true" in out
     assert challenge_schema.parse_challenge_yml(out) == meta
+
+
+def _segs(*sizes):
+    return "/".join("a" * n for n in sizes)
+
+
+@pytest.mark.parametrize("p", [
+    "a" * 255,
+    "/".join(["a"] * 32),
+    _segs(255, 255, 255, 254, 1),  # exactly 1024 bytes
+    "é" * 127,  # 254 bytes
+])
+def test_safe_relpath_accepts_at_limits(p):
+    assert challenge_schema.safe_relpath(p) == p
+
+
+@pytest.mark.parametrize("p", [
+    "a" * 256,
+    "é" * 128,  # 256 bytes
+    "/".join(["a"] * 33),
+    _segs(255, 255, 255, 254, 2),  # 1025 bytes
+    "a\nb",
+    "a\rb",
+    "a\x1fb",
+    "a\x7fb",
+    "a\u202eb",
+    "a\u2066b",
+])
+def test_safe_relpath_rejects_limits_and_controls(p):
+    with pytest.raises(ValueError):
+        challenge_schema.safe_relpath(p)
+
+
+def test_path_clashes():
+    pc = challenge_schema.path_clashes
+    assert pc(["shared/a", "shared/ab", "x/y"]) == []
+    assert pc(["shared/a", "shared/a/b", "shared/a/b/c", "z"]) == ["shared/a", "shared/a/b"]
+    assert pc(["b", "a", "a/x", "b/y/z"]) == ["a", "b"]
+    assert pc([]) == []

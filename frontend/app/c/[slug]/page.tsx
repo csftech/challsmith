@@ -24,9 +24,11 @@ import {
   type Detail,
   type Meta,
 } from "@/lib/api";
+import { FileTree } from "@/components/file-tree";
 import { Shell } from "@/components/shell";
 import { useErrorText } from "@/lib/errors";
 import { decode, encode, type Enc } from "@/lib/text";
+import { baseName, buildTree, isUnder, moveTargets, parentDir, rootOf, targetsFor, topmost } from "@/lib/tree";
 
 type SvcForm = { name: string; port: string; entry: boolean; useImage: boolean; shared: boolean; image: string; env: string };
 type Form = { meta: Meta; tags: string; svcs: SvcForm[] };
@@ -99,6 +101,8 @@ function useCmTheme(): "light" | "dark" {
   return theme;
 }
 
+const isFilesDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+
 export default function Editor() {
   const t = useTranslations("editor");
   const common = useTranslations("common");
@@ -113,6 +117,10 @@ export default function Editor() {
   const [fileMsg, setFileMsg] = useState("");
   const [fileOk, setFileOk] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [picked, setPicked] = useState<string | null>(null); // selected row, file or folder
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [text, setText] = useState<string | null>(null); // null = binary / not loaded
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(""); // last loaded/saved meta, to detect unsaved form changes
@@ -122,7 +130,7 @@ export default function Editor() {
   const enc = useRef<Enc>({ bom: false, crlf: false });
 
   const load = useCallback(async () => {
-    const d = await api<Detail>(`/challenges/${slug}`);
+    const d = await api<Detail>(`/challenges/${encodeURIComponent(slug)}`);
     setFiles(d.files);
     return d;
   }, [slug]);
@@ -165,6 +173,14 @@ export default function Editor() {
   const setSvc = (i: number, p: Partial<SvcForm>) =>
     setForm({ ...form, svcs: svcs.map((s, j) => (j === i ? { ...s, ...p } : s)) });
   const folders = svcs.filter((s) => !s.useImage && s.name).map((s) => s.name);
+  const roots = ["shared", ...folders.map((n) => `services/${n}`)];
+  const editable = (p: string) => rootOf(p, roots) !== undefined; // a file at a root's own path is read-only too
+  const tree = buildTree(files, roots, filter, t("otherFiles"));
+  const flip = (set: Set<string>, path: string) => {
+    const next = new Set(set);
+    if (!next.delete(path)) next.add(path);
+    return next;
+  };
   const dirs = [...folders.map((n) => `services/${n}`), "shared"];
 
   async function saveMeta(prune = false) {
@@ -200,12 +216,15 @@ export default function Editor() {
     }
   }
 
-  async function open(path: string) {
-    if (dirty && !confirm(t("discardFile"))) return;
+  async function open(path: string, force = false) {
+    if (!force && dirty && !confirm(t("discardFile"))) return;
     setFileMsg("");
     setFileOk(false);
     want.current = path;
     setSel(path);
+    // read-only files get no toolbar target, like the other group: one at a root's own path would act on the root
+    if (editable(path)) pick(path, true);
+    else setPicked(null);
     setDirty(false);
     setText(null); // editor stays hidden until this file has loaded
     try {
@@ -255,42 +274,155 @@ export default function Editor() {
     }
   }
 
-  async function removeFile() {
-    if (sel == null || !confirm(t("deleteFile", { path: sel }))) return;
+  // selecting a row also points the upload target at it (a file: its folder)
+  function pick(path: string, isFile = files.some((f) => f.path === path)) {
+    setPicked(path);
+    const dir = isFile ? parentDir(path) : path;
+    const root = dirs.find((d) => isUnder(dir, d));
+    if (!root) return;
+    setUploadSvc(root);
+    setUploadSub(dir.slice(root.length + 1));
+  }
+
+  // checked items win; otherwise the selected row. Nested picks collapse into their ancestor.
+  const inRoots = (p: string) => roots.some((r) => isUnder(p, r)); // toolbar targets: roots and what lies under them
+  const acting = topmost(checked.size ? [...checked] : picked ? [picked] : []).filter(inRoots);
+  const hasRoot = acting.some((p) => roots.includes(p));
+  const isDir = (p: string) => roots.includes(p) || (!files.some((f) => f.path === p) && files.some((f) => isUnder(f.path, p)));
+
+  async function afterChange(map: (p: string) => string) {
+    const d = await load();
+    const alive = (p: string) => roots.includes(p) || d.files.some((f) => isUnder(f.path, p));
+    setChecked(new Set());
+    // picked as of before the operation; pick() also moves the upload target
+    const n = picked && map(picked);
+    if (n && alive(n)) pick(n, d.files.some((f) => f.path === n));
+    else setPicked(null);
+  }
+
+  function remap(items: { src: string; dst: string }[]) {
+    return (p: string) => {
+      const m = items.find((i) => isUnder(p, i.src));
+      return m ? m.dst + p.slice(m.src.length) : p;
+    };
+  }
+
+  async function runMove(items: { src: string; dst: string }[], copy: boolean, overwrite = false, asked = false) {
+    setFileMsg("");
+    const to = remap(items);
+    // exact paths the operation writes, so an edit to an untouched file is not discarded
+    const written = new Set(files.flatMap((f) => items.filter((i) => isUnder(f.path, i.src)).map((i) => i.dst + f.path.slice(i.src.length))));
+    const hit = (p: string) => (!copy && items.some((i) => isUnder(p, i.src))) || written.has(p);
+    if (!asked && dirty && sel && hit(sel) && !confirm(t("discardFile"))) return;
     try {
-      await apiRaw(fileUrl(slug, sel), { method: "DELETE" });
-      want.current = null;
-      setSel(null);
-      setText(null);
-      setDirty(false);
-      setFileMsg("");
-      await load();
+      await api(`/challenges/${encodeURIComponent(slug)}/files-move`, jsonInit("POST", { items, mode: copy ? "copy" : "move", overwrite }));
+    } catch (e) {
+      const conflicts = e instanceof ApiError && e.code === "file_conflict" ? (e.detail as { conflicts?: string[] })?.conflicts : null;
+      if (conflicts) {
+        if (confirm(t("overwriteConfirm", { list: conflicts.join("\n") }))) return runMove(items, copy, true, true);
+        return;
+      }
+      setFileMsg(errorText(e));
+      setFileOk(false);
+      return;
+    }
+    try {
+      if (sel && hit(sel)) {
+        const next = copy ? sel : to(sel);
+        setDirty(false);
+        await open(next, true);
+      }
+      await afterChange(copy ? (p) => p : to);
     } catch (e) {
       setFileMsg(errorText(e));
       setFileOk(false);
     }
   }
 
-  async function upload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    const input = e.target;
-    if (!file) return;
-    const base = dirs.includes(uploadSvc) ? uploadSvc : dirs[0];
-    const sub = uploadSub.trim().replace(/^\/+|\/+$/g, "");
-    const body = new FormData();
-    body.append("file", file);
+  function rename() {
+    if (acting.length !== 1) return;
+    const dst = prompt(t("renamePrompt"), acting[0])?.trim();
+    if (dst && dst !== acting[0]) runMove([{ src: acting[0], dst }], false);
+  }
+
+  function moveTo(copy: boolean) {
+    const answer = prompt(t(copy ? "copyToPrompt" : "moveToPrompt"), picked ? (isDir(picked) ? picked : parentDir(picked)) : "")?.trim();
+    if (!answer) return;
+    const dir = answer.replace(/\/+$/, "");
+    // a single item may be copied to a full new path, unless the answer names a folder
+    if (copy && acting.length === 1 && !answer.endsWith("/") && !isDir(dir)) return runMove([{ src: acting[0], dst: dir }], true);
+    const items = copy ? targetsFor(acting, dir) : moveTargets(acting, dir);
+    if (items.length) runMove(items, copy);
+  }
+
+  async function deleteItems() {
+    if (!acting.length || !confirm(t("deleteItems", { list: acting.join("\n") }))) return;
+    if (dirty && sel && acting.some((p) => isUnder(sel, p)) && !confirm(t("discardFile"))) return;
     try {
-      await apiRaw(`/challenges/${slug}/upload?dir=${encodeURIComponent(`${base}${sub ? `/${sub}` : ""}`)}`, {
-        method: "POST",
-        body,
-      });
-      setFileMsg(t("uploaded", { name: file.name }));
-      setFileOk(true);
+      await api(`/challenges/${encodeURIComponent(slug)}/files-delete`, jsonInit("POST", { paths: acting }));
+      if (sel && acting.some((p) => isUnder(sel, p))) {
+        want.current = null;
+        setSel(null);
+        setText(null);
+        setDirty(false);
+      }
+      setFileMsg("");
+      await afterChange((p) => p);
+    } catch (e) {
+      setFileMsg(errorText(e));
+      setFileOk(false);
+    }
+  }
+
+  async function download() {
+    if (!acting.length) return;
+    try {
+      const single = acting.length === 1 ? acting[0] : null;
+      const isFile = single != null && !isDir(single);
+      const res = isFile
+        ? await apiRaw(fileUrl(slug, single))
+        : await apiRaw(`/challenges/${encodeURIComponent(slug)}/files-archive`, jsonInit("POST", { paths: acting }));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = isFile ? baseName(single) : `${single ? baseName(single) : slug}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) {
+      setFileMsg(errorText(e));
+      setFileOk(false);
+    }
+  }
+
+  // uploads one after another into dir, stops at the first failure
+  async function uploadTo(files: File[], dir: string) {
+    setFileMsg("");
+    try {
+      for (const file of files) {
+        const body = new FormData();
+        body.append("file", file);
+        await apiRaw(`/challenges/${encodeURIComponent(slug)}/upload?dir=${encodeURIComponent(dir)}`, { method: "POST", body });
+        setFileMsg(t("uploaded", { name: file.name }));
+        setFileOk(true);
+      }
+    } catch (err) {
+      setFileMsg(errorText(err));
+      setFileOk(false);
+    }
+    try {
       await load();
     } catch (err) {
       setFileMsg(errorText(err));
       setFileOk(false);
     }
+  }
+
+  async function upload(e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    const base = dirs.includes(uploadSvc) ? uploadSvc : dirs[0];
+    const sub = uploadSub.trim().replace(/^\/+|\/+$/g, "");
+    await uploadTo([file], `${base}${sub ? `/${sub}` : ""}`);
     input.value = "";
   }
 
@@ -421,20 +553,30 @@ export default function Editor() {
           </p>
         </section>
 
-        <section className="panel">
+        <section className="panel"
+          onDragOver={(e) => {
+            // a row that accepts the drop has already called preventDefault; anywhere else keep the browser from opening the file
+            if (isFilesDrag(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; }
+          }}
+          onDrop={(e) => { if (isFilesDrag(e)) e.preventDefault(); }}>
           <div className="row">
             <button onClick={addFile}>{t("addFile")}</button>
-            <button className="danger" disabled={sel == null} onClick={removeFile}>{t("removeFile")}</button>
           </div>
-          <div className="tree">
-            {files.map((f) => (
-              <div key={f.path} className={f.path === sel ? "sel" : ""} onClick={() => open(f.path)}
-                style={{ paddingLeft: 6 + 14 * (f.path.split("/").length - 1) }}>
-                {f.path}
-                <span className="muted"> ({f.size} B)</span>
-              </div>
-            ))}
+          <div className="row">
+            <button disabled={acting.length !== 1 || hasRoot} onClick={rename}>{t("rename")}</button>
+            <button disabled={!acting.length || hasRoot} onClick={() => moveTo(false)}>{t("moveTo")}</button>
+            <button disabled={!acting.length || hasRoot} onClick={() => moveTo(true)}>{t("copyTo")}</button>
+            <button disabled={!acting.length} onClick={download}>{t("download")}</button>
+            <button className="danger" disabled={!acting.length} onClick={deleteItems}>{t("delete")}</button>
           </div>
+          <input placeholder={t("filter")} aria-label={t("filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <FileTree nodes={tree} openPath={sel} selected={picked} checked={checked} collapsed={collapsed}
+            onOpen={(p) => open(p)} onSelect={pick}
+            onToggleCheck={(path) => setChecked((c) => flip(c, path))}
+            onToggleCollapse={(path) => setCollapsed((c) => flip(c, path))}
+            onDropItems={(items, dir) => { const m = moveTargets(items, dir); if (m.length) runMove(m, false); }}
+            onDropFiles={uploadTo}
+            onDropFolder={() => { setFileMsg(t("dropFolderHint")); setFileOk(false); }} />
           <div className="row">
             <span>{t("uploadTo")}</span>
             <select value={dirs.includes(uploadSvc) ? uploadSvc : dirs[0]} onChange={(e) => setUploadSvc(e.target.value)}>
@@ -450,10 +592,10 @@ export default function Editor() {
             <>
               <div className="row filebar">
                 <strong>{sel}</strong>
-                <button className="primary" disabled={!dirty} onClick={saveFile}>{t("saveFile")}</button>
+                <button className="primary" disabled={!dirty || !editable(sel)} onClick={saveFile}>{t("saveFile")}</button>
               </div>
               <CodeMirror key={sel} value={text} height="520px" theme={cmTheme} extensions={langFor(sel)}
-                onChange={(v) => { setText(v); setDirty(true); }} />
+                readOnly={!editable(sel)} onChange={(v) => { setText(v); setDirty(true); }} />
             </>
           )}
         </section>

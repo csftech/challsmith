@@ -93,7 +93,7 @@ def _folders(db: Session) -> dict[str, dict[str, bytes]]:
 
 
 def _hash_of_folder(folder: dict[str, bytes]) -> str:
-    meta, files = challenge_schema.from_folder(folder)
+    meta, files = challenge_schema.from_folder(folder, limits=False)
     return hash_util.content_hash(meta, files)
 
 

@@ -31,7 +31,7 @@ def _name(raw: str, is_dir: bool) -> str | None:
     """Safe relative name, or None for the root directory member ("." or "./")."""
     if is_dir and posixpath.normpath(raw) == ".":
         return None
-    return challenge_schema.safe_relpath(raw.rstrip("/"))
+    return challenge_schema.safe_relpath(raw.rstrip("/"), limits=False)  # limits apply per slug in from_folder
 
 
 def extract_zip(data: bytes) -> dict[str, bytes]:
@@ -103,4 +103,16 @@ def make_tar_gz(folders: dict[str, dict[str, bytes]]) -> bytes:
             ti = tarfile.TarInfo(path)
             ti.size, ti.mtime, ti.mode = len(files[path]), 0, 0o644
             tf.addfile(ti, io.BytesIO(files[path]))
+    return buf.getvalue()
+
+
+def make_zip(files: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(files):
+            # fixed time and mode, like make_tar_gz, so equal input gives equal bytes
+            zi = zipfile.ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0))
+            zi.external_attr = 0o644 << 16
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(zi, files[path])
     return buf.getvalue()

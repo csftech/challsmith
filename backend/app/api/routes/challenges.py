@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Depends, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import HTTPException
+from starlette.datastructures import UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -8,7 +10,8 @@ from app.core.db import get_session
 from app.api.deps import get_ctfd_client, get_docker_ops, get_registry_client
 from app.schemas import challenge_schema
 from app.schemas.challenge_schema import NewChallenge
-from app.services import challenge_service
+from app.schemas.file_schema import MoveBody, PathsBody
+from app.services import challenge_service, file_service
 
 router = APIRouter()
 
@@ -65,12 +68,13 @@ def get_file(slug: str, path: str, db: Session = Depends(get_session)):
 
 @router.put("/challenges/{slug}/files/{path:path}")
 async def put_file(slug: str, path: str, request: Request, db: Session = Depends(get_session)):
-    ch, path = await run_in_threadpool(challenge_service.prepare_put, db, slug, path)
+    _, path = await run_in_threadpool(challenge_service.prepare_put, db, slug, path)
+    await run_in_threadpool(db.rollback)  # release the connection require_session left idle in a transaction for the whole body
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
         challenge_service.bounded(body, challenge_service.MAX_FILE)  # stop reading as soon as the limit is passed
-    await run_in_threadpool(challenge_service.put_files, db, ch, {path: bytes(body)})
+    await run_in_threadpool(challenge_service.commit_put, db, slug, path, bytes(body))
     return {"ok": True}
 
 
@@ -81,5 +85,29 @@ def delete_file(slug: str, path: str, db: Session = Depends(get_session)):
 
 
 @router.post("/challenges/{slug}/upload")
-def upload(slug: str, dir: str, file: UploadFile, db: Session = Depends(get_session)):
-    return {"files": challenge_service.upload(db, slug, dir, file.filename, file.file)}
+async def upload(slug: str, dir: str, request: Request, db: Session = Depends(get_session)):
+    await run_in_threadpool(db.rollback)  # release the connection require_session left idle in a transaction for the whole body
+    # Starlette applies the max_files/max_fields limits to multipart only; other form types parse unbounded in memory
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        raise HTTPException(422, "file field required")
+    async with request.form(max_files=1, max_fields=4) as form:  # parsed here, after require_session ran
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(422, "file field required")
+        return {"files": await run_in_threadpool(challenge_service.upload, db, slug, dir, file.filename, file.file)}
+
+
+@router.post("/challenges/{slug}/files-move")
+def move_files(slug: str, body: MoveBody, db: Session = Depends(get_session)):
+    return {"files": file_service.move(db, slug, body)}
+
+
+@router.post("/challenges/{slug}/files-delete")
+def delete_files(slug: str, body: PathsBody, db: Session = Depends(get_session)):
+    return {"removed": file_service.delete(db, slug, body.paths)}
+
+
+@router.post("/challenges/{slug}/files-archive")
+def archive_files(slug: str, body: PathsBody, db: Session = Depends(get_session)):
+    data = file_service.archive(db, slug, body.paths)
+    return Response(content=data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{slug}.zip"'})

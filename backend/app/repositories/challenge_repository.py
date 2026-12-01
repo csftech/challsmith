@@ -10,7 +10,7 @@ def get_by_slug(db: Session, slug: str) -> Challenge | None:
 
 def get_by_slug_for_update(db: Session, slug: str) -> Challenge | None:
     """Same as get_by_slug but takes a row lock held until the caller's transaction ends."""
-    return db.scalar(select(Challenge).where(Challenge.slug == slug).with_for_update())
+    return db.scalar(select(Challenge).where(Challenge.slug == slug).with_for_update().execution_options(populate_existing=True))
 
 
 def slug_exists(db: Session, slug: str) -> bool:

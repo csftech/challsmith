@@ -98,3 +98,12 @@ def test_root_dir_member_ignored():
         t.addfile(_ti(".", type=tarfile.DIRTYPE))
         t.addfile(_ti("a", size=1), io.BytesIO(b"1"))
     assert archive_util.extract_tar_gz(buf.getvalue()) == {"a": b"1"}
+
+
+def test_make_zip_roundtrip():
+    files = {"b/x.txt": b"1", "a.txt": b"2"}
+    out = archive_util.make_zip(files)
+    assert archive_util.extract_zip(out) == files
+    assert archive_util.make_zip(files) == out
+    with zipfile.ZipFile(io.BytesIO(out)) as zf:
+        assert {i.external_attr >> 16 for i in zf.infolist()} == {0o644}
