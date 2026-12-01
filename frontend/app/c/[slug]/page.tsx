@@ -24,9 +24,11 @@ import {
   type Detail,
   type Meta,
 } from "@/lib/api";
+import { FileTree } from "@/components/file-tree";
 import { Shell } from "@/components/shell";
 import { useErrorText } from "@/lib/errors";
 import { decode, encode, type Enc } from "@/lib/text";
+import { buildTree } from "@/lib/tree";
 
 type SvcForm = { name: string; port: string; entry: boolean; useImage: boolean; shared: boolean; image: string; env: string };
 type Form = { meta: Meta; tags: string; svcs: SvcForm[] };
@@ -113,6 +115,10 @@ export default function Editor() {
   const [fileMsg, setFileMsg] = useState("");
   const [fileOk, setFileOk] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [picked, setPicked] = useState<string | null>(null); // selected folder
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [text, setText] = useState<string | null>(null); // null = binary / not loaded
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(""); // last loaded/saved meta, to detect unsaved form changes
@@ -165,6 +171,13 @@ export default function Editor() {
   const setSvc = (i: number, p: Partial<SvcForm>) =>
     setForm({ ...form, svcs: svcs.map((s, j) => (j === i ? { ...s, ...p } : s)) });
   const folders = svcs.filter((s) => !s.useImage && s.name).map((s) => s.name);
+  const roots = ["shared", ...folders.map((n) => `services/${n}`)];
+  const tree = buildTree(files, roots, filter);
+  const flip = (set: Set<string>, path: string) => {
+    const next = new Set(set);
+    if (!next.delete(path)) next.add(path);
+    return next;
+  };
   const dirs = [...folders.map((n) => `services/${n}`), "shared"];
 
   async function saveMeta(prune = false) {
@@ -426,15 +439,11 @@ export default function Editor() {
             <button onClick={addFile}>{t("addFile")}</button>
             <button className="danger" disabled={sel == null} onClick={removeFile}>{t("removeFile")}</button>
           </div>
-          <div className="tree">
-            {files.map((f) => (
-              <div key={f.path} className={f.path === sel ? "sel" : ""} onClick={() => open(f.path)}
-                style={{ paddingLeft: 6 + 14 * (f.path.split("/").length - 1) }}>
-                {f.path}
-                <span className="muted"> ({f.size} B)</span>
-              </div>
-            ))}
-          </div>
+          <input placeholder={t("filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <FileTree nodes={tree} openPath={sel} selected={picked} checked={checked} collapsed={collapsed}
+            onOpen={open} onSelect={setPicked}
+            onToggleCheck={(path) => setChecked((c) => flip(c, path))}
+            onToggleCollapse={(path) => setCollapsed((c) => flip(c, path))} />
           <div className="row">
             <span>{t("uploadTo")}</span>
             <select value={dirs.includes(uploadSvc) ? uploadSvc : dirs[0]} onChange={(e) => setUploadSvc(e.target.value)}>
