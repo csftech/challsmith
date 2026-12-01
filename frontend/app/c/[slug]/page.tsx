@@ -28,7 +28,7 @@ import { Shell } from "@/components/shell";
 import { useErrorText } from "@/lib/errors";
 import { decode, encode, type Enc } from "@/lib/text";
 
-type SvcForm = { name: string; port: string; entry: boolean; useImage: boolean; image: string; env: string };
+type SvcForm = { name: string; port: string; entry: boolean; useImage: boolean; shared: boolean; image: string; env: string };
 type Form = { meta: Meta; tags: string; svcs: SvcForm[] };
 
 function toForm(meta: Meta): Form {
@@ -40,6 +40,7 @@ function toForm(meta: Meta): Form {
       port: s.port == null ? "" : String(s.port),
       entry: s.entry,
       useImage: s.image != null,
+      shared: s.shared,
       image: s.image ?? "",
       env: Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join("\n"),
     })),
@@ -55,6 +56,7 @@ function toMeta(f: Form): Meta {
       port: s.port.trim() === "" ? null : Number(s.port),
       entry: s.entry,
       image: s.useImage ? s.image.trim() : null,
+      shared: !s.useImage && s.shared,
       env: Object.fromEntries(
         s.env.split("\n").filter((l) => l.includes("=")).map((l) => {
           const i = l.indexOf("=");
@@ -114,7 +116,7 @@ export default function Editor() {
   const [text, setText] = useState<string | null>(null); // null = binary / not loaded
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(""); // last loaded/saved meta, to detect unsaved form changes
-  const [uploadSvc, setUploadSvc] = useState("");
+  const [uploadSvc, setUploadSvc] = useState(""); // services/<name> or shared
   const [uploadSub, setUploadSub] = useState("");
   const want = useRef<string | null>(null); // path of the latest open() request
   const enc = useRef<Enc>({ bom: false, crlf: false });
@@ -163,6 +165,7 @@ export default function Editor() {
   const setSvc = (i: number, p: Partial<SvcForm>) =>
     setForm({ ...form, svcs: svcs.map((s, j) => (j === i ? { ...s, ...p } : s)) });
   const folders = svcs.filter((s) => !s.useImage && s.name).map((s) => s.name);
+  const dirs = [...folders.map((n) => `services/${n}`), "shared"];
 
   async function saveMeta(prune = false) {
     setMetaMsg("");
@@ -272,17 +275,12 @@ export default function Editor() {
     const file = e.target.files?.[0];
     const input = e.target;
     if (!file) return;
-    const svc = uploadSvc || folders[0];
-    if (!svc) {
-      setFileMsg(t("noUploadDir"));
-      setFileOk(false);
-      return;
-    }
+    const base = dirs.includes(uploadSvc) ? uploadSvc : dirs[0];
     const sub = uploadSub.trim().replace(/^\/+|\/+$/g, "");
     const body = new FormData();
     body.append("file", file);
     try {
-      await apiRaw(`/challenges/${slug}/upload?dir=${encodeURIComponent(`services/${svc}${sub ? `/${sub}` : ""}`)}`, {
+      await apiRaw(`/challenges/${slug}/upload?dir=${encodeURIComponent(`${base}${sub ? `/${sub}` : ""}`)}`, {
         method: "POST",
         body,
       });
@@ -394,8 +392,13 @@ export default function Editor() {
                   {t("entry")}
                 </label>
                 <label className="inline">
-                  <input type="checkbox" checked={s.useImage} onChange={(e) => setSvc(i, { useImage: e.target.checked })} />
+                  <input type="checkbox" checked={s.useImage} onChange={(e) => setSvc(i, { useImage: e.target.checked, ...(e.target.checked ? { shared: false } : {}) })} />
                   {t("useImage")}
+                </label>
+                <label className="inline">
+                  <input type="checkbox" checked={!s.useImage && s.shared} disabled={s.useImage}
+                    onChange={(e) => setSvc(i, { shared: e.target.checked })} />
+                  {t("useShared")}
                 </label>
                 <button className="danger" onClick={() => setForm({ ...form, svcs: svcs.filter((_, j) => j !== i) })}>{t("remove")}</button>
               </div>
@@ -407,7 +410,7 @@ export default function Editor() {
               <textarea rows={3} value={s.env} onChange={(e) => setSvc(i, { env: e.target.value })} />
             </div>
           ))}
-          <button onClick={() => setForm({ ...form, svcs: [...svcs, { name: "", port: "", entry: false, useImage: false, image: "", env: "" }] })}>
+          <button onClick={() => setForm({ ...form, svcs: [...svcs, { name: "", port: "", entry: false, useImage: false, shared: false, image: "", env: "" }] })}>
             {t("addService")}
           </button>
 
@@ -434,8 +437,9 @@ export default function Editor() {
           </div>
           <div className="row">
             <span>{t("uploadTo")}</span>
-            <select value={uploadSvc || folders[0] || ""} onChange={(e) => setUploadSvc(e.target.value)}>
-              {folders.map((n) => <option key={n} value={n}>services/{n}</option>)}
+            <select value={dirs.includes(uploadSvc) ? uploadSvc : dirs[0]} onChange={(e) => setUploadSvc(e.target.value)}>
+              {folders.map((n) => <option key={n} value={`services/${n}`}>services/{n}</option>)}
+              <option value="shared">{t("sharedOption")}</option>
             </select>
             <input placeholder={t("subfolder")} value={uploadSub} onChange={(e) => setUploadSub(e.target.value)} />
             <input type="file" onChange={upload} />

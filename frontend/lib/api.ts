@@ -84,6 +84,7 @@ export type Service = {
   port: number | null;
   entry: boolean;
   image: string | null;
+  shared: boolean;
   env: Record<string, string>;
 };
 export type Meta = {
