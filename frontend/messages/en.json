@@ -177,6 +177,7 @@
     "saveFile": "Save file",
     "notText": "This file is not UTF-8 text or mixes line endings, so it cannot be edited here (to avoid changing bytes you did not edit).",
     "uploaded": "Uploaded {name}",
+    "dropFolderHint": "Folders cannot be dropped here. Drop files, or a .zip.",
     "unsavedLeave": "You have unsaved changes. Leave anyway?",
     "unsavedPublish": "You have unsaved changes. Save before publishing.",
     "discardFile": "The current file has unsaved changes. Discard them?",

@@ -111,6 +111,7 @@ th {
 .body > .row { margin-bottom: 12px; }
 .tree { max-height: 320px; overflow: auto; margin: 8px 0; font-family: var(--mono); font-size: 13px; }
 .tree .node { display: flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: var(--radius-sm); white-space: nowrap; width: max-content; min-width: 100%; box-sizing: border-box; }
+.tree .node.drop { outline: 2px dashed currentColor; outline-offset: -2px; }
 .tree .node.sel, .tree .node.pick { background: var(--sel-bg); }
 .tree .node button { all: unset; cursor: pointer; font: inherit; }
 .tree .node button:focus-visible { outline: 2px solid currentColor; }

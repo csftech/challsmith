@@ -177,6 +177,7 @@
     "saveFile": "儲存檔案",
     "notText": "這個檔案不是 UTF-8 文字或換行符號混用，無法在此編輯（避免改動未編輯的位元組）。",
     "uploaded": "已上傳 {name}",
+    "dropFolderHint": "無法拖放資料夾，請拖放檔案或 .zip。",
     "unsavedLeave": "有未儲存的修改，確定要離開？",
     "unsavedPublish": "有未儲存的修改，請先儲存再發佈。",
     "discardFile": "目前的檔案尚未儲存，要放棄修改嗎？",

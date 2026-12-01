@@ -303,7 +303,6 @@ export default function Editor() {
     };
   }
 
-  // Task 5's drag-and-drop calls this too
   async function runMove(items: { src: string; dst: string }[], copy: boolean, overwrite = false, asked = false) {
     setFileMsg("");
     const to = remap(items);
@@ -387,19 +386,22 @@ export default function Editor() {
     }
   }
 
-  // Task 5 calls this with a dropped file and an explicit folder
-  async function uploadTo(file: File, dir: string) {
-    const body = new FormData();
-    body.append("file", file);
+  // uploads one after another into dir, stops at the first failure
+  async function uploadTo(files: File[], dir: string) {
+    setFileMsg("");
     try {
-      await apiRaw(`/challenges/${slug}/upload?dir=${encodeURIComponent(dir)}`, { method: "POST", body });
-      setFileMsg(t("uploaded", { name: file.name }));
-      setFileOk(true);
-      await load();
+      for (const file of files) {
+        const body = new FormData();
+        body.append("file", file);
+        await apiRaw(`/challenges/${slug}/upload?dir=${encodeURIComponent(dir)}`, { method: "POST", body });
+        setFileMsg(t("uploaded", { name: file.name }));
+        setFileOk(true);
+      }
     } catch (err) {
       setFileMsg(errorText(err));
       setFileOk(false);
     }
+    await load();
   }
 
   async function upload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -408,7 +410,7 @@ export default function Editor() {
     if (!file) return;
     const base = dirs.includes(uploadSvc) ? uploadSvc : dirs[0];
     const sub = uploadSub.trim().replace(/^\/+|\/+$/g, "");
-    await uploadTo(file, `${base}${sub ? `/${sub}` : ""}`);
+    await uploadTo([file], `${base}${sub ? `/${sub}` : ""}`);
     input.value = "";
   }
 
@@ -554,7 +556,10 @@ export default function Editor() {
           <FileTree nodes={tree} openPath={sel} selected={picked} checked={checked} collapsed={collapsed}
             onOpen={(p) => open(p)} onSelect={pick}
             onToggleCheck={(path) => setChecked((c) => flip(c, path))}
-            onToggleCollapse={(path) => setCollapsed((c) => flip(c, path))} />
+            onToggleCollapse={(path) => setCollapsed((c) => flip(c, path))}
+            onDropItems={(items, dir) => runMove(targetsFor(items, dir), false)}
+            onDropFiles={uploadTo}
+            onDropFolder={() => { setFileMsg(t("dropFolderHint")); setFileOk(false); }} />
           <div className="row">
             <span>{t("uploadTo")}</span>
             <select value={dirs.includes(uploadSvc) ? uploadSvc : dirs[0]} onChange={(e) => setUploadSvc(e.target.value)}>
