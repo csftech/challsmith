@@ -114,7 +114,7 @@ th {
 .tree .node.sel, .tree .node.pick { background: var(--sel-bg); }
 .tree .node button { all: unset; cursor: pointer; font: inherit; }
 .tree .node button:focus-visible { outline: 2px solid currentColor; }
-.tree .twisty { display: inline-block; width: 14px; text-align: center; }
+.tree .node .twisty { display: inline-block; width: 14px; text-align: center; }
 .tree .size { margin-left: 8px; }
 @media (max-width: 900px) { .editor { grid-template-columns: minmax(0, 1fr); } }
 .log { background: var(--log-bg); color: var(--log-fg); font-family: var(--mono); font-size: 13px; padding: 12px; border-radius: var(--radius); height: 60vh; overflow: auto; white-space: pre-wrap; margin-top: 12px; }

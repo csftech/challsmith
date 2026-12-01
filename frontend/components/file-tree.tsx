@@ -38,7 +38,7 @@ export function FileTree(p: Props) {
           <button type="button" className="label" title={n.path}
             onClick={() => {
               if (isFile) return p.onOpen(n.path);
-              p.onSelect(n.path);
+              if (n.kind !== "group") p.onSelect(n.path);
               p.onToggleCollapse(n.path);
             }}>
             {isFile ? baseName(n.path) : `${n.name}/`}
