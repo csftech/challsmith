@@ -98,3 +98,8 @@ def test_root_dir_member_ignored():
         t.addfile(_ti(".", type=tarfile.DIRTYPE))
         t.addfile(_ti("a", size=1), io.BytesIO(b"1"))
     assert archive_util.extract_tar_gz(buf.getvalue()) == {"a": b"1"}
+
+
+def test_make_zip_roundtrip():
+    files = {"b/x.txt": b"1", "a.txt": b"2"}
+    assert archive_util.extract_zip(archive_util.make_zip(files)) == files

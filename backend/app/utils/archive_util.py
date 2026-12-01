@@ -104,3 +104,11 @@ def make_tar_gz(folders: dict[str, dict[str, bytes]]) -> bytes:
             ti.size, ti.mtime, ti.mode = len(files[path]), 0, 0o644
             tf.addfile(ti, io.BytesIO(files[path]))
     return buf.getvalue()
+
+
+def make_zip(files: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(files):
+            zf.writestr(path, files[path])
+    return buf.getvalue()

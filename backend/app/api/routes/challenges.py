@@ -8,7 +8,7 @@ from app.core.db import get_session
 from app.api.deps import get_ctfd_client, get_docker_ops, get_registry_client
 from app.schemas import challenge_schema
 from app.schemas.challenge_schema import NewChallenge
-from app.schemas.file_schema import MoveBody
+from app.schemas.file_schema import MoveBody, PathsBody
 from app.services import challenge_service, file_service
 
 router = APIRouter()
@@ -89,3 +89,14 @@ def upload(slug: str, dir: str, file: UploadFile, db: Session = Depends(get_sess
 @router.post("/challenges/{slug}/files-move")
 def move_files(slug: str, body: MoveBody, db: Session = Depends(get_session)):
     return {"files": file_service.move(db, slug, body)}
+
+
+@router.post("/challenges/{slug}/files-delete")
+def delete_files(slug: str, body: PathsBody, db: Session = Depends(get_session)):
+    return {"removed": file_service.delete(db, slug, body.paths)}
+
+
+@router.post("/challenges/{slug}/files-archive")
+def archive_files(slug: str, body: PathsBody, db: Session = Depends(get_session)):
+    data = file_service.archive(db, slug, body.paths)
+    return Response(content=data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{slug}.zip"'})

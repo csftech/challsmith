@@ -1,8 +1,11 @@
+import posixpath
+
 from sqlalchemy.orm import Session
 
 from app.schemas.file_schema import MoveBody
 from app.services import challenge_service
 from app.services.errors import BadRequest, Conflict, NotFound
+from app.utils import archive_util
 
 
 def entry_files(files: dict[str, bytes], path: str) -> list[str]:
@@ -49,3 +52,26 @@ def move(db: Session, slug: str, body: MoveBody) -> list[str]:
     put = {t: files[s] for s, t in pairs}
     challenge_service.put_files(db, ch, put, sorted(moved - set(targets)))
     return sorted(put)
+
+
+def _resolve(meta, files: dict[str, bytes], paths: list[str]) -> tuple[list[str], list[str]]:
+    """(normalised entries, every file they reach, once each); raises before anything changes."""
+    entries = [challenge_service.service_path(meta, p, need_rest=False) for p in paths]
+    return entries, sorted({f for e in entries for f in entry_files(files, e)})
+
+
+def delete(db: Session, slug: str, paths: list[str]) -> list[str]:
+    ch, meta, files = challenge_service.load_challenge(db, slug)
+    _, found = _resolve(meta, files, paths)
+    challenge_service.put_files(db, ch, None, found)
+    return found
+
+
+def archive(db: Session, slug: str, paths: list[str]) -> bytes:
+    _, meta, files = challenge_service.load_challenge(db, slug)
+    entries, found = _resolve(meta, files, paths)
+    # strip the folder every entry sits in, so a lone folder downloads as "<folder>/..."
+    parents = [posixpath.dirname(e) for e in entries]
+    base = posixpath.commonpath(parents)
+    cut = len(base) + 1 if base else 0
+    return archive_util.make_zip({f[cut:]: files[f] for f in found})

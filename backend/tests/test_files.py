@@ -1,5 +1,6 @@
 import pytest
 
+from app.utils import archive_util
 from test_auth import admin_env  # noqa: F401  (fixture reused)
 from test_challenges import api, folder_svc, make, zipped  # noqa: F401
 
@@ -141,3 +142,71 @@ def test_move_rejects_stale_copy_field(api):
     r = api.post("/challenges/c1/files-move", json={"items": [{"src": "shared/a", "dst": "shared/b"}], "copy": True})
     assert r.status_code == 422
     assert api.get("/challenges/c1").json()["files"] == before
+
+
+def rm(api, paths):
+    return api.post("/challenges/c1/files-delete", json={"paths": paths})
+
+
+def zip_of(r):
+    return archive_util.extract_zip(r.content)
+
+
+def test_delete_folder_and_files(api):
+    make(api)
+    for p in ("shared/web/a", "shared/web/b", "shared/c", "shared/keep"):
+        put(api, p)
+    r = rm(api, ["shared/web", "shared/c", "shared/web/a"])
+    assert r.status_code == 200 and r.json() == {"removed": ["shared/c", "shared/web/a", "shared/web/b"]}
+    assert get(api, "shared/web/a").status_code == 404 and get(api, "shared/c").status_code == 404
+    assert get(api, "shared/keep").status_code == 200
+
+
+def test_delete_root_contents(api):
+    make(api)
+    put(api, "shared/a")
+    put(api, "shared/d/b")
+    assert rm(api, ["shared"]).json() == {"removed": ["shared/a", "shared/d/b"]}
+    assert get(api, "shared/a").status_code == 404
+
+
+def test_delete_missing_is_atomic(api):
+    make(api)
+    put(api, "shared/a")
+    before = api.get("/challenges/c1").json()["files"]
+    r = rm(api, ["shared/a", "shared/nope"])
+    assert r.status_code == 404 and r.json()["code"] == "file_not_found"
+    assert api.get("/challenges/c1").json()["files"] == before
+
+
+@pytest.mark.parametrize("path", ["challenge.yml", "../x", "shared/../../x"])
+def test_delete_bad_path(api, path):
+    make(api)
+    r = rm(api, [path])
+    assert r.status_code == 400 and r.json()["code"] == "invalid_path"
+
+
+def test_archive_folder(api):
+    make(api)
+    put(api, "shared/web/a", b"1")
+    put(api, "shared/web/d/b", b"2")
+    put(api, "shared/other", b"3")
+    r = api.post("/challenges/c1/files-archive", json={"paths": ["shared/web"]})
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert 'filename="c1.zip"' in r.headers["content-disposition"]
+    assert zip_of(r) == {"web/a": b"1", "web/d/b": b"2"}
+
+
+def test_archive_mixed(api):
+    make(api)
+    p = f"services/{folder_svc(api)}"
+    put(api, f"{p}/index.php", b"1")
+    put(api, "shared/a", b"2")
+    r = api.post("/challenges/c1/files-archive", json={"paths": [f"{p}/index.php", "shared/a", "shared"]})
+    assert zip_of(r) == {f"{p}/index.php": b"1", "shared/a": b"2"}
+
+
+def test_archive_missing(api):
+    make(api)
+    r = api.post("/challenges/c1/files-archive", json={"paths": ["shared/nope"]})
+    assert r.status_code == 404 and r.json()["code"] == "file_not_found"
