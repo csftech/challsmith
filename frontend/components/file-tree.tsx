@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
-import { baseName, isUnder, parentDir } from "@/lib/tree";
+import { baseName, isUnder, parentDir, topmost } from "@/lib/tree";
 import type { TreeNode } from "@/lib/tree";
 
 type Props = {
@@ -47,7 +47,7 @@ export function FileTree(p: Props) {
         <div className={`node ${cls}${over === destOf(n) ? " drop" : ""}`} style={{ paddingLeft: 6 + 14 * depth }}
           draggable={n.kind === "folder" || isFile}
           onDragStart={(e) => {
-            const items = p.checked.has(n.path) ? [...p.checked] : [n.path];
+            const items = p.checked.has(n.path) ? topmost([...p.checked]) : [n.path];
             dragged.current = items;
             e.dataTransfer.setData(MIME, JSON.stringify(items));
             e.dataTransfer.effectAllowed = "move";

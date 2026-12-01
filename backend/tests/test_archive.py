@@ -102,4 +102,8 @@ def test_root_dir_member_ignored():
 
 def test_make_zip_roundtrip():
     files = {"b/x.txt": b"1", "a.txt": b"2"}
-    assert archive_util.extract_zip(archive_util.make_zip(files)) == files
+    out = archive_util.make_zip(files)
+    assert archive_util.extract_zip(out) == files
+    assert archive_util.make_zip(files) == out
+    with zipfile.ZipFile(io.BytesIO(out)) as zf:
+        assert {i.external_attr >> 16 for i in zf.infolist()} == {0o644}

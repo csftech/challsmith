@@ -177,7 +177,7 @@
     "saveFile": "Save file",
     "notText": "This file is not UTF-8 text or mixes line endings, so it cannot be edited here (to avoid changing bytes you did not edit).",
     "uploaded": "Uploaded {name}",
-    "dropFolderHint": "Folders cannot be dropped here. Drop files, or a .zip.",
+    "dropFolderHint": "Folders cannot be dropped here. Compress it into a .zip and drop that.",
     "unsavedLeave": "You have unsaved changes. Leave anyway?",
     "unsavedPublish": "You have unsaved changes. Save before publishing.",
     "discardFile": "The current file has unsaved changes. Discard them?",
@@ -191,7 +191,7 @@
     "delete": "Delete",
     "renamePrompt": "New path",
     "moveToPrompt": "Move to folder",
-    "copyToPrompt": "Copy to folder (a single item also accepts a full new path)",
+    "copyToPrompt": "Copy to folder (a single item also accepts a full new path; end with / to mean a folder)",
     "overwriteConfirm": "These already exist and will be overwritten:\n\n{list}",
     "deleteItems": "Delete the following? Folders are deleted with everything inside.\n\n{list}"
   },

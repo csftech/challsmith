@@ -28,7 +28,7 @@ import { FileTree } from "@/components/file-tree";
 import { Shell } from "@/components/shell";
 import { useErrorText } from "@/lib/errors";
 import { decode, encode, type Enc } from "@/lib/text";
-import { baseName, buildTree, isUnder, parentDir, targetsFor } from "@/lib/tree";
+import { baseName, buildTree, isUnder, moveTargets, parentDir, targetsFor, topmost } from "@/lib/tree";
 
 type SvcForm = { name: string; port: string; entry: boolean; useImage: boolean; shared: boolean; image: string; env: string };
 type Form = { meta: Meta; tags: string; svcs: SvcForm[] };
@@ -100,6 +100,8 @@ function useCmTheme(): "light" | "dark" {
   }, []);
   return theme;
 }
+
+const isFilesDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
 export default function Editor() {
   const t = useTranslations("editor");
@@ -280,10 +282,8 @@ export default function Editor() {
   }
 
   // checked items win; otherwise the selected row. Nested picks collapse into their ancestor.
-  const acting = (() => {
-    const all = checked.size ? [...checked] : picked ? [picked] : [];
-    return all.filter((p) => !all.some((q) => q !== p && isUnder(p, q)));
-  })();
+  const acting = topmost(checked.size ? [...checked] : picked ? [picked] : []);
+  const hasRoot = acting.some((p) => roots.includes(p));
   const isDir = (p: string) => roots.includes(p) || (!files.some((f) => f.path === p) && files.some((f) => isUnder(f.path, p)));
 
   async function afterChange(map: (p: string) => string) {
@@ -306,7 +306,9 @@ export default function Editor() {
   async function runMove(items: { src: string; dst: string }[], copy: boolean, overwrite = false, asked = false) {
     setFileMsg("");
     const to = remap(items);
-    const hit = (p: string) => (!copy && items.some((i) => isUnder(p, i.src))) || items.some((i) => isUnder(p, i.dst));
+    // exact paths the operation writes, so an edit to an untouched file is not discarded
+    const written = new Set(files.flatMap((f) => items.filter((i) => isUnder(f.path, i.src)).map((i) => i.dst + f.path.slice(i.src.length))));
+    const hit = (p: string) => (!copy && items.some((i) => isUnder(p, i.src))) || written.has(p);
     if (!asked && dirty && sel && hit(sel) && !confirm(t("discardFile"))) return;
     try {
       await api(`/challenges/${slug}/files-move`, jsonInit("POST", { items, mode: copy ? "copy" : "move", overwrite }));
@@ -345,7 +347,7 @@ export default function Editor() {
     const dir = answer.replace(/\/+$/, "");
     // a single item may be copied to a full new path, unless the answer names a folder
     if (copy && acting.length === 1 && !answer.endsWith("/") && !isDir(dir)) return runMove([{ src: acting[0], dst: dir }], true);
-    runMove(targetsFor(acting, dir), copy);
+    runMove(copy ? targetsFor(acting, dir) : moveTargets(acting, dir), copy);
   }
 
   async function deleteItems() {
@@ -379,7 +381,7 @@ export default function Editor() {
       a.href = URL.createObjectURL(await res.blob());
       a.download = isFile ? baseName(single) : `${single ? baseName(single) : slug}.zip`;
       a.click();
-      URL.revokeObjectURL(a.href);
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (e) {
       setFileMsg(errorText(e));
       setFileOk(false);
@@ -401,7 +403,12 @@ export default function Editor() {
       setFileMsg(errorText(err));
       setFileOk(false);
     }
-    await load();
+    try {
+      await load();
+    } catch (err) {
+      setFileMsg(errorText(err));
+      setFileOk(false);
+    }
   }
 
   async function upload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -541,14 +548,19 @@ export default function Editor() {
           </p>
         </section>
 
-        <section className="panel">
+        <section className="panel"
+          onDragOver={(e) => {
+            // a row that accepts the drop has already called preventDefault; anywhere else keep the browser from opening the file
+            if (isFilesDrag(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; }
+          }}
+          onDrop={(e) => { if (isFilesDrag(e)) e.preventDefault(); }}>
           <div className="row">
             <button onClick={addFile}>{t("addFile")}</button>
           </div>
           <div className="row">
-            <button disabled={acting.length !== 1} onClick={rename}>{t("rename")}</button>
-            <button disabled={!acting.length} onClick={() => moveTo(false)}>{t("moveTo")}</button>
-            <button disabled={!acting.length} onClick={() => moveTo(true)}>{t("copyTo")}</button>
+            <button disabled={acting.length !== 1 || hasRoot} onClick={rename}>{t("rename")}</button>
+            <button disabled={!acting.length || hasRoot} onClick={() => moveTo(false)}>{t("moveTo")}</button>
+            <button disabled={!acting.length || hasRoot} onClick={() => moveTo(true)}>{t("copyTo")}</button>
             <button disabled={!acting.length} onClick={download}>{t("download")}</button>
             <button className="danger" disabled={!acting.length} onClick={deleteItems}>{t("delete")}</button>
           </div>
@@ -557,7 +569,7 @@ export default function Editor() {
             onOpen={(p) => open(p)} onSelect={pick}
             onToggleCheck={(path) => setChecked((c) => flip(c, path))}
             onToggleCollapse={(path) => setCollapsed((c) => flip(c, path))}
-            onDropItems={(items, dir) => runMove(targetsFor(items, dir), false)}
+            onDropItems={(items, dir) => { const m = moveTargets(items, dir); if (m.length) runMove(m, false); }}
             onDropFiles={uploadTo}
             onDropFolder={() => { setFileMsg(t("dropFolderHint")); setFileOk(false); }} />
           <div className="row">

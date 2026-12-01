@@ -177,7 +177,7 @@
     "saveFile": "儲存檔案",
     "notText": "這個檔案不是 UTF-8 文字或換行符號混用，無法在此編輯（避免改動未編輯的位元組）。",
     "uploaded": "已上傳 {name}",
-    "dropFolderHint": "無法拖放資料夾，請拖放檔案或 .zip。",
+    "dropFolderHint": "這裡不能拖放資料夾，請先把它壓縮成 .zip 再拖放。",
     "unsavedLeave": "有未儲存的修改，確定要離開？",
     "unsavedPublish": "有未儲存的修改，請先儲存再發佈。",
     "discardFile": "目前的檔案尚未儲存，要放棄修改嗎？",
@@ -191,7 +191,7 @@
     "delete": "刪除",
     "renamePrompt": "新路徑",
     "moveToPrompt": "搬移到資料夾",
-    "copyToPrompt": "複製到資料夾（只有一個項目時也可以輸入完整的新路徑）",
+    "copyToPrompt": "複製到資料夾（只有一個項目時也可以輸入完整的新路徑；結尾加上 / 表示資料夾）",
     "overwriteConfirm": "下列目標已經存在，繼續會覆蓋：\n\n{list}",
     "deleteItems": "確定刪除下列項目？資料夾會連同裡面的內容一起刪除。\n\n{list}"
   },

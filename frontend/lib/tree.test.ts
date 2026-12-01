@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { baseName, buildTree, isUnder, parentDir, targetsFor } from "./tree.ts";
+import { baseName, buildTree, isUnder, moveTargets, parentDir, targetsFor, topmost } from "./tree.ts";
 
 const f = (path: string) => ({ path, size: 1 });
 const names = (n: { name: string }[]) => n.map((x) => x.name);
@@ -54,4 +54,16 @@ test("targetsFor moves each item under the destination", () => {
     { src: "shared/a", dst: "shared/x/a" },
     { src: "services/app/b.php", dst: "shared/x/b.php" },
   ]);
+});
+
+test("topmost drops paths under another one, keeps order, no duplicates", () => {
+  assert.deepEqual(topmost(["shared/site/a.php", "shared/site", "shared/b", "shared/site", "shared/sitex"]),
+    ["shared/site", "shared/b", "shared/sitex"]);
+  assert.deepEqual(topmost([]), []);
+});
+
+test("moveTargets skips items already in the destination", () => {
+  assert.deepEqual(moveTargets(["shared/a", "shared/x/b", "shared/y/c"], "shared/x"),
+    [{ src: "shared/a", dst: "shared/x/a" }, { src: "shared/y/c", dst: "shared/x/c" }]);
+  assert.deepEqual(moveTargets(["shared/x/b"], "shared/x"), []);
 });

@@ -177,6 +177,7 @@ def test_file_operations(web, new_challenge):
     assert r.status_code == 200, r.text
     r = web.get(f"{base}/files/shared/site/css/s.css")
     assert r.ok and r.text == "body{}"
+    assert web.get(f"{base}/files/services/app/site/a.php").status_code == 404
 
     copy = [{"src": "shared/site/a.php", "dst": "shared/b.php"}]
     assert move(copy, "copy").status_code == 200

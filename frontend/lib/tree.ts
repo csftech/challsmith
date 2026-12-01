@@ -56,3 +56,11 @@ export function buildTree(files: { path: string; size: number }[], roots: string
 
 export const targetsFor = (items: string[], destDir: string): { src: string; dst: string }[] =>
   items.map((src) => ({ src, dst: `${destDir}/${baseName(src)}` }));
+
+// drops a path equal to or under another one; keeps order
+export const topmost = (paths: string[]): string[] =>
+  paths.filter((p, i) => !paths.some((q, j) => (q !== p || j < i) && j !== i && isUnder(p, q)));
+
+// move targets, leaving out items that already sit in destDir
+export const moveTargets = (items: string[], destDir: string) =>
+  targetsFor(items.filter((i) => parentDir(i) !== destDir), destDir);

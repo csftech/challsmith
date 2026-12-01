@@ -113,6 +113,21 @@ def test_move_duplicate_targets(api):
     assert r.status_code == 400 and r.json()["code"] == "invalid_move"
 
 
+@pytest.mark.parametrize("items", [
+    [("shared/d", "shared/x/d"), ("shared/d/f.txt", "shared/x/f.txt")],
+    [("shared/d/f.txt", "shared/x/f.txt"), ("shared/d", "shared/x/d")],
+    [("shared/d/f.txt", "shared/x/f.txt"), ("shared/d/f.txt", "shared/y/f.txt")],
+])
+def test_move_rejects_nested_or_repeated_sources(api, items):
+    make(api)
+    put(api, "shared/d/f.txt")
+    before = api.get("/challenges/c1").json()["files"]
+    for mode in ("move", "copy"):
+        r = mv(api, items, mode=mode)
+        assert r.status_code == 400 and r.json()["code"] == "invalid_move"
+    assert api.get("/challenges/c1").json()["files"] == before
+
+
 @pytest.mark.parametrize("dst", ["challenge.yml", "shared/../x", "services/nope/x", "other/x", "services/db/x"])
 def test_move_bad_target(api, dst):
     make(api)

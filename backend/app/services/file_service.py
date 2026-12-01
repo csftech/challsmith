@@ -26,6 +26,9 @@ def _ancestors(path: str):
 def move(db: Session, slug: str, body: MoveBody) -> list[str]:
     ch, meta, files = challenge_service.load_challenge(db, slug)
     pairs: list[tuple[str, str]] = []  # (source file, target file)
+    srcs = [challenge_service.service_path(meta, i.src, need_rest=False) for i in body.items]
+    if any(a == b or a.startswith(b + "/") for i, a in enumerate(srcs) for j, b in enumerate(srcs) if i != j):
+        raise BadRequest("a source lies inside another source", code="invalid_move")
     for item in body.items:
         src = challenge_service.service_path(meta, item.src, need_rest=False)
         if src == "shared" or (src.startswith("services/") and src.count("/") == 1):
