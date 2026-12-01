@@ -8,7 +8,8 @@ from app.core.db import get_session
 from app.api.deps import get_ctfd_client, get_docker_ops, get_registry_client
 from app.schemas import challenge_schema
 from app.schemas.challenge_schema import NewChallenge
-from app.services import challenge_service
+from app.schemas.file_schema import MoveBody
+from app.services import challenge_service, file_service
 
 router = APIRouter()
 
@@ -83,3 +84,8 @@ def delete_file(slug: str, path: str, db: Session = Depends(get_session)):
 @router.post("/challenges/{slug}/upload")
 def upload(slug: str, dir: str, file: UploadFile, db: Session = Depends(get_session)):
     return {"files": challenge_service.upload(db, slug, dir, file.filename, file.file)}
+
+
+@router.post("/challenges/{slug}/files-move")
+def move_files(slug: str, body: MoveBody, db: Session = Depends(get_session)):
+    return {"files": file_service.move(db, slug, body)}

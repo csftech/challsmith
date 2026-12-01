@@ -5,7 +5,7 @@ Stable `code` values (the frontend translates by code; keep in sync with its mes
   auth:        unauthorized
   challenges:  slug_exists slug_reserved unknown_template invalid_challenge
                invalid_path file_too_large archive_too_large missing_file_name invalid_archive
-               orphan_files file_not_found
+               orphan_files file_not_found file_conflict invalid_move
   publish:     publish_running cleanup_running digest_reference publish_run_not_found
                order_mismatch order_category_split ctfd_order_failed ctfd_unreachable
   cleanup:     confirm_mismatch cleanup_plan_failed cleanup_failed

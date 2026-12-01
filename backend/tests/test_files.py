@@ -1,0 +1,134 @@
+import pytest
+
+from test_auth import admin_env  # noqa: F401  (fixture reused)
+from test_challenges import api, folder_svc, make, zipped  # noqa: F401
+
+
+def put(api, path, data=b"x"):
+    assert api.put(f"/challenges/c1/files/{path}", content=data).status_code == 200
+
+
+def get(api, path):
+    return api.get(f"/challenges/c1/files/{path}")
+
+
+def mv(api, items, **kw):
+    return api.post("/challenges/c1/files-move", json={"items": [{"src": s, "dst": d} for s, d in items], **kw})
+
+
+def test_move_file_rename(api):
+    make(api)
+    p = f"services/{folder_svc(api)}"
+    put(api, f"{p}/index.php", b"<?php")
+    r = mv(api, [(f"{p}/index.php", f"{p}/home.php")])
+    assert r.status_code == 200 and r.json() == {"files": [f"{p}/home.php"]}
+    assert get(api, f"{p}/index.php").status_code == 404
+    assert get(api, f"{p}/home.php").content == b"<?php"
+
+
+def test_move_folder_deep(api):
+    make(api)
+    p = f"services/{folder_svc(api)}"
+    z = zipped({"a/b/c.txt": b"1", "a/d.txt": b"2", "top.txt": b"3"})
+    assert api.post(f"/challenges/c1/upload?dir={p}/site", files={"file": ("x.zip", z)}).status_code == 200
+    r = mv(api, [(f"{p}/site", "shared/web")])
+    assert r.status_code == 200
+    assert r.json()["files"] == ["shared/web/a/b/c.txt", "shared/web/a/d.txt", "shared/web/top.txt"]
+    assert get(api, "shared/web/a/b/c.txt").content == b"1"
+    assert get(api, f"{p}/site/top.txt").status_code == 404
+
+
+def test_move_many_into_folder(api):
+    make(api)
+    put(api, "shared/a.txt", b"A")
+    put(api, "shared/d/b.txt", b"B")
+    assert mv(api, [("shared/a.txt", "shared/x/a.txt"), ("shared/d", "shared/x/d")]).status_code == 200
+    assert get(api, "shared/x/a.txt").content == b"A"
+    assert get(api, "shared/x/d/b.txt").content == b"B"
+    assert get(api, "shared/a.txt").status_code == 404
+
+
+def test_move_chain_and_swap(api):
+    make(api)
+    put(api, "shared/a", b"A")
+    put(api, "shared/b", b"B")
+    assert mv(api, [("shared/a", "shared/b"), ("shared/b", "shared/c")]).status_code == 200
+    assert (get(api, "shared/b").content, get(api, "shared/c").content) == (b"A", b"B")
+    assert get(api, "shared/a").status_code == 404
+    put(api, "shared/p", b"P")
+    put(api, "shared/q", b"Q")
+    assert mv(api, [("shared/p", "shared/q"), ("shared/q", "shared/p")]).status_code == 200
+    assert (get(api, "shared/p").content, get(api, "shared/q").content) == (b"Q", b"P")
+
+
+def test_copy_keeps_source(api):
+    make(api)
+    put(api, "shared/a.txt", b"A")
+    put(api, "shared/d/b.txt", b"B")
+    r = mv(api, [("shared/a.txt", "shared/a2.txt"), ("shared/d", "shared/d2")], copy=True)
+    assert r.status_code == 200
+    assert get(api, "shared/a.txt").content == b"A" and get(api, "shared/a2.txt").content == b"A"
+    assert get(api, "shared/d/b.txt").content == b"B" and get(api, "shared/d2/b.txt").content == b"B"
+
+
+def test_conflict_lists_all_then_overwrite(api):
+    make(api)
+    put(api, "shared/s/1", b"S1")
+    put(api, "shared/s/2", b"S2")
+    put(api, "shared/t/1", b"T1")
+    put(api, "shared/t/2", b"T2")
+    r = mv(api, [("shared/s", "shared/t")])
+    assert r.status_code == 409
+    assert r.json()["code"] == "file_conflict"
+    assert r.json()["detail"]["conflicts"] == ["shared/t/1", "shared/t/2"]
+    assert get(api, "shared/t/1").content == b"T1" and get(api, "shared/s/1").content == b"S1"
+    assert mv(api, [("shared/s", "shared/t")], overwrite=True).status_code == 200
+    assert get(api, "shared/t/1").content == b"S1" and get(api, "shared/t/2").content == b"S2"
+
+
+@pytest.mark.parametrize("src,dst", [
+    ("shared", "shared/x"), ("services/app", "shared/app"),
+    ("shared/d", "shared/d/sub"),
+    ("shared/d/f.txt", "shared/d/f.txt"),
+    ("shared/f.txt", "shared/d"),
+    ("shared/d", "shared/f.txt"),
+])
+def test_move_invalid(api, src, dst):
+    make(api)
+    put(api, "shared/d/f.txt")
+    put(api, "shared/f.txt")
+    before = api.get("/challenges/c1").json()["files"]
+    for copy in (False, True):
+        r = mv(api, [(src, dst)], copy=copy)
+        assert r.status_code == 400 and r.json()["code"] == "invalid_move"
+    assert api.get("/challenges/c1").json()["files"] == before
+
+
+def test_move_duplicate_targets(api):
+    make(api)
+    put(api, "shared/a")
+    put(api, "shared/b")
+    r = mv(api, [("shared/a", "shared/t"), ("shared/b", "shared/t")])
+    assert r.status_code == 400 and r.json()["code"] == "invalid_move"
+
+
+@pytest.mark.parametrize("dst", ["challenge.yml", "shared/../x", "services/nope/x", "other/x", "services/db/x"])
+def test_move_bad_target(api, dst):
+    make(api)
+    meta = api.get("/challenges/c1").json()["meta"]
+    svcs = [*meta["services"], {"name": "db", "image": "mariadb:11"}]
+    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": svcs}).status_code == 200
+    put(api, "shared/a")
+    before = api.get("/challenges/c1").json()["files"]
+    r = mv(api, [("shared/a", dst)])
+    assert r.status_code == 400 and r.json()["code"] == "invalid_path"
+    assert api.get("/challenges/c1").json()["files"] == before
+
+
+def test_move_missing_source(api):
+    make(api)
+    put(api, "shared/a")
+    before = api.get("/challenges/c1").json()["files"]
+    r = mv(api, [("shared/a", "shared/b"), ("shared/nope", "shared/c")])
+    assert r.status_code == 404 and r.json()["code"] == "file_not_found", r.text
+    assert api.get("/challenges/c1").json()["files"] == before
