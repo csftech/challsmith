@@ -49,7 +49,8 @@ export function FileTree(p: Props) {
           onDragStart={(e) => {
             const items = p.checked.has(n.path) ? topmost([...p.checked]) : [n.path];
             dragged.current = items;
-            e.dataTransfer.setData(MIME, ""); // type only: other pages must not see the paths
+            // Non-empty so the type survives in dataTransfer.types (empty data can be dropped); never put paths here.
+            e.dataTransfer.setData(MIME, "1");
             e.dataTransfer.effectAllowed = "move";
           }}
           onDragEnd={() => { dragged.current = []; setOver(null); }}
