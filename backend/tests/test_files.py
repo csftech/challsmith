@@ -2,7 +2,10 @@ import io
 import tarfile
 
 import pytest
+from sqlalchemy.orm import Session
 
+from app.core.db import get_engine
+from app.models import Challenge
 from app.services import challenge_service
 from app.services.errors import BadRequest
 from app.utils import archive_util
@@ -319,6 +322,23 @@ def test_commit_put_rechecks_clash_under_lock(api, db):
     stored(db, ["shared/p/q"])  # a concurrent write lands after the pre-check
     with pytest.raises(BadRequest):
         challenge_service.commit_put(db, "c1", "shared/p", b"1")
+
+
+def test_commit_put_rechecks_meta_under_lock(api, db):
+    make(api)
+    meta = api.get("/challenges/c1").json()["meta"]
+    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:11"}]}).status_code == 200
+    svc = folder_svc(api)
+    path = f"services/{svc}/f.txt"
+    keep, _ = challenge_service.prepare_put(db, "c1", path)  # the loaded row stays in the identity map
+    with Session(get_engine()) as other:  # the service becomes an image service after the pre-check
+        ch = other.query(Challenge).filter_by(slug="c1").one()
+        ch.meta = {**ch.meta, "services": [{**s, "image": "nginx:1"} if s["name"] == svc else s for s in ch.meta["services"]]}
+        other.commit()
+    with pytest.raises(BadRequest) as e:
+        challenge_service.commit_put(db, "c1", path, b"1")
+    assert e.value.code == "invalid_path"
+    assert get(api, path).status_code == 404
 
 
 def test_backup_exports_stored_path_over_limits(api, db):

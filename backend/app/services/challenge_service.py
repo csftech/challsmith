@@ -347,7 +347,8 @@ def upload(db: Session, slug: str, dir: str, filename: str | None, fileobj: Bina
         except ValueError as e:
             raise BadRequest(str(e), code="invalid_path")
         new = {target: bounded(fileobj.read(MAX_FILE + 1), MAX_FILE)}
-    ch, _, files = load_challenge(db, slug, lock=True)  # locked only for the checks and the write
+    ch, locked, files = load_challenge(db, slug, lock=True)  # locked only for the checks and the write
+    service_path(locked, dir, need_rest=False)  # the service may have become an image since the first check
     _reject_clashes(files, new)
     put_files(db, ch, new)
     return sorted(new)
