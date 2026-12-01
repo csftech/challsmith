@@ -376,8 +376,10 @@ def test_multipart_not_parsed_before_auth(client, monkeypatch, url):
 @pytest.mark.parametrize("url", ["/challenges/c1/upload?dir=shared", "/sync/archive/preview"])
 def test_upload_without_file_part_is_422(api, url):
     make(api)
-    assert api.post(url, data={"file": "text"}).status_code == 422
-    assert api.post(url, data={"other": "x"}).status_code == 422
+    for kw in ({"files": {"other": ("a.txt", b"x")}}, {"data": {"file": "text"}, "files": {"other": ("a.txt", b"x")}}):  # multipart, no file part
+        r = api.post(url, **kw)
+        assert r.status_code == 422 and r.json()["detail"] == "file field required"
+    assert get(api, "shared/a.txt").status_code == 404
 
 
 @pytest.mark.parametrize("url", ["/challenges/c1/upload?dir=shared", "/sync/archive/preview"])
