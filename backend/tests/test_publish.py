@@ -13,7 +13,7 @@ from app.main import app
 from app.models import Challenge, PublishRun
 from app.services import challenge_service, publish_service
 from app.services.errors import BadRequest
-from app.utils import nexus_util
+from app.utils import hash_util, nexus_util
 from test_auth import admin_env, bearer, login  # noqa: F401  (fixture reused)
 
 PREFIX = "localhost:5000/challsmith"
@@ -21,13 +21,14 @@ PREFIX = "localhost:5000/challsmith"
 
 class FakeDocker:
     def __init__(self, fail_build=False):
-        self.calls, self.fail_build, self.leak = [], fail_build, []
+        self.calls, self.fail_build, self.leak, self.contexts = [], fail_build, [], {}
 
     def build(self, context_dir, tag, log, secrets=None, proxy_env=None):
         self.secrets, self.proxy_env = secrets, proxy_env
         for line in self.leak:
             log(line)
         assert (context_dir / "Dockerfile").exists()
+        self.contexts[tag] = sorted(str(p.relative_to(context_dir).as_posix()) for p in context_dir.rglob("*") if p.is_file())
         self.calls.append(("build", tag))
         log("step 1/1")
         if self.fail_build:
@@ -112,6 +113,75 @@ def test_write_context_modes(tmp_path):
         os.umask(old)
     modes = {str(p.relative_to(ctx)): oct(p.stat().st_mode & 0o777) for p in [ctx, *ctx.rglob("*")]}
     assert modes == {".": "0o755", "a": "0o755", "a/b.php": "0o644", "Dockerfile": "0o644"}
+
+
+def test_write_context_shared(tmp_path):
+    files = {"services/app/Dockerfile": b"y", "shared/a/b.css": b"c", "services/other/z": b"z"}
+    old = os.umask(0o077)
+    try:
+        ctx = tmp_path / "ctx"
+        ctx.mkdir(mode=0o700)
+        publish_service._write_context(ctx, files, "app", True)
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        publish_service._write_context(plain, files, "app")
+    finally:
+        os.umask(old)
+    modes = {str(p.relative_to(ctx)): oct(p.stat().st_mode & 0o777) for p in [ctx, *ctx.rglob("*")]}
+    assert modes == {".": "0o755", "Dockerfile": "0o644", "shared": "0o755", "shared/a": "0o755", "shared/a/b.css": "0o644"}
+    assert {str(p.relative_to(plain)) for p in [plain, *plain.rglob("*")]} == {".", "Dockerfile"}
+
+
+def test_write_context_shared_clash(tmp_path):
+    files = {"services/app/Dockerfile": b"y", "services/app/shared/x": b"1", "shared/x": b"2"}
+    with pytest.raises(ValueError, match="services/app/shared/x"):
+        publish_service._write_context(tmp_path / "c", files, "app", True)
+    publish_service._write_context(tmp_path / "d", files, "app")
+    assert (tmp_path / "d" / "shared" / "x").read_bytes() == b"1"
+
+
+def _shared_setup(db, opt_in, extra=None):
+    challenge_service.create_challenge(db, "c1", "php", "C")
+    ch = db.scalar(select(Challenge))
+    if opt_in:
+        meta = challenge_service.meta_of(ch)
+        meta = meta.model_copy(update={"services": [s.model_copy(update={"shared": True}) for s in meta.services]})
+        challenge_service.update_meta(db, "c1", meta, False)
+    challenge_service.put_files(db, ch, {"shared/s.css": b"c", **(extra or {})})
+    return ch
+
+
+def _publish_shared(db):
+    run_id = publish_service.start_run(db, "c1")
+    docker, ctfd = FakeDocker(), FakeCtfd()
+    publish_service.run_publish(factory, run_id, "c1", docker, ctfd)
+    db.expire_all()
+    return db.get(PublishRun, run_id), docker, ctfd
+
+
+def test_publish_builds_with_shared_folder(db):
+    _shared_setup(db, True)
+    run, docker, _ = _publish_shared(db)
+    files = challenge_service.load_challenge(db, "c1")[2]
+    assert run.status == "succeeded"
+    assert list(docker.contexts) == [f"{PREFIX}/c1-app:{hash_util.service_hash(files, 'app', True)[:12]}"]
+    assert "shared/s.css" in next(iter(docker.contexts.values()))
+
+
+def test_publish_ignores_unused_shared_folder(db):
+    _shared_setup(db, False)
+    run, docker, _ = _publish_shared(db)
+    files = challenge_service.load_challenge(db, "c1")[2]
+    assert run.status == "succeeded"
+    assert list(docker.contexts) == [f"{PREFIX}/c1-app:{hash_util.service_hash(files, 'app')[:12]}"]
+    assert not any(f.startswith("shared/") for f in next(iter(docker.contexts.values())))
+
+
+def test_publish_fails_on_shared_clash(db):
+    _shared_setup(db, True, {"services/app/shared/x": b"1"})
+    run, _, ctfd = _publish_shared(db)
+    assert run.status == "failed" and "services/app/shared/x" in run.log
+    assert not (ctfd.created or ctfd.updated)
 
 
 def test_mirror_ref():
