@@ -30,7 +30,7 @@ export function FileTree(p: Props) {
   const destOf = (n: TreeNode) => (n.kind === "file" ? parentDir(n.path) : n.path);
   // internal drags carry MIME; desktop drags carry "Files". Not allowed into itself/below, nothing to do if already there.
   const canDrop = (e: React.DragEvent, n: TreeNode) => {
-    if (n.kind === "group") return false;
+    if (n.kind === "group" || n.readonly) return false;
     const types = Array.from(e.dataTransfer.types);
     if (types.includes(MIME)) {
       const dest = destOf(n);
@@ -43,13 +43,13 @@ export function FileTree(p: Props) {
     const open = !p.collapsed.has(n.path);
     const cls = n.path === p.openPath && isFile ? "sel" : n.path === p.selected ? "pick" : "";
     return (
-      <div key={n.path}>
+      <div key={`${n.kind}:${n.path}`}>
         <div className={`node ${cls}${over === destOf(n) ? " drop" : ""}`} style={{ paddingLeft: 6 + 14 * depth }}
-          draggable={n.kind === "folder" || isFile}
+          draggable={!n.readonly && (n.kind === "folder" || isFile)}
           onDragStart={(e) => {
             const items = p.checked.has(n.path) ? topmost([...p.checked]) : [n.path];
             dragged.current = items;
-            e.dataTransfer.setData(MIME, JSON.stringify(items));
+            e.dataTransfer.setData(MIME, ""); // type only: other pages must not see the paths
             e.dataTransfer.effectAllowed = "move";
           }}
           onDragEnd={() => { dragged.current = []; setOver(null); }}
@@ -77,14 +77,14 @@ export function FileTree(p: Props) {
               aria-label={t("toggleFolder", { name: n.name })}
               onClick={() => p.onToggleCollapse(n.path)}>{open ? "▾" : "▸"}</button>
           )}
-          {n.kind !== "group" && (
+          {n.kind !== "group" && !n.readonly && (
             <input type="checkbox" checked={p.checked.has(n.path)} aria-label={t("selectItem", { name: n.name })}
               onChange={() => p.onToggleCheck(n.path)} />
           )}
           <button type="button" className="label" title={n.path}
             onClick={() => {
               if (isFile) return p.onOpen(n.path);
-              if (n.kind !== "group") p.onSelect(n.path);
+              if (n.kind !== "group" && !n.readonly) p.onSelect(n.path);
               p.onToggleCollapse(n.path);
             }}>
             {isFile ? baseName(n.path) : `${n.name}/`}

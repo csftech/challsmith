@@ -67,3 +67,34 @@ test("moveTargets skips items already in the destination", () => {
     [{ src: "shared/a", dst: "shared/x/a" }, { src: "shared/y/c", dst: "shared/x/c" }]);
   assert.deepEqual(moveTargets(["shared/x/b"], "shared/x"), []);
 });
+
+test("files outside the roots go into a read-only (other) group at the end", () => {
+  const tree = buildTree([f("README.md"), f("writeup/x"), f("shared/a"), f("services/old/y")], ["shared", "services/app"], "", "Other");
+  assert.deepEqual(names(tree), ["shared", "services", "Other"]);
+  const other = tree[2];
+  assert.equal(other.kind, "group");
+  assert.equal(other.path, "(other)");
+  assert.equal(other.readonly, true);
+  assert.deepEqual(names(other.children), ["services", "writeup", "README.md"]);
+  assert.equal(other.children[1].children[0].path, "writeup/x");
+  assert.equal(other.children[1].readonly, true);
+  assert.equal(other.children[2].readonly, true);
+  assert.deepEqual(tree[0].children.map((c) => c.path), ["shared/a"]);
+  assert.deepEqual(tree[1].children[0].children, []);
+});
+
+test("no other group without stray files; filter only keeps matching stray files", () => {
+  assert.deepEqual(names(buildTree([f("shared/a")], ["shared"])), ["shared", "services"]);
+  const tree = buildTree([f("README.md"), f("notes.txt")], ["shared"], "readme");
+  assert.deepEqual(names(tree), ["(other)"]);
+  assert.deepEqual(names(tree[0].children), ["README.md"]);
+  assert.deepEqual(names(buildTree([f("notes.txt")], ["shared"], "zzz")), []);
+});
+
+test("a path that is both a file and a folder keeps the folder children visible", () => {
+  const tree = buildTree([f("shared/a"), f("shared/a/b.txt")], ["shared"]);
+  const kids = tree[0].children;
+  assert.deepEqual(kids.map((c) => `${c.kind}:${c.path}`), ["folder:shared/a", "file:shared/a"]);
+  assert.equal(kids[0].children[0].path, "shared/a/b.txt");
+  assert.deepEqual(kids[1].children, []);
+});

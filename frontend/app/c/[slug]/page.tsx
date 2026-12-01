@@ -130,7 +130,7 @@ export default function Editor() {
   const enc = useRef<Enc>({ bom: false, crlf: false });
 
   const load = useCallback(async () => {
-    const d = await api<Detail>(`/challenges/${slug}`);
+    const d = await api<Detail>(`/challenges/${encodeURIComponent(slug)}`);
     setFiles(d.files);
     return d;
   }, [slug]);
@@ -174,7 +174,7 @@ export default function Editor() {
     setForm({ ...form, svcs: svcs.map((s, j) => (j === i ? { ...s, ...p } : s)) });
   const folders = svcs.filter((s) => !s.useImage && s.name).map((s) => s.name);
   const roots = ["shared", ...folders.map((n) => `services/${n}`)];
-  const tree = buildTree(files, roots, filter);
+  const tree = buildTree(files, roots, filter, t("otherFiles"));
   const flip = (set: Set<string>, path: string) => {
     const next = new Set(set);
     if (!next.delete(path)) next.add(path);
@@ -282,7 +282,8 @@ export default function Editor() {
   }
 
   // checked items win; otherwise the selected row. Nested picks collapse into their ancestor.
-  const acting = topmost(checked.size ? [...checked] : picked ? [picked] : []);
+  const inRoots = (p: string) => roots.some((r) => isUnder(p, r)); // files outside the roots are read-only
+  const acting = topmost(checked.size ? [...checked] : picked ? [picked] : []).filter(inRoots);
   const hasRoot = acting.some((p) => roots.includes(p));
   const isDir = (p: string) => roots.includes(p) || (!files.some((f) => f.path === p) && files.some((f) => isUnder(f.path, p)));
 
@@ -311,7 +312,7 @@ export default function Editor() {
     const hit = (p: string) => (!copy && items.some((i) => isUnder(p, i.src))) || written.has(p);
     if (!asked && dirty && sel && hit(sel) && !confirm(t("discardFile"))) return;
     try {
-      await api(`/challenges/${slug}/files-move`, jsonInit("POST", { items, mode: copy ? "copy" : "move", overwrite }));
+      await api(`/challenges/${encodeURIComponent(slug)}/files-move`, jsonInit("POST", { items, mode: copy ? "copy" : "move", overwrite }));
     } catch (e) {
       const conflicts = e instanceof ApiError && e.code === "file_conflict" ? (e.detail as { conflicts?: string[] })?.conflicts : null;
       if (conflicts) {
@@ -347,14 +348,15 @@ export default function Editor() {
     const dir = answer.replace(/\/+$/, "");
     // a single item may be copied to a full new path, unless the answer names a folder
     if (copy && acting.length === 1 && !answer.endsWith("/") && !isDir(dir)) return runMove([{ src: acting[0], dst: dir }], true);
-    runMove(copy ? targetsFor(acting, dir) : moveTargets(acting, dir), copy);
+    const items = copy ? targetsFor(acting, dir) : moveTargets(acting, dir);
+    if (items.length) runMove(items, copy);
   }
 
   async function deleteItems() {
     if (!acting.length || !confirm(t("deleteItems", { list: acting.join("\n") }))) return;
     if (dirty && sel && acting.some((p) => isUnder(sel, p)) && !confirm(t("discardFile"))) return;
     try {
-      await api(`/challenges/${slug}/files-delete`, jsonInit("POST", { paths: acting }));
+      await api(`/challenges/${encodeURIComponent(slug)}/files-delete`, jsonInit("POST", { paths: acting }));
       if (sel && acting.some((p) => isUnder(sel, p))) {
         want.current = null;
         setSel(null);
@@ -376,7 +378,7 @@ export default function Editor() {
       const isFile = single != null && !isDir(single);
       const res = isFile
         ? await apiRaw(fileUrl(slug, single))
-        : await apiRaw(`/challenges/${slug}/files-archive`, jsonInit("POST", { paths: acting }));
+        : await apiRaw(`/challenges/${encodeURIComponent(slug)}/files-archive`, jsonInit("POST", { paths: acting }));
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await res.blob());
       a.download = isFile ? baseName(single) : `${single ? baseName(single) : slug}.zip`;
@@ -395,7 +397,7 @@ export default function Editor() {
       for (const file of files) {
         const body = new FormData();
         body.append("file", file);
-        await apiRaw(`/challenges/${slug}/upload?dir=${encodeURIComponent(dir)}`, { method: "POST", body });
+        await apiRaw(`/challenges/${encodeURIComponent(slug)}/upload?dir=${encodeURIComponent(dir)}`, { method: "POST", body });
         setFileMsg(t("uploaded", { name: file.name }));
         setFileOk(true);
       }
@@ -587,10 +589,10 @@ export default function Editor() {
             <>
               <div className="row filebar">
                 <strong>{sel}</strong>
-                <button className="primary" disabled={!dirty} onClick={saveFile}>{t("saveFile")}</button>
+                <button className="primary" disabled={!dirty || !inRoots(sel)} onClick={saveFile}>{t("saveFile")}</button>
               </div>
               <CodeMirror key={sel} value={text} height="520px" theme={cmTheme} extensions={langFor(sel)}
-                onChange={(v) => { setText(v); setDirty(true); }} />
+                readOnly={!inRoots(sel)} onChange={(v) => { setText(v); setDirty(true); }} />
             </>
           )}
         </section>

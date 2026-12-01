@@ -3,6 +3,7 @@ export type TreeNode = {
   name: string;
   path: string;
   size?: number;
+  readonly?: boolean; // in the (other) group: shown, never actionable
   children: TreeNode[];
 };
 
@@ -14,36 +15,42 @@ const byKindThenName = (a: TreeNode, b: TreeNode) =>
   (a.kind === "file" ? 1 : 0) - (b.kind === "file" ? 1 : 0) || a.name.localeCompare(b.name);
 
 // roots: "shared" and "services/<name>"; they always appear unless a filter is active.
-export function buildTree(files: { path: string; size: number }[], roots: string[], filter = ""): TreeNode[] {
+// Files under no root go into a read-only group "(other)" (path cannot clash with a real one) at the end.
+export function buildTree(files: { path: string; size: number }[], roots: string[], filter = "", otherLabel = "(other)"): TreeNode[] {
   const q = filter.trim().toLowerCase();
-  const nodes = new Map<string, TreeNode>();
-  const make = (kind: TreeNode["kind"], path: string, size?: number) => {
-    const n: TreeNode = { kind, name: baseName(path), path, children: [], ...(size === undefined ? {} : { size }) };
-    nodes.set(path, n);
+  const nodes = new Map<string, TreeNode>(); // roots and folders only, so a file never swallows a folder of the same path
+  const strays = new Map<string, TreeNode>(); // same, inside the other group
+  const make = (kind: TreeNode["kind"], path: string, size?: number, readonly = false) => {
+    const n: TreeNode = { kind, name: baseName(path), path, children: [], ...(size === undefined ? {} : { size }), ...(readonly ? { readonly } : {}) };
     return n;
   };
   const top: TreeNode[] = [];
   const services = make("group", "services");
+  nodes.set("services", services);
   for (const r of roots) {
     const n = make("root", r);
+    nodes.set(r, n);
     (r.startsWith("services/") ? services.children : top).push(n);
   }
   top.push(services);
+  const other: TreeNode = { ...make("group", "(other)", undefined, true), name: otherLabel };
   for (const f of files) {
     if (q && !f.path.toLowerCase().includes(q)) continue;
     const root = roots.find((r) => isUnder(f.path, r));
-    if (!root || f.path === root) continue;
-    let dir = parentDir(f.path);
+    if (root === f.path) continue;
+    const ro = !root;
+    const map = ro ? strays : nodes;
+    let parent = ro ? other : nodes.get(root)!;
     const chain: string[] = [];
-    while (dir !== root) { chain.unshift(dir); dir = parentDir(dir); }
-    let parent = nodes.get(root)!;
+    for (let dir = parentDir(f.path); dir !== (root ?? ""); dir = parentDir(dir)) chain.unshift(dir);
     for (const p of chain) {
-      let n = nodes.get(p);
-      if (!n) { n = make("folder", p); parent.children.push(n); }
+      let n = map.get(p);
+      if (!n) { n = make("folder", p, undefined, ro); map.set(p, n); parent.children.push(n); }
       parent = n;
     }
-    parent.children.push(make("file", f.path, f.size));
+    parent.children.push(make("file", f.path, f.size, ro));
   }
+  if (other.children.length) top.push(other);
   const sort = (n: TreeNode) => { n.children.sort(byKindThenName); n.children.forEach(sort); };
   top.forEach(sort);
   if (!q) return top;
