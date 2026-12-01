@@ -225,3 +225,41 @@ def test_archive_missing(api):
     make(api)
     r = api.post("/challenges/c1/files-archive", json={"paths": ["shared/nope"]})
     assert r.status_code == 404 and r.json()["code"] == "file_not_found"
+
+
+def test_upload_overdeep_zip_rejected(api):
+    make(api)
+    p = f"services/{folder_svc(api)}"
+    z = zipped({"ok.txt": b"1", "/".join(["a"] * 40) + "/f": b"2"})
+    r = api.post(f"/challenges/c1/upload?dir={p}/site", files={"file": ("x.zip", z)})
+    assert r.status_code == 400
+    assert get(api, f"{p}/site/ok.txt").status_code == 404
+
+
+def test_put_clash_rejected(api):
+    make(api)
+    p = f"services/{folder_svc(api)}"
+    put(api, f"{p}/x/y")
+    assert api.put(f"/challenges/c1/files/{p}/x", content=b"1").status_code == 400
+    put(api, f"{p}/f")
+    assert api.put(f"/challenges/c1/files/{p}/f/g", content=b"1").status_code == 400
+    assert get(api, f"{p}/x/y").status_code == 200 and get(api, f"{p}/f").content == b"x"
+
+
+def test_upload_clash_rejected(api):
+    make(api)
+    p = f"services/{folder_svc(api)}"
+    put(api, f"{p}/dir/y")
+    r = api.post(f"/challenges/c1/upload?dir={p}", files={"file": ("dir", b"1")})
+    assert r.status_code == 400
+    r = api.post(f"/challenges/c1/upload?dir={p}/site", files={"file": ("x.zip", zipped({"x": b"1", "x/y": b"2", "o": b"3"}))})
+    assert r.status_code == 400
+    assert get(api, f"{p}/site/o").status_code == 404
+
+
+def test_upload_dot_name_rejected(api):
+    make(api)
+    p = f"services/{folder_svc(api)}"
+    for name in (".", ".."):
+        r = api.post(f"/challenges/c1/upload?dir={p}", files={"file": (name, b"1")})
+        assert r.status_code == 400

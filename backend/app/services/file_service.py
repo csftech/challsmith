@@ -2,6 +2,7 @@ import posixpath
 
 from sqlalchemy.orm import Session
 
+from app.schemas import challenge_schema
 from app.schemas.file_schema import MoveBody
 from app.services import challenge_service
 from app.services.errors import BadRequest, Conflict, NotFound
@@ -18,13 +19,8 @@ def entry_files(files: dict[str, bytes], path: str) -> list[str]:
     return found
 
 
-def _ancestors(path: str):
-    parts = path.split("/")
-    return ("/".join(parts[:i]) for i in range(1, len(parts)))
-
-
 def move(db: Session, slug: str, body: MoveBody) -> list[str]:
-    ch, meta, files = challenge_service.load_challenge(db, slug)
+    ch, meta, files = challenge_service.load_challenge(db, slug, lock=True)
     pairs: list[tuple[str, str]] = []  # (source file, target file)
     srcs = [challenge_service.service_path(meta, i.src, need_rest=False) for i in body.items]
     if any(a == b or a.startswith(b + "/") for i, a in enumerate(srcs) for j, b in enumerate(srcs) if i != j):
@@ -44,9 +40,7 @@ def move(db: Session, slug: str, body: MoveBody) -> list[str]:
     moved = set() if body.mode == "copy" else {s for s, _ in pairs}
     kept = set(files) - moved
     # a path must not be both a file and a folder
-    everything = kept | set(targets)
-    folders = {a for p in everything for a in _ancestors(p)}
-    if any(t in folders or any(a in everything for a in _ancestors(t)) for t in targets):
+    if challenge_schema.path_clashes(kept | set(targets)):
         raise BadRequest("file and folder share a name", code="invalid_move")
     if not body.overwrite:
         clashes = sorted(t for t in targets if t in kept)
@@ -64,7 +58,7 @@ def _resolve(meta, files: dict[str, bytes], paths: list[str]) -> tuple[list[str]
 
 
 def delete(db: Session, slug: str, paths: list[str]) -> list[str]:
-    ch, meta, files = challenge_service.load_challenge(db, slug)
+    ch, meta, files = challenge_service.load_challenge(db, slug, lock=True)
     _, found = _resolve(meta, files, paths)
     challenge_service.put_files(db, ch, None, found)
     return found

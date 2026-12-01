@@ -1,5 +1,7 @@
 import posixpath
 import re
+from bisect import bisect_left
+from collections.abc import Iterable
 from typing import Literal
 
 import yaml
@@ -10,6 +12,10 @@ SERVICE_RE = re.compile(r"^[a-z0-9-]+$")
 IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 RESERVED_SLUGS = {"order"}  # would collide with PUT /challenges/order
 MEMORY_RE = re.compile(r"^\d+[mg]$")
+MAX_PATH_BYTES = 1024
+MAX_SEGMENT_BYTES = 255
+MAX_DEPTH = 32
+BAD_PATH_CHARS_RE = re.compile(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]")  # control and bidi characters
 
 
 class ServiceSpec(BaseModel):
@@ -125,7 +131,26 @@ def safe_relpath(path: str) -> str:
     norm = posixpath.normpath(path)
     if norm == ".":
         raise ValueError(f"unsafe path: {path!r}")
+    segs = norm.split("/")
+    if (
+        len(norm.encode()) > MAX_PATH_BYTES
+        or len(segs) > MAX_DEPTH
+        or any(len(g.encode()) > MAX_SEGMENT_BYTES for g in segs)
+        or BAD_PATH_CHARS_RE.search(norm)
+    ):
+        raise ValueError(f"unsafe path: {path[:80]!r}")
     return norm
+
+
+def path_clashes(paths: Iterable[str]) -> list[str]:
+    """Sorted paths that are also a folder prefix of another path in the set."""
+    ps = sorted(set(paths))
+    out = []
+    for p in ps:
+        i = bisect_left(ps, p + "/")
+        if i < len(ps) and ps[i].startswith(p + "/"):
+            out.append(p)
+    return out
 
 
 def to_folder(meta: ChallengeMeta, files: dict[str, bytes]) -> dict[str, bytes]:
