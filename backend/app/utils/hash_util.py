@@ -17,10 +17,14 @@ def _digest(head: bytes, files: dict[str, bytes]) -> str:
 
 
 def content_hash(meta: challenge_schema.ChallengeMeta, files: dict[str, bytes]) -> str:
-    head = json.dumps(meta.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    d = meta.model_dump(mode="json")
+    for s in d["services"]:
+        if not s["shared"]:  # keep hashes of challenges without shared stable
+            del s["shared"]
+    head = json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return _digest(head.encode(), files)
 
 
-def service_hash(files: dict[str, bytes], service: str) -> str:
-    prefix = f"services/{service}/"
-    return _digest(b"", {p: b for p, b in files.items() if p.startswith(prefix)})
+def service_hash(files: dict[str, bytes], service: str, shared: bool = False) -> str:
+    prefixes = (f"services/{service}/", "shared/") if shared else (f"services/{service}/",)
+    return _digest(b"", {p: b for p, b in files.items() if p.startswith(prefixes)})

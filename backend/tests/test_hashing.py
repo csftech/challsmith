@@ -52,3 +52,20 @@ def test_service_hash_is_blake3():
     expected = blake3(b"\0F\0services/a/x\0" + b"2\0" + body).hexdigest()
     assert hash_util.service_hash({"services/a/x": body}, "a") == expected
     assert len(expected) == 64
+
+
+def test_content_hash_unchanged_for_existing_challenges():
+    assert hash_util.content_hash(META, {"services/app/index.php": b"<?php"}) == "cfb329adb0fcc72476f70dd31af53b575aa3573860c340f2cda0739e47ffa18f"
+
+
+def test_content_hash_changes_with_shared():
+    shared = META.model_copy(update={"services": [META.services[0].model_copy(update={"shared": True})]})
+    assert hash_util.content_hash(shared, {}) != hash_util.content_hash(META, {})
+
+
+def test_service_hash_includes_shared_only_when_opted():
+    f = {"services/app/x": b"1", "shared/a": b"1"}
+    g = {**f, "shared/a": b"2"}
+    assert hash_util.service_hash(f, "app") == hash_util.service_hash(g, "app")
+    assert hash_util.service_hash(f, "app", True) != hash_util.service_hash(g, "app", True)
+    assert hash_util.service_hash(f, "app") == hash_util.service_hash({"services/app/x": b"1"}, "app")

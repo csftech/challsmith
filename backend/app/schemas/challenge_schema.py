@@ -18,6 +18,13 @@ class ServiceSpec(BaseModel):
     entry: bool = False
     image: str | None = None
     env: dict[str, str] = {}
+    shared: bool = False
+
+    @model_validator(mode="after")
+    def _shared(self):
+        if self.shared and self.image:
+            raise ValueError(f"service {self.name!r}: shared is only for services without image")
+        return self
 
     @field_validator("image")
     @classmethod
@@ -95,6 +102,8 @@ def dump_challenge_yml(meta: ChallengeMeta) -> bytes:
                 del s[key]
         if not s["env"]:
             del s["env"]
+        if not s["shared"]:
+            del s["shared"]
     return yaml.safe_dump(d, sort_keys=False, allow_unicode=True, default_flow_style=False).encode()
 
 
