@@ -32,16 +32,24 @@ def test_single_template_publish(web, admin, new_challenge, register_user):
 
 def test_multi_template_publish(web, admin, new_challenge, register_user):
     slug = new_challenge("nginx-php-db")
+    # an image-only service exercises the mirror: official image pulled, pushed to the local registry
+    meta = check(web.get(f"{WEB}/api/challenges/{slug}"))["meta"]
+    meta["services"].append({"name": "cache", "image": "nginx:1.30-alpine", "port": None, "entry": False, "env": {}, "shared": False})
+    check(web.put(f"{WEB}/api/challenges/{slug}", json=meta))
     cid = published(web, admin, slug)["id"]
+    tags = requests.get("http://127.0.0.1:5000/v2/challsmith/mirror/nginx/tags/list", timeout=30).json()["tags"]
+    assert "1.30-alpine" in tags
     # the template's own files must be readable by php-fpm (build-context modes), before we replace any
     get_until(start_instance(register_user("dave"), cid) + "/", "Replace this page")
-    put_file(web, slug, "services/php/index.php", "<?php echo getenv('FLAG');")
+    put_file(web, slug, "shared/app/index.php", "<?php echo getenv('FLAG');")
+    put_file(web, slug, "shared/app/s.css", "body{}")
     assert published(web, admin, slug)["id"] == cid
     user = register_user("carol")
-    assert submit(user, cid, flag_of(start_instance(user, cid))) == "correct"
-    # ask the repo directly: the catalog is paged and keeps emptied repos, so it can grow past one page
-    tags = requests.get("http://127.0.0.1:5000/v2/challsmith/mirror/mariadb/tags/list", timeout=30).json()["tags"]
-    assert "11" in tags
+    url = start_instance(user, cid)
+    assert submit(user, cid, flag_of(url)) == "correct"
+    get_until(url + "/s.css", "body{}")
+    css = requests.get(url + "/s.css", timeout=30)
+    assert css.status_code == 200 and "text/css" in css.headers["Content-Type"]
 
 
 def test_republish_updates_same_challenge(web, admin, new_challenge):

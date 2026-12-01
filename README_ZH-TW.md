@@ -92,6 +92,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 
 1. 建立：填入 slug（小寫字母、數字與 `-`，最長 48 個字元）、名稱並選一個範本，app 會用範本的檔案建立題目。
 2. 編輯：修改題目的設定（分類、標籤、說明、分數、flag、protocol、資源上限、服務）與檔案。檔案放在 `services/<service>/` 底下，沒有設定 `image` 的服務會用它的 `Dockerfile` build。可以直接在瀏覽器編輯檔案，也可以把檔案或 `.zip` 上傳到服務的資料夾。換行符號混用或只有 CR 的檔案，以及不是 UTF-8 的檔案，在編輯器裡是唯讀的，請上傳新檔案來取代。
+   多個服務都需要的檔案放在 `shared/`。在需要的服務勾選「共用資料夾」，build 時就會拿到整份 `shared/`（例如 `COPY shared/app/ /app/`）。只有用自己的 `Dockerfile` build 的服務能勾選。可以上傳到服務的資料夾，也可以上傳到共用資料夾。
 3. 發佈：app 會 build 各服務的 image 並推到 `localhost:5000`，然後建立 CTFd 題目，如果之前發佈過，就更新同一個題目。使用官方 image 的服務（例如 `mariadb:11`）會複製到 `localhost:5000/challsmith/mirror/<名稱>:<tag>`。
    發佈時 build context 裡的檔案權限是 `0644`、資料夾是 `0755`，所以腳本要用 `sh script` 執行，或在 `Dockerfile` 裡 `chmod +x`。
 4. 查看發佈 log，裡面有 docker 的輸出。build 或 push 失敗時，發佈會停在那一步，不會動到 CTFd，已發佈的版本維持原樣。
@@ -110,7 +111,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 | 範本 | scenario | 內容 |
 |---|---|---|
 | `php` | single | PHP 8.6 內建 web server，單一 container |
-| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container |
+| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container。網站放在 `shared/app/`，資料庫第一次啟動時執行的 SQL 放在 `shared/db/`。兩個子資料夾都至少要留一個檔案，否則 build 會失敗。nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓玩家看到的內容。每個 container 在 build image 時都會各拿到一份 `shared/app/`，因此 PHP 在執行時寫入的檔案（例如上傳的檔案）只存在於 php container，nginx 無法提供 |
 | `python-flask` | single | Python 3.15 與 Flask web app，單一 container |
 | `node-nextjs` | single | Node.js 26 上的 Next.js 16 App Router app，單一 container |
 | `tcp` | single | 以 socat 提供的 TCP 服務，單一 container，分類為 Pwn |

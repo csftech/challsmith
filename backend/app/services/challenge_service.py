@@ -99,15 +99,19 @@ def put_files(db: Session, ch: Challenge, put: dict[str, bytes] | None = None, r
 
 
 def service_path(meta: challenge_schema.ChallengeMeta, raw: str, *, need_rest: bool) -> str:
-    """Normalise a path that must live under services/<folder service>/ ."""
+    """Normalise a path that must live under shared/ or services/<folder service>/ ."""
     try:
         path = challenge_schema.safe_relpath(raw)
     except ValueError as e:
         raise BadRequest(str(e), code="invalid_path")
     parts = path.split("/")
     folders = {s.name for s in meta.services if not s.image}
-    if parts[0] != "services" or len(parts) < 2 or parts[1] not in folders or (need_rest and len(parts) < 3):
-        raise BadRequest("path must be inside services/<service without image>/", code="invalid_path")
+    if parts[0] == "shared":
+        ok = len(parts) >= 2 or not need_rest
+    else:
+        ok = parts[0] == "services" and len(parts) >= 2 and parts[1] in folders and (len(parts) >= 3 or not need_rest)
+    if not ok:
+        raise BadRequest("path must be inside shared/ or services/<service without image>/", code="invalid_path")
     return path
 
 

@@ -92,8 +92,16 @@ def fail_interrupted(db: Session) -> None:
     db.commit()
 
 
-def _write_context(dest: Path, files: dict[str, bytes], service: str) -> None:
+def _write_context(dest: Path, files: dict[str, bytes], service: str, shared: bool = False) -> None:
     prefix = f"services/{service}/"
+    if shared:
+        clash = sorted(p for p in files if p == f"{prefix}shared" or p.startswith(f"{prefix}shared/"))
+        if clash:
+            raise ValueError("service shared folder conflicts with the challenge shared folder: " + ", ".join(clash))
+        for path, content in files.items():
+            if path.startswith("shared/"):
+                (dest / path).parent.mkdir(parents=True, exist_ok=True)
+                (dest / path).write_bytes(content)
     for path, content in files.items():
         if path.startswith(prefix):
             target = dest / path[len(prefix):]
@@ -155,10 +163,10 @@ def run_publish(
                     docker.tag(svc.image, dst, log)
                     docker.push(dst, log)
                 continue
-            tag = f"{prefix}/{slug}-{svc.name}:{hash_util.service_hash(files, svc.name)[:12]}"
+            tag = f"{prefix}/{slug}-{svc.name}:{hash_util.service_hash(files, svc.name, svc.shared)[:12]}"
             log(f"building {tag}")
             with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as sec:
-                _write_context(Path(tmp), files, svc.name)
+                _write_context(Path(tmp), files, svc.name, svc.shared)
                 secrets = nexus_util.write_secrets(Path(sec), settings.nexus_env, creds)
                 docker.build(Path(tmp), tag, log, secrets, settings.proxy_env)
             docker.push(tag, log)

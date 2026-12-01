@@ -92,6 +92,7 @@ Open `http://127.0.0.1:3000` in the VM's browser and log in with `WEB_ADMIN_USER
 
 1. Create: choose a slug (lowercase letters, digits and `-`, at most 48 characters), a name and a template. The app creates the challenge with the template's files.
 2. Edit: change the settings (category, tags, description, points, flag, protocol, resource limits, services) and the files. Files live under `services/<service>/`, and a service without an `image` is built from its `Dockerfile`. You can edit a file in the browser, or upload a file or a `.zip` into a service folder. A file with mixed or lone-CR line endings, or one that is not UTF-8, is read-only in the editor; edit it by uploading a replacement.
+   Files that several services need go in `shared/`. Tick "shared folder" on each service that needs them, and its build gets the whole `shared/` folder (for example `COPY shared/app/ /app/`). Only a service built from its own `Dockerfile` can tick it. You can upload into a service folder or into the shared folder.
 3. Publish: the app builds the service images, pushes them to `localhost:5000` and creates the CTFd challenge, or updates the same one if it was published before. A service that uses an official image (for example `mariadb:11`) is copied to `localhost:5000/challsmith/mirror/<name>:<tag>`.
    Publishing writes the build-context files as `0644` and directories as `0755`, so run scripts with `sh script` or `chmod +x` them in the `Dockerfile`.
 4. Read the publish log, which shows the docker output. If a build or push fails, publishing stops there, CTFd is not touched and the published version stays as it was.
@@ -110,7 +111,7 @@ A challenge is `draft` (never published), `modified` (changed since the last pub
 | Template | Scenario | Contents |
 |---|---|---|
 | `php` | single | PHP 8.6 built-in web server, one container |
-| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers |
+| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers. The site goes in `shared/app/`, and the SQL that runs when the database first starts goes in `shared/db/`. Keep at least one file in each of the two subfolders, or the build fails. nginx serves every file under `shared/app/` that does not end in `.php` as is, dotfiles such as `.git/` or `.env` included, so remove from the upload whatever players should not see. Each container gets its own copy of `shared/app/` when the image is built, so files that PHP writes at runtime (for example uploads) exist only in the php container and nginx cannot serve them |
 | `python-flask` | single | Python 3.15 and Flask web app, one container |
 | `node-nextjs` | single | Next.js 16 App Router app on Node.js 26, one container |
 | `tcp` | single | TCP service served by socat, one container, category Pwn |

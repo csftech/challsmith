@@ -26,6 +26,13 @@ def test_instantiate_roundtrip(name):
     assert challenge_schema.from_folder(challenge_schema.to_folder(meta, files)) == (meta, files)
 
 
+def test_nginx_php_db_shares_site_and_sql():
+    meta, files = template_service.instantiate("nginx-php-db", "x", "X")
+    assert {"shared/app/index.php", "shared/db/init.sql", "services/db/Dockerfile"} <= set(files)
+    assert "services/php/index.php" not in files
+    assert all(s.shared and s.image is None for s in meta.services)
+
+
 def test_unknown_template():
     with pytest.raises(KeyError):
         template_service.instantiate("nope", "x", "X")

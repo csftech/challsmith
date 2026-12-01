@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from app.schemas import challenge_schema
 
@@ -77,3 +78,18 @@ def test_mana_defaults_to_zero_and_zero_is_valid():
                                                           "flag": "f", "services": [{"name": "app", "port": 80, "entry": True}]})
     assert meta.instance.mana == 0
     assert challenge_schema.InstanceSpec(mana=0).mana == 0
+
+
+def test_shared_defaults_false_and_needs_folder_service():
+    assert challenge_schema.ServiceSpec(name="a").shared is False
+    with pytest.raises(ValidationError, match="shared"):
+        challenge_schema.ServiceSpec(name="a", image="mariadb:11", shared=True)
+
+
+def test_dump_omits_shared_false():
+    meta = challenge_schema.parse_challenge_yml(SPEC)
+    assert b"shared" not in challenge_schema.dump_challenge_yml(meta)
+    meta.services[0].shared = True
+    out = challenge_schema.dump_challenge_yml(meta)
+    assert b"shared: true" in out
+    assert challenge_schema.parse_challenge_yml(out) == meta
