@@ -2,7 +2,7 @@
 
 export type Cap = { maxBytes: number; exceeded?: boolean };
 
-export const tooLarge = () => Response.json({ detail: "request body too large", code: "file_too_large" }, { status: 413 });
+export const tooLarge = (code = "file_too_large") => Response.json({ detail: "request body too large", code }, { status: 413 });
 
 // True when a Content-Length header value is a number over the cap (missing or non-numeric: false, the stream cap covers it).
 export const declaredTooLarge = (length: string | null, max: number) => length !== null && /^\d+$/.test(length) && Number(length) > max;

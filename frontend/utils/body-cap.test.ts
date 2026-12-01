@@ -17,6 +17,10 @@ test("tooLarge is a 413 with the file_too_large code", async () => {
   assert.deepEqual(await r.json(), { detail: "request body too large", code: "file_too_large" });
 });
 
+test("tooLarge takes an optional code", async () => {
+  assert.deepEqual(await tooLarge("archive_too_large").json(), { detail: "request body too large", code: "archive_too_large" });
+});
+
 test("capStream passes maxBytes through intact and errors on byte maxBytes + 1", async () => {
   const state = { exceeded: false };
   const src = new ReadableStream<Uint8Array>({

@@ -365,9 +365,10 @@ def test_multipart_not_parsed_before_auth(client, monkeypatch, url):
     from starlette.requests import Request
 
     async def boom(*a, **k):
-        raise AssertionError("form parsed")
+        raise AssertionError("body read")
+        yield  # async generator, like Request.stream
 
-    monkeypatch.setattr(Request, "form", boom)
+    monkeypatch.setattr(Request, "stream", boom)  # form, body and json all read through it
     r = client.post(url, files={"file": ("a.txt", b"x")})
     assert r.status_code == 401
 
@@ -377,6 +378,18 @@ def test_upload_without_file_part_is_422(api, url):
     make(api)
     assert api.post(url, data={"file": "text"}).status_code == 422
     assert api.post(url, data={"other": "x"}).status_code == 422
+
+
+@pytest.mark.parametrize("url", ["/challenges/c1/upload?dir=shared", "/sync/archive/preview"])
+def test_non_multipart_body_is_422_without_parsing(api, monkeypatch, url):
+    from starlette.requests import Request
+
+    def boom(*a, **k):
+        raise AssertionError("form parsed")
+
+    make(api)
+    monkeypatch.setattr(Request, "form", boom)  # urlencoded bodies are parsed with no limits
+    assert api.post(url, data={"file": "x"}).status_code == 422
 
 
 def test_upload_rechecks_meta_under_lock(api, db):

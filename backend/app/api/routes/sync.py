@@ -33,6 +33,10 @@ def git_preview(db: Session = Depends(get_session)):
 
 @router.post("/sync/archive/preview")
 async def archive_preview(request: Request, db: Session = Depends(get_session)):
+    await run_in_threadpool(db.rollback)  # release the connection require_session left idle in a transaction for the whole body
+    # Starlette applies the max_files/max_fields limits to multipart only; other form types parse unbounded in memory
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        raise HTTPException(422, "file field required")
     async with request.form(max_files=1, max_fields=4) as form:  # parsed here, after require_session ran
         file = form.get("file")
         if not isinstance(file, UploadFile):
