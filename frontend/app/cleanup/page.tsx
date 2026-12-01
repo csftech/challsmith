@@ -81,9 +81,9 @@ export default function Cleanup() {
   const [posting, setPosting] = useState(false);
   const [rebuildError, setRebuildError] = useState("");
   const [nonce, setNonce] = useState(0);
-  const { run, setRun, error: pollError } = usePolledRun<RebuildRun>("/scenarios/rebuild", nonce);
+  const { run, setRun, error: pollError, stopped } = usePolledRun<RebuildRun>("/scenarios/rebuild", nonce);
   const logRef = useRef<HTMLPreElement>(null);
-  const rebuildBusy = posting || run?.status === "running";
+  const rebuildBusy = posting || (run?.status === "running" && !stopped);
   const settled = run?.status === "succeeded" || run?.status === "failed" ? run.status : "";
 
   useEffect(() => {
@@ -107,6 +107,7 @@ export default function Cleanup() {
       setNonce((n) => n + 1);
     } catch (e) {
       setRebuildError(errorText(e));
+      setNonce((n) => n + 1); // a 409 means another rebuild is running: show its log
     }
     setPosting(false);
   }
@@ -138,7 +139,7 @@ export default function Cleanup() {
         </ul>
         <div className="row">
           <button onClick={rebuild} disabled={rebuildBusy}>{t("rebuild")}</button>
-          {run && run.status !== "idle" && (
+          {run && run.status !== "idle" && !(run.status === "running" && stopped) && (
             <strong>{t(run.status === "running" ? "rebuilding" : run.status === "succeeded" ? "rebuildSucceeded" : "rebuildFailed")}</strong>
           )}
           <span>{t("scenarioNote")}</span>

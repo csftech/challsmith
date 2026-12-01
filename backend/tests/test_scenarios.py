@@ -214,8 +214,28 @@ def test_a_new_run_in_the_gate_window_is_not_overwritten(api, db, monkeypatch):
     monkeypatch.setattr(cleanup_service, "end", end_then_restart)
     api.post("/scenarios/rebuild")
     assert scenario_service.current() == {"status": "running", "log": ""}
-    monkeypatch.undo()
-    cleanup_service.end(db)
+    real_end(db)
+
+
+def test_log_is_visible_while_running(api):
+    seen = {}
+
+    class Watching(FakeDocker):
+        def build_output(self, *a, **k):
+            a[2]("step 1")
+            seen["state"] = scenario_service.current()
+            with Session(get_engine()) as other:
+                with pytest.raises(Conflict) as refused:
+                    scenario_service.start(other)
+            seen["code"] = refused.value.code
+            seen["after"] = scenario_service.current()
+            super().build_output(*a, **k)
+
+    app.dependency_overrides[deps.get_docker_ops] = lambda: Watching()
+    api.post("/scenarios/rebuild")
+    assert seen["state"]["status"] == "running" and "step 1\n" in seen["state"]["log"]
+    assert seen["code"] == "cleanup_running" and seen["after"] == seen["state"]
+    assert get_state(api)["status"] == "succeeded"
 
 
 def test_background_closes_its_registry_client(api):
@@ -235,7 +255,6 @@ def test_publish_refused_while_rebuilding(db):
     cleanup_service.begin(db)
     with pytest.raises(Conflict, match="scenario rebuild"):
         publish_service.start_run(db, "c1")
-
 
 
 def test_startup_clears_a_stale_rebuild_mark(db):

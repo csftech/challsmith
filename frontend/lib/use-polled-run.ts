@@ -9,6 +9,7 @@ export function usePolledRun<T extends { status: string }>(path: string | null, 
   const errorText = useErrorText();
   const [run, setRun] = useState<T | null>(null);
   const [error, setError] = useState("");
+  const [stopped, setStopped] = useState(false);
 
   useEffect(() => {
     if (path === null) return;
@@ -16,6 +17,7 @@ export function usePolledRun<T extends { status: string }>(path: string | null, 
     let fails = 0;
     let timer: ReturnType<typeof setTimeout>;
     setError("");
+    setStopped(false);
     const tick = async () => {
       try {
         const r = await api<T>(path);
@@ -27,7 +29,10 @@ export function usePolledRun<T extends { status: string }>(path: string | null, 
       } catch (e) {
         if (stop) return;
         setError(errorText(e));
-        if ((e instanceof ApiError && e.status >= 400 && e.status < 500) || ++fails >= 5) return;
+        if ((e instanceof ApiError && e.status >= 400 && e.status < 500) || ++fails >= 5) {
+          setStopped(true);
+          return;
+        }
       }
       timer = setTimeout(tick, 1000);
     };
@@ -35,5 +40,5 @@ export function usePolledRun<T extends { status: string }>(path: string | null, 
     return () => { stop = true; clearTimeout(timer); };
   }, [path, nonce]);
 
-  return { run, setRun, error };
+  return { run, setRun, error, stopped };
 }

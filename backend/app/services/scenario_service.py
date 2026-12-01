@@ -73,13 +73,13 @@ def _log(line: str) -> None:
 
 
 def run(db_factory: Callable[[], Session], docker, registry_factory: Callable[[], RegistryClient]) -> None:
-    status = "failed"
+    outcome = "failed"
     mine = _runs
     try:
         registry = registry_factory()
         try:
             _build_and_push(docker, registry, _log)
-            status = "succeeded"
+            outcome = "succeeded"
         finally:
             registry.close()
     except Exception as e:
@@ -91,7 +91,7 @@ def run(db_factory: Callable[[], Session], docker, registry_factory: Callable[[]
         finally:
             with _lock:
                 if _runs == mine:
-                    _state["status"] = status
+                    _state["status"] = outcome
 
 
 def current() -> dict:
