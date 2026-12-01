@@ -42,7 +42,7 @@
 
 **Interfaces:**
 - Produces:
-  - `file_schema.MoveItem(src: str, dst: str)`；`file_schema.MoveBody(items: list[MoveItem]（1–2000 筆）, copy: bool = False, overwrite: bool = False)`；`file_schema.PathsBody(paths: list[str]（1–2000 筆）)`
+  - `file_schema.MoveItem(src: str, dst: str)`；`file_schema.MoveBody(items: list[MoveItem]（1–2000 筆）, mode: Literal["move", "copy"] = "move", overwrite: bool = False)`（三個模型都 `extra="forbid"`）；`file_schema.PathsBody(paths: list[str]（1–2000 筆）)`
   - `file_service.entry_files(files: dict[str, bytes], path: str) -> list[str]`：`path` 是檔案就回 `[path]`，是資料夾就回它底下所有檔案（排序），都不是就 `NotFound(code="file_not_found")`。
   - `file_service.move(db, slug: str, body: MoveBody) -> list[str]`：回傳寫入的目標路徑（排序）。
   - 路由 `POST /challenges/{slug}/files-move`，body `MoveBody`，回 `{"files": [...]}`。
@@ -54,7 +54,7 @@ def test_move_file_rename(api):            # services/app/index.php -> services/
 def test_move_folder_deep(api):            # 上傳多層 zip 到 services/app/site，整個資料夾搬到 shared/web；所有檔案相對路徑不變
 def test_move_many_into_folder(api):       # 兩個項目各搬到 shared/x/<名稱>
 def test_move_chain_and_swap(api):         # a->b 與 b->c 一次完成；另一題 a<->b 互換，overwrite=False 也成功
-def test_copy_keeps_source(api):           # copy=True：檔案與資料夾都複製，來源不變
+def test_copy_keeps_source(api):           # mode="copy"：檔案與資料夾都複製，來源不變
 def test_conflict_lists_all_then_overwrite(api):
     # 目標已有兩個檔案：409，r.json()["code"] == "file_conflict"，detail["conflicts"] 為兩個路徑（排序），檔案不變
     # 同一請求帶 overwrite=True：200，目標內容為來源內容
@@ -268,7 +268,7 @@ git commit -m "feat(web): drag to move and drop files to upload in the file tree
 def test_file_operations(web, new_challenge):
     # php 範本；上傳 zip（site/a.php、site/css/s.css）到 services/app
     # files-move：services/app/site → shared/site，回 200，GET shared/site/css/s.css 內容正確
-    # files-move copy：shared/site/a.php → shared/b.php；再做一次 → 409 file_conflict；帶 overwrite → 200
+    # files-move mode="copy"：shared/site/a.php → shared/b.php；再做一次 → 409 file_conflict；帶 overwrite → 200
     # files-archive ["shared/site"]：zipfile 讀得到 site/a.php、site/css/s.css
     # files-delete ["shared/site", "shared/b.php"]：之後 GET 回 404
 ```
