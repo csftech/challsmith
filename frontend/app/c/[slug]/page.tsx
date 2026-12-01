@@ -28,7 +28,7 @@ import { FileTree } from "@/components/file-tree";
 import { Shell } from "@/components/shell";
 import { useErrorText } from "@/lib/errors";
 import { decode, encode, type Enc } from "@/lib/text";
-import { baseName, buildTree, isUnder, moveTargets, parentDir, targetsFor, topmost } from "@/lib/tree";
+import { baseName, buildTree, isUnder, moveTargets, parentDir, rootOf, targetsFor, topmost } from "@/lib/tree";
 
 type SvcForm = { name: string; port: string; entry: boolean; useImage: boolean; shared: boolean; image: string; env: string };
 type Form = { meta: Meta; tags: string; svcs: SvcForm[] };
@@ -174,6 +174,7 @@ export default function Editor() {
     setForm({ ...form, svcs: svcs.map((s, j) => (j === i ? { ...s, ...p } : s)) });
   const folders = svcs.filter((s) => !s.useImage && s.name).map((s) => s.name);
   const roots = ["shared", ...folders.map((n) => `services/${n}`)];
+  const editable = (p: string) => rootOf(p, roots) !== undefined; // a file at a root's own path is read-only too
   const tree = buildTree(files, roots, filter, t("otherFiles"));
   const flip = (set: Set<string>, path: string) => {
     const next = new Set(set);
@@ -221,7 +222,9 @@ export default function Editor() {
     setFileOk(false);
     want.current = path;
     setSel(path);
-    pick(path, true);
+    // read-only files get no toolbar target, like the other group: one at a root's own path would act on the root
+    if (editable(path)) pick(path, true);
+    else setPicked(null);
     setDirty(false);
     setText(null); // editor stays hidden until this file has loaded
     try {
@@ -282,7 +285,7 @@ export default function Editor() {
   }
 
   // checked items win; otherwise the selected row. Nested picks collapse into their ancestor.
-  const inRoots = (p: string) => roots.some((r) => isUnder(p, r)); // files outside the roots are read-only
+  const inRoots = (p: string) => roots.some((r) => isUnder(p, r)); // toolbar targets: roots and what lies under them
   const acting = topmost(checked.size ? [...checked] : picked ? [picked] : []).filter(inRoots);
   const hasRoot = acting.some((p) => roots.includes(p));
   const isDir = (p: string) => roots.includes(p) || (!files.some((f) => f.path === p) && files.some((f) => isUnder(f.path, p)));
@@ -589,10 +592,10 @@ export default function Editor() {
             <>
               <div className="row filebar">
                 <strong>{sel}</strong>
-                <button className="primary" disabled={!dirty || !inRoots(sel)} onClick={saveFile}>{t("saveFile")}</button>
+                <button className="primary" disabled={!dirty || !editable(sel)} onClick={saveFile}>{t("saveFile")}</button>
               </div>
               <CodeMirror key={sel} value={text} height="520px" theme={cmTheme} extensions={langFor(sel)}
-                readOnly={!inRoots(sel)} onChange={(v) => { setText(v); setDirty(true); }} />
+                readOnly={!editable(sel)} onChange={(v) => { setText(v); setDirty(true); }} />
             </>
           )}
         </section>

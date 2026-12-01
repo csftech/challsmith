@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { baseName, buildTree, isUnder, moveTargets, parentDir, targetsFor, topmost } from "./tree.ts";
+import { baseName, buildTree, isUnder, moveTargets, parentDir, rootOf, targetsFor, topmost } from "./tree.ts";
 
 const f = (path: string) => ({ path, size: 1 });
 const names = (n: { name: string }[]) => n.map((x) => x.name);
@@ -109,4 +109,13 @@ test("a file stored at a root's own path is shown read-only in the other group",
   assert.deepEqual(other.children[0].children.map((c) => `${c.kind}:${c.path}`), ["file:services/app"]);
   assert.equal(other.children[1].readonly, true);
   assert.equal(other.children[0].children[0].readonly, true);
+});
+
+test("rootOf: only a path strictly under a root has one (the editable files)", () => {
+  const roots = ["shared", "services/app"];
+  assert.equal(rootOf("shared/a.txt", roots), "shared");
+  assert.equal(rootOf("services/app/x/y.php", roots), "services/app");
+  for (const p of ["shared", "services/app", "services/appx/a", "sharedx", "README.md", "services/old/a", ""]) {
+    assert.equal(rootOf(p, roots), undefined, p);
+  }
 });

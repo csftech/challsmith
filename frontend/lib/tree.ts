@@ -10,6 +10,8 @@ export type TreeNode = {
 export const parentDir = (path: string): string => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
 export const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 export const isUnder = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`);
+// the root a path lies strictly under; files with none (outside the roots, or at a root's own path) are read-only strays
+export const rootOf = (path: string, roots: string[]): string | undefined => roots.find((r) => path.startsWith(`${r}/`));
 
 const byKindThenName = (a: TreeNode, b: TreeNode) =>
   (a.kind === "file" ? 1 : 0) - (b.kind === "file" ? 1 : 0) || a.name.localeCompare(b.name);
@@ -36,7 +38,7 @@ export function buildTree(files: { path: string; size: number }[], roots: string
   const other: TreeNode = { ...make("group", "(other)", undefined, true), name: otherLabel };
   for (const f of files) {
     if (q && !f.path.toLowerCase().includes(q)) continue;
-    const root = roots.find((r) => f.path.startsWith(`${r}/`)); // a file at a root's own path is a stray
+    const root = rootOf(f.path, roots);
     const ro = !root;
     const map = ro ? strays : nodes;
     let parent = ro ? other : nodes.get(root)!;
