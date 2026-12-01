@@ -98,3 +98,15 @@ test("a path that is both a file and a folder keeps the folder children visible"
   assert.equal(kids[0].children[0].path, "shared/a/b.txt");
   assert.deepEqual(kids[1].children, []);
 });
+
+test("a file stored at a root's own path is shown read-only in the other group", () => {
+  const tree = buildTree([f("shared"), f("services/app"), f("services/app/x")], ["shared", "services/app"]);
+  assert.deepEqual(names(tree), ["shared", "services", "(other)"]);
+  assert.deepEqual(tree[0].children, []);
+  assert.deepEqual(tree[1].children[0].children.map((c) => c.path), ["services/app/x"]);
+  const other = tree[2];
+  assert.deepEqual(other.children.map((c) => `${c.kind}:${c.path}`), ["folder:services", "file:shared"]);
+  assert.deepEqual(other.children[0].children.map((c) => `${c.kind}:${c.path}`), ["file:services/app"]);
+  assert.equal(other.children[1].readonly, true);
+  assert.equal(other.children[0].children[0].readonly, true);
+});

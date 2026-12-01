@@ -36,8 +36,7 @@ export function buildTree(files: { path: string; size: number }[], roots: string
   const other: TreeNode = { ...make("group", "(other)", undefined, true), name: otherLabel };
   for (const f of files) {
     if (q && !f.path.toLowerCase().includes(q)) continue;
-    const root = roots.find((r) => isUnder(f.path, r));
-    if (root === f.path) continue;
+    const root = roots.find((r) => f.path.startsWith(`${r}/`)); // a file at a root's own path is a stray
     const ro = !root;
     const map = ro ? strays : nodes;
     let parent = ro ? other : nodes.get(root)!;
