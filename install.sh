@@ -161,9 +161,11 @@ chown aps:aps "$BUILD_SECRETS"/*
 # sudo resets the environment, so NEXUS_SECRETS_DIR goes through env; it is set only for the build (see infra/compose.yaml)
 # The lowercase proxy reaches compose itself, not the containers: BuildKit asks the client for registry tokens
 # (Docker Hub's anonymous one too), and the daemon proxy does not cover that. Uppercase would change compose's ${NO_PROXY}.
+# stdin is /dev/null: `compose exec` reads stdin, and under sudo in a pipeline (`dc exec ... | awk`) reading the
+# terminal from a background process group gets it stopped by SIGTTIN, which hung installs run from a terminal.
 dc() { sudo -u aps -H env ${NEXUS_SECRETS_DIR:+NEXUS_SECRETS_DIR="$NEXUS_SECRETS_DIR"} \
   ${http_proxy:+http_proxy="$http_proxy"} ${https_proxy:+https_proxy="$https_proxy"} ${no_proxy:+no_proxy="$no_proxy"} \
-  docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"; }
+  docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@" </dev/null; }
 NEXUS_SECRETS_DIR="$BUILD_SECRETS" dc up -d --build
 rm -rf "$BUILD_SECRETS"
 # a failed ctfd-setup would leave CTFd's open /setup page for the first visitor to claim admin
