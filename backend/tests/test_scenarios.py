@@ -3,10 +3,12 @@ import dataclasses
 import httpx2 as httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.api import deps
 from app.clients.docker_client import DockerError
 from app.clients.registry_client import RegistryError
+from app.core.db import get_engine
 from app.main import app
 from app.repositories import setting_repository
 from app.services import challenge_service, cleanup_service, publish_service, scenario_service
@@ -55,8 +57,10 @@ class FakeRegistry:
     def digest(self, repo, tag):
         return self.digests.get(repo)
 
+    closed = False
+
     def close(self):
-        pass
+        self.closed = True
 
 
 @pytest.fixture
@@ -111,26 +115,132 @@ def test_status_reports_digests():
     assert scenario_service.status(reg) == {"single": "sha256:a", "multi": None}
 
 
+@pytest.fixture(autouse=True)
+def fresh_state(monkeypatch):
+    monkeypatch.setattr(scenario_service, "_state", {"status": "idle", "log": ""})
+
+
 @pytest.fixture
 def api(client, db, settings):
     client.headers.update(bearer(login(client).json()["token"]))
+    client.registry = FakeRegistry()
     app.dependency_overrides[deps.get_docker_ops] = lambda: FakeDocker()
     app.dependency_overrides[deps.get_registry_client] = lambda: FakeRegistry()
+    app.dependency_overrides[deps.get_registry_factory] = lambda: lambda: client.registry
     yield client
     app.dependency_overrides.clear()
 
 
+def get_state(api):
+    return api.get("/scenarios/rebuild").json()
+
+
+def test_status_is_idle_before_any_rebuild(api):
+    assert get_state(api) == {"status": "idle", "log": ""}
+
+
 def test_routes(api):
-    body = api.post("/scenarios/rebuild").json()
-    assert body["digests"] == {"single": "sha256:single", "multi": "sha256:multi"}
-    assert any("pushed" in line for line in body["log"])
+    r = api.post("/scenarios/rebuild")
+    assert r.status_code == 202 and r.json() == {"status": "running", "log": ""}
+    s = get_state(api)
+    assert s["status"] == "succeeded" and "pushed challsmith/scenarios/single:v1" in s["log"]
     assert api.get("/scenarios").json() == {"single": None, "multi": None}
 
 
-def test_route_turns_a_build_failure_into_502(api):
+def test_build_failure_ends_the_run_failed(api, db):
     app.dependency_overrides[deps.get_docker_ops] = lambda: FakeDocker(fail_build=True)
+    assert api.post("/scenarios/rebuild").status_code == 202
+    s = get_state(api)
+    assert s["status"] == "failed" and s["log"].splitlines()[-1] == "FAILED: go: boom"
+    db.expire_all()
+    assert not cleanup_service.cleanup_running(db)
+
+
+def test_registry_transport_error_ends_the_run_failed(api):
+    class Down(FakeRegistry):
+        def push_artifact(self, *a):
+            raise httpx.ConnectError("registry down")
+
+    api.registry = Down()
+    api.post("/scenarios/rebuild")
+    s = get_state(api)
+    assert s["status"] == "failed" and "registry down" in s["log"]
+
+
+def test_os_error_ends_the_run_failed(api):
+    class NoOutput(FakeDocker):
+        def build_output(self, *a, **k):
+            raise FileNotFoundError("out/single/main")
+
+    app.dependency_overrides[deps.get_docker_ops] = lambda: NoOutput()
+    api.post("/scenarios/rebuild")
+    s = get_state(api)
+    assert s["status"] == "failed" and "out/single/main" in s["log"]
+
+
+def test_unexpected_error_ends_the_run_failed(api, db):
+    class Buggy(FakeDocker):
+        def build_output(self, *a, **k):
+            raise RuntimeError("bug")
+
+    app.dependency_overrides[deps.get_docker_ops] = lambda: Buggy()
+    api.post("/scenarios/rebuild")
+    s = get_state(api)
+    assert s["status"] == "failed" and "FAILED: bug" in s["log"]
+    db.expire_all()
+    assert not cleanup_service.cleanup_running(db)
+
+
+def test_gate_released_after_success(api, db):
+    api.post("/scenarios/rebuild")
+    db.expire_all()
+    assert cleanup_service.cleanup_running(db) is False
+
+
+def test_rebuild_refused_while_rebuilding(api, db):
+    cleanup_service.begin(db)
     r = api.post("/scenarios/rebuild")
-    assert r.status_code == 502 and r.json()["code"] == "scenario_rebuild_failed" and "go: boom" in r.json()["detail"]
+    assert r.status_code == 409 and r.json()["code"] == "cleanup_running"
+
+
+def test_a_new_run_in_the_gate_window_is_not_overwritten(api, db, monkeypatch):
+    real_end = cleanup_service.end
+
+    def end_then_restart(d):
+        real_end(d)
+        with Session(get_engine()) as other:
+            scenario_service.start(other)  # a second POST landing right after the gate is released
+
+    monkeypatch.setattr(cleanup_service, "end", end_then_restart)
+    api.post("/scenarios/rebuild")
+    assert scenario_service.current() == {"status": "running", "log": ""}
+    real_end(db)
+
+
+def test_log_is_visible_while_running(api):
+    seen = {}
+
+    class Watching(FakeDocker):
+        def build_output(self, *a, **k):
+            a[2]("step 1")
+            seen["state"] = scenario_service.current()
+            with Session(get_engine()) as other:
+                with pytest.raises(Conflict) as refused:
+                    scenario_service.start(other)
+            seen["code"] = refused.value.code
+            seen["after"] = scenario_service.current()
+            super().build_output(*a, **k)
+
+    app.dependency_overrides[deps.get_docker_ops] = lambda: Watching()
+    api.post("/scenarios/rebuild")
+    assert seen["state"]["status"] == "running" and "step 1\n" in seen["state"]["log"]
+    assert seen["code"] == "cleanup_running" and seen["after"] == seen["state"]
+    assert get_state(api)["status"] == "succeeded"
+
+
+def test_background_closes_its_registry_client(api):
+    api.post("/scenarios/rebuild")
+    assert api.registry.closed is True
 
 
 def test_rebuild_refused_while_publishing(api, db):
@@ -145,26 +255,6 @@ def test_publish_refused_while_rebuilding(db):
     cleanup_service.begin(db)
     with pytest.raises(Conflict, match="scenario rebuild"):
         publish_service.start_run(db, "c1")
-
-
-def test_route_turns_a_registry_transport_error_into_502(api):
-    class Down(FakeRegistry):
-        def push_artifact(self, *a):
-            raise httpx.ConnectError("registry down")
-
-    app.dependency_overrides[deps.get_registry_client] = lambda: Down()
-    r = api.post("/scenarios/rebuild")
-    assert r.status_code == 502 and r.json()["code"] == "scenario_rebuild_failed" and "registry down" in r.json()["detail"]
-
-
-def test_route_turns_an_os_error_into_502(api):
-    class NoOutput(FakeDocker):
-        def build_output(self, *a, **k):
-            raise FileNotFoundError("out/single/main")
-
-    app.dependency_overrides[deps.get_docker_ops] = lambda: NoOutput()
-    r = api.post("/scenarios/rebuild")
-    assert r.status_code == 502 and r.json()["code"] == "scenario_rebuild_failed" and "out/single/main" in r.json()["detail"]
 
 
 def test_startup_clears_a_stale_rebuild_mark(db):

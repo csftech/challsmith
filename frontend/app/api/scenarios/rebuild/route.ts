@@ -11,3 +11,12 @@ export async function POST(req: NextRequest) {
     return unreachable();
   }
 }
+
+export async function GET() {
+  try {
+    const up = await fetch(`${API_URL}/scenarios/rebuild`, { method: "GET", ...(await forwardInit()) });
+    return passBack(up);
+  } catch {
+    return unreachable();
+  }
+}
