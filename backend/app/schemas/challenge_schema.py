@@ -123,7 +123,8 @@ def parse_challenge_yml(data: bytes) -> ChallengeMeta:
     return ChallengeMeta.model_validate(raw)
 
 
-def safe_relpath(path: str) -> str:
+def safe_relpath(path: str, *, limits: bool = True) -> str:
+    """Structural checks and normalisation; `limits` adds the size and character limits (for paths being created)."""
     if not path or "\\" in path or "\0" in path or path.startswith("/"):
         raise ValueError(f"unsafe path: {path!r}")
     if ".." in path.split("/"):
@@ -132,7 +133,7 @@ def safe_relpath(path: str) -> str:
     if norm == ".":
         raise ValueError(f"unsafe path: {path!r}")
     segs = norm.split("/")
-    if (
+    if limits and (
         len(norm.encode()) > MAX_PATH_BYTES
         or len(segs) > MAX_DEPTH
         or any(len(g.encode()) > MAX_SEGMENT_BYTES for g in segs)
@@ -154,18 +155,21 @@ def path_clashes(paths: Iterable[str]) -> list[str]:
 
 
 def to_folder(meta: ChallengeMeta, files: dict[str, bytes]) -> dict[str, bytes]:
-    folder = {safe_relpath(p): b for p, b in files.items()}
+    folder = {safe_relpath(p, limits=False): b for p, b in files.items()}  # export never re-validates stored data
     if "challenge.yml" in folder:
         raise ValueError("files must not contain challenge.yml")
     folder["challenge.yml"] = dump_challenge_yml(meta)
     return folder
 
 
-def from_folder(folder: dict[str, bytes]) -> tuple[ChallengeMeta, dict[str, bytes]]:
+def from_folder(folder: dict[str, bytes], *, limits: bool = True) -> tuple[ChallengeMeta, dict[str, bytes]]:
     if "challenge.yml" not in folder:
         raise ValueError("challenge.yml is missing")
     meta = parse_challenge_yml(folder["challenge.yml"])
-    return meta, {safe_relpath(p): b for p, b in folder.items() if p != "challenge.yml"}
+    files = {safe_relpath(p, limits=limits): b for p, b in folder.items() if p != "challenge.yml"}
+    if limits and (clashes := path_clashes(files)):
+        raise ValueError(f"{clashes[0]!r} is both a file and a folder")
+    return meta, files
 
 
 class NewChallenge(BaseModel):

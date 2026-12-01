@@ -1,5 +1,10 @@
+import io
+import tarfile
+
 import pytest
 
+from app.services import challenge_service
+from app.services.errors import BadRequest
 from app.utils import archive_util
 from test_auth import admin_env  # noqa: F401  (fixture reused)
 from test_challenges import api, folder_svc, make, zipped  # noqa: F401
@@ -263,3 +268,73 @@ def test_upload_dot_name_rejected(api):
     for name in (".", ".."):
         r = api.post(f"/challenges/c1/upload?dir={p}", files={"file": (name, b"1")})
         assert r.status_code == 400
+
+
+def stored(db, paths, slug="c1"):
+    """Write paths straight to the repository, bypassing every validation."""
+    ch, _, _ = challenge_service.load_challenge(db, slug)
+    challenge_service.put_files(db, ch, {p: b"x" for p in paths})
+
+
+def test_move_composed_path_over_depth_rejected(api):
+    make(api)
+    put(api, "shared/s/" + "/".join(["d"] * 20) + "/f")
+    r = mv(api, [("shared/s", "shared/" + "/".join(["x"] * 15))])
+    assert r.status_code == 400 and r.json()["code"] == "invalid_path"
+    assert get(api, "shared/s/" + "/".join(["d"] * 20) + "/f").status_code == 200
+
+
+def test_move_composed_path_over_bytes_rejected(api):
+    make(api)
+    put(api, f"shared/s/{'a' * 200}/{'b' * 200}/f")
+    dst = f"shared/{'c' * 200}/{'d' * 200}/{'e' * 200}/{'g' * 50}"
+    r = mv(api, [("shared/s", dst)])
+    assert r.status_code == 400 and r.json()["code"] == "invalid_path"
+    assert get(api, f"shared/s/{'a' * 200}/{'b' * 200}/f").status_code == 200
+
+
+def test_upload_zip_joined_path_over_limit_rejected(api):
+    make(api)
+    d = "shared/" + "/".join(["x"] * 27)
+    z = zipped({"ok.txt": b"1", "a/b/c/d/e/f": b"2"})
+    r = api.post(f"/challenges/c1/upload?dir={d}", files={"file": ("x.zip", z)})
+    assert r.status_code == 400
+    assert get(api, f"{d}/ok.txt").status_code == 404
+
+
+def test_existing_clash_does_not_block_unrelated_writes(api, db):
+    make(api)
+    stored(db, ["shared/a", "shared/a/b", "shared/other"])
+    put(api, "shared/a/b", b"new")
+    assert mv(api, [("shared/other", "shared/moved")]).status_code == 200
+    r = mv(api, [("shared/moved", "shared/a/b/c")])  # a NEW clash: a/b becomes a folder
+    assert r.status_code == 400 and r.json()["code"] == "invalid_move"
+    assert api.put("/challenges/c1/files/shared/m2/z", content=b"1").status_code == 200
+    assert api.put("/challenges/c1/files/shared/m2", content=b"1").status_code == 400
+
+
+def test_commit_put_rechecks_clash_under_lock(api, db):
+    make(api)
+    ch, path = challenge_service.prepare_put(db, "c1", "shared/p")
+    stored(db, ["shared/p/q"])  # a concurrent write lands after the pre-check
+    with pytest.raises(BadRequest):
+        challenge_service.commit_put(db, "c1", "shared/p", b"1")
+
+
+def test_backup_exports_stored_path_over_limits(api, db):
+    make(api)
+    bad = "shared/" + "/".join(["x"] * 40) + "/f"
+    stored(db, [bad])
+    r = api.get("/backup")
+    assert r.status_code == 200
+    with tarfile.open(fileobj=io.BytesIO(r.content)) as tar:
+        assert f"challenges/c1/{bad}" in tar.getnames()
+
+
+def test_backup_of_max_depth_path_roundtrips(api, db):
+    make(api)
+    ok = "shared/" + "/".join(["x"] * 30) + "/f"  # 32 segments
+    stored(db, [ok])
+    r = api.post("/sync/archive/preview", files={"file": ("b.tar.gz", api.get("/backup").content)})
+    assert r.status_code == 200
+    assert all(i["status"] != "invalid" for i in r.json()["items"])

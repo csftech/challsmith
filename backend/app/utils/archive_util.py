@@ -31,7 +31,7 @@ def _name(raw: str, is_dir: bool) -> str | None:
     """Safe relative name, or None for the root directory member ("." or "./")."""
     if is_dir and posixpath.normpath(raw) == ".":
         return None
-    return challenge_schema.safe_relpath(raw.rstrip("/"))
+    return challenge_schema.safe_relpath(raw.rstrip("/"), limits=False)  # limits apply per slug in from_folder
 
 
 def extract_zip(data: bytes) -> dict[str, bytes]:

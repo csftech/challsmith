@@ -66,12 +66,12 @@ def get_file(slug: str, path: str, db: Session = Depends(get_session)):
 
 @router.put("/challenges/{slug}/files/{path:path}")
 async def put_file(slug: str, path: str, request: Request, db: Session = Depends(get_session)):
-    ch, path = await run_in_threadpool(challenge_service.prepare_put, db, slug, path)
+    _, path = await run_in_threadpool(challenge_service.prepare_put, db, slug, path)
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
         challenge_service.bounded(body, challenge_service.MAX_FILE)  # stop reading as soon as the limit is passed
-    await run_in_threadpool(challenge_service.put_files, db, ch, {path: bytes(body)})
+    await run_in_threadpool(challenge_service.commit_put, db, slug, path, bytes(body))
     return {"ok": True}
 
 

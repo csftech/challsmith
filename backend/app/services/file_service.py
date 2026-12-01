@@ -34,13 +34,15 @@ def move(db: Session, slug: str, body: MoveBody) -> list[str]:
         if dst == src or dst.startswith(src + "/"):
             raise BadRequest("cannot move onto or into itself", code="invalid_move")
         pairs += [(f, dst + f[len(src):]) for f in found]
-    targets = [t for _, t in pairs]
+    targets = [challenge_service.service_path(meta, t, need_rest=True) for _, t in pairs]  # the composed paths obey the limits too
+    pairs = [(s, t) for (s, _), t in zip(pairs, targets)]
     if len(set(targets)) != len(targets):
         raise BadRequest("two sources share one target", code="invalid_move")
     moved = set() if body.mode == "copy" else {s for s, _ in pairs}
     kept = set(files) - moved
-    # a path must not be both a file and a folder
-    if challenge_schema.path_clashes(kept | set(targets)):
+    # a new path must not be both a file and a folder (clashes among existing paths are not ours)
+    new = set(targets) - kept
+    if any(c in new or any(n.startswith(c + "/") for n in new) for c in challenge_schema.path_clashes(kept | set(targets))):
         raise BadRequest("file and folder share a name", code="invalid_move")
     if not body.overwrite:
         clashes = sorted(t for t in targets if t in kept)
