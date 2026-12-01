@@ -128,7 +128,9 @@
     "preview_not_found": "This preview no longer exists. Run the preview again.",
     "decision_required": "Choose which side to keep for every conflicting challenge.",
     "changed_since_preview": "Challenges changed after the preview. Run the preview again.",
-    "sync_failed": "The sync failed."
+    "sync_failed": "The sync failed.",
+    "invalid_move": "This move is not allowed.",
+    "file_conflict": "Some targets already exist."
   },
   "new": {
     "template": "Template",
@@ -169,7 +171,6 @@
     "filter": "Filter files",
     "toggleFolder": "Toggle folder {name}",
     "selectItem": "Select {name}",
-    "removeFile": "Delete file",
     "uploadTo": "Upload to",
     "subfolder": "Subfolder (optional)",
     "zipHint": "A .zip is extracted into the selected folder.",
@@ -181,8 +182,17 @@
     "discardFile": "The current file has unsaved changes. Discard them?",
     "orphanConfirm": "This change leaves files of the following services without a service. They will be deleted if you confirm:\n\n{list}",
     "newPath": "New file path (e.g. services/web/app.py)",
-    "deleteFile": "Delete {path}?",
-    "deleteChallenge": "Delete challenge {slug}? This also deletes it from CTFd if it was published."
+    "deleteChallenge": "Delete challenge {slug}? This also deletes it from CTFd if it was published.",
+    "rename": "Rename / move",
+    "moveTo": "Move to…",
+    "copyTo": "Copy to…",
+    "download": "Download",
+    "delete": "Delete",
+    "renamePrompt": "New path",
+    "moveToPrompt": "Move to folder",
+    "copyToPrompt": "Copy to folder (a single item also accepts a full new path)",
+    "overwriteConfirm": "These already exist and will be overwritten:\n\n{list}",
+    "deleteItems": "Delete the following? Folders are deleted with everything inside.\n\n{list}"
   },
   "publish": {
     "title": "Publish {slug}",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { baseName, buildTree, isUnder, parentDir } from "./tree.ts";
+import { baseName, buildTree, isUnder, parentDir, targetsFor } from "./tree.ts";
 
 const f = (path: string) => ({ path, size: 1 });
 const names = (n: { name: string }[]) => n.map((x) => x.name);
@@ -47,4 +47,11 @@ test("parentDir / baseName / isUnder", () => {
   assert.equal(isUnder("shared/a/b", "shared/a"), true);
   assert.equal(isUnder("shared/ab", "shared/a"), false);
   assert.equal(isUnder("shared/a", "shared/a"), true);
+});
+
+test("targetsFor moves each item under the destination", () => {
+  assert.deepEqual(targetsFor(["shared/a", "services/app/b.php"], "shared/x"), [
+    { src: "shared/a", dst: "shared/x/a" },
+    { src: "services/app/b.php", dst: "shared/x/b.php" },
+  ]);
 });

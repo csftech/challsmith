@@ -128,7 +128,9 @@
     "preview_not_found": "找不到這次的預覽，請重新預覽。",
     "decision_required": "有衝突的題目還沒選擇要保留哪一邊。",
     "changed_since_preview": "預覽之後題目又有變動，請重新預覽。",
-    "sync_failed": "同步失敗。"
+    "sync_failed": "同步失敗。",
+    "invalid_move": "不能這樣搬移。",
+    "file_conflict": "有些目標已經存在。"
   },
   "new": {
     "template": "範本",
@@ -169,7 +171,6 @@
     "filter": "篩選檔案",
     "toggleFolder": "展開或收合資料夾 {name}",
     "selectItem": "選取 {name}",
-    "removeFile": "刪除檔案",
     "uploadTo": "上傳到",
     "subfolder": "子資料夾（可留空）",
     "zipHint": "上傳 .zip 會解壓縮到選定的資料夾。",
@@ -181,8 +182,17 @@
     "discardFile": "目前的檔案尚未儲存，要放棄修改嗎？",
     "orphanConfirm": "這個變更會讓下列服務的檔案失去對應的服務，確認後會一併刪除：\n\n{list}",
     "newPath": "新檔案路徑（例如 services/web/app.py）",
-    "deleteFile": "確定刪除 {path}？",
-    "deleteChallenge": "確定刪除題目 {slug}？這也會刪除 CTFd 上已發佈的題目。"
+    "deleteChallenge": "確定刪除題目 {slug}？這也會刪除 CTFd 上已發佈的題目。",
+    "rename": "改名／搬移",
+    "moveTo": "搬移到…",
+    "copyTo": "複製到…",
+    "download": "下載",
+    "delete": "刪除",
+    "renamePrompt": "新路徑",
+    "moveToPrompt": "搬移到資料夾",
+    "copyToPrompt": "複製到資料夾（只有一個項目時也可以輸入完整的新路徑）",
+    "overwriteConfirm": "下列目標已經存在，繼續會覆蓋：\n\n{list}",
+    "deleteItems": "確定刪除下列項目？資料夾會連同裡面的內容一起刪除。\n\n{list}"
   },
   "publish": {
     "title": "發佈 {slug}",

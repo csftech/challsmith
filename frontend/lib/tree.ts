@@ -53,3 +53,6 @@ export function buildTree(files: { path: string; size: number }[], roots: string
   };
   return top.filter(prune);
 }
+
+export const targetsFor = (items: string[], destDir: string): { src: string; dst: string }[] =>
+  items.map((src) => ({ src, dst: `${destDir}/${baseName(src)}` }));
