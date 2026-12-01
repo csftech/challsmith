@@ -1,11 +1,14 @@
 import type { NextRequest } from "next/server";
 
 import { API_URL } from "@/server/config";
+import { guard } from "@/server/guard";
 import { badPath, badSegment, forwardInit, passBack, unreachable } from "@/utils/bff";
 
 type Ctx = { params: Promise<{ slug: string; path: string[] }> };
 
-export async function GET(_req: NextRequest, { params }: Ctx) {
+export async function GET(req: NextRequest, { params }: Ctx) {
+  const denied = guard(req);
+  if (denied) return denied;
   const { slug, path } = await params;
   if (badSegment(slug, ...path)) return badPath();
   try {
@@ -17,6 +20,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 }
 
 export async function PUT(req: NextRequest, { params }: Ctx) {
+  const denied = guard(req);
+  if (denied) return denied;
   const { slug, path } = await params;
   if (badSegment(slug, ...path)) return badPath();
   try {
@@ -27,7 +32,9 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   }
 }
 
-export async function DELETE(_req: NextRequest, { params }: Ctx) {
+export async function DELETE(req: NextRequest, { params }: Ctx) {
+  const denied = guard(req);
+  if (denied) return denied;
   const { slug, path } = await params;
   if (badSegment(slug, ...path)) return badPath();
   try {

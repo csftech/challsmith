@@ -7,7 +7,7 @@ import { COOKIE } from "@/server/config";
 
 export { badPath, badSegment, passBack, unreachable } from "@/utils/http";
 
-// The fixed fetch options for a call to the api: the session as a bearer token (proxy.ts already
+// The fixed fetch options for a call to the api: the session as a bearer token (guard() already
 // answered 401 without one; the browser's Cookie is never forwarded), and, given the request, its
 // Content-Type and its body streamed through unbuffered.
 export async function forwardInit(req?: NextRequest): Promise<RequestInit> {
