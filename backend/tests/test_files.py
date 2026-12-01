@@ -65,7 +65,7 @@ def test_copy_keeps_source(api):
     make(api)
     put(api, "shared/a.txt", b"A")
     put(api, "shared/d/b.txt", b"B")
-    r = mv(api, [("shared/a.txt", "shared/a2.txt"), ("shared/d", "shared/d2")], copy=True)
+    r = mv(api, [("shared/a.txt", "shared/a2.txt"), ("shared/d", "shared/d2")], mode="copy")
     assert r.status_code == 200
     assert get(api, "shared/a.txt").content == b"A" and get(api, "shared/a2.txt").content == b"A"
     assert get(api, "shared/d/b.txt").content == b"B" and get(api, "shared/d2/b.txt").content == b"B"
@@ -98,8 +98,8 @@ def test_move_invalid(api, src, dst):
     put(api, "shared/d/f.txt")
     put(api, "shared/f.txt")
     before = api.get("/challenges/c1").json()["files"]
-    for copy in (False, True):
-        r = mv(api, [(src, dst)], copy=copy)
+    for mode in ("move", "copy"):
+        r = mv(api, [(src, dst)], mode=mode)
         assert r.status_code == 400 and r.json()["code"] == "invalid_move"
     assert api.get("/challenges/c1").json()["files"] == before
 

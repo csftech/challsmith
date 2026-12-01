@@ -35,7 +35,7 @@ def move(db: Session, slug: str, body: MoveBody) -> list[str]:
     targets = [t for _, t in pairs]
     if len(set(targets)) != len(targets):
         raise BadRequest("two sources share one target", code="invalid_move")
-    moved = set() if body.copy else {s for s, _ in pairs}
+    moved = set() if body.mode == "copy" else {s for s, _ in pairs}
     kept = set(files) - moved
     # a path must not be both a file and a folder
     everything = kept | set(targets)
