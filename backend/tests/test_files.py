@@ -358,3 +358,42 @@ def test_backup_of_max_depth_path_roundtrips(api, db):
     r = api.post("/sync/archive/preview", files={"file": ("b.tar.gz", api.get("/backup").content)})
     assert r.status_code == 200
     assert all(i["status"] != "invalid" for i in r.json()["items"])
+
+
+@pytest.mark.parametrize("url", ["/challenges/c1/upload?dir=shared", "/sync/archive/preview"])
+def test_multipart_not_parsed_before_auth(client, monkeypatch, url):
+    from starlette.requests import Request
+
+    async def boom(*a, **k):
+        raise AssertionError("form parsed")
+
+    monkeypatch.setattr(Request, "form", boom)
+    r = client.post(url, files={"file": ("a.txt", b"x")})
+    assert r.status_code == 401
+
+
+@pytest.mark.parametrize("url", ["/challenges/c1/upload?dir=shared", "/sync/archive/preview"])
+def test_upload_without_file_part_is_422(api, url):
+    make(api)
+    assert api.post(url, data={"file": "text"}).status_code == 422
+    assert api.post(url, data={"other": "x"}).status_code == 422
+
+
+def test_upload_rechecks_meta_under_lock(api, db):
+    make(api)
+    meta = api.get("/challenges/c1").json()["meta"]
+    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:11"}]}).status_code == 200
+    svc = folder_svc(api)
+
+    class Switching(io.BytesIO):
+        def read(self, n=-1):
+            with Session(get_engine()) as other:  # the service becomes an image service mid-upload
+                ch = other.query(Challenge).filter_by(slug="c1").one()
+                ch.meta = {**ch.meta, "services": [{**s, "image": "nginx:1"} if s["name"] == svc else s for s in ch.meta["services"]]}
+                other.commit()
+            return super().read(n)
+
+    with pytest.raises(BadRequest) as e:
+        challenge_service.upload(db, "c1", f"services/{svc}", "f.txt", Switching(b"1"))
+    assert e.value.code == "invalid_path"
+    assert get(api, f"services/{svc}/f.txt").status_code == 404

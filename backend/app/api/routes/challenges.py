@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Depends, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import HTTPException
+from starlette.datastructures import UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -82,8 +84,12 @@ def delete_file(slug: str, path: str, db: Session = Depends(get_session)):
 
 
 @router.post("/challenges/{slug}/upload")
-def upload(slug: str, dir: str, file: UploadFile, db: Session = Depends(get_session)):
-    return {"files": challenge_service.upload(db, slug, dir, file.filename, file.file)}
+async def upload(slug: str, dir: str, request: Request, db: Session = Depends(get_session)):
+    async with request.form(max_files=1, max_fields=4) as form:  # parsed here, after require_session ran
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(422, "file field required")
+        return {"files": await run_in_threadpool(challenge_service.upload, db, slug, dir, file.filename, file.file)}
 
 
 @router.post("/challenges/{slug}/files-move")

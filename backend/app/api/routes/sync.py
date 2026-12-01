@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, Response, UploadFile
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import HTTPException
+from starlette.datastructures import UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
@@ -29,8 +32,13 @@ def git_preview(db: Session = Depends(get_session)):
 
 
 @router.post("/sync/archive/preview")
-def archive_preview(file: UploadFile, db: Session = Depends(get_session)):
-    return sync_service.archive_preview(db, file.file.read(sync_service.MAX_UPLOAD + 1))
+async def archive_preview(request: Request, db: Session = Depends(get_session)):
+    async with request.form(max_files=1, max_fields=4) as form:  # parsed here, after require_session ran
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(422, "file field required")
+        data = await run_in_threadpool(file.file.read, sync_service.MAX_UPLOAD + 1)
+    return await run_in_threadpool(sync_service.archive_preview, db, data)
 
 
 @router.post("/sync/apply")
