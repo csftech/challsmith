@@ -141,6 +141,8 @@ def test_write_context_shared_clash(tmp_path):
     files = {"services/app/Dockerfile": b"y", "services/app/shared/x": b"1", "shared/x": b"2"}
     with pytest.raises(ValueError, match="services/app/shared/x"):
         publish_service._write_context(tmp_path / "c", files, "app", True)
+    with pytest.raises(ValueError, match="services/app/shared"):
+        publish_service._write_context(tmp_path / "e", {"services/app/Dockerfile": b"y", "services/app/shared": b"1"}, "app", True)
     publish_service._write_context(tmp_path / "d", files, "app")
     assert (tmp_path / "d" / "shared" / "x").read_bytes() == b"1"
 

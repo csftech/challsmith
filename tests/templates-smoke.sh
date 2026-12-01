@@ -75,8 +75,9 @@ if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; th
   probe -I http://web/smoke.css | grep -qi '^content-type: text/css' && ok "nginx-php-db serves css" || bad "nginx-php-db serves css"
   [ "$(probe http://web/sub/two.php)" = "two-2" ] && ok "nginx-php-db runs sub/two.php" || bad "nginx-php-db runs sub/two.php"
   for u in nope.php nope; do
-    [ "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s -o /dev/null -w '%{http_code}' "http://web/$u")" = 404 ] && ok "nginx-php-db 404 /$u" || bad "nginx-php-db 404 /$u"
+    [ "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s --max-time 3 -o /dev/null -w '%{http_code}' "http://web/$u")" = 404 ] && ok "nginx-php-db 404 /$u" || bad "nginx-php-db 404 /$u"
   done
+  [ "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s --max-time 3 -I http://web/sub | tr -d '' | grep -i '^location:' | cut -d' ' -f2)" = /sub/ ] && ok "nginx-php-db redirect keeps relative /sub/" || bad "nginx-php-db redirect keeps relative /sub/"
   tables() { docker exec "$db" mariadb -uroot -pchange-me app -e 'SHOW TABLES' | grep -qx notes; }
   wait_for 60 tables && ok "nginx-php-db db has notes" || bad "nginx-php-db db has notes"
 else bad "nginx-php-db build"; fi

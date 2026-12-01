@@ -111,7 +111,7 @@ A challenge is `draft` (never published), `modified` (changed since the last pub
 | Template | Scenario | Contents |
 |---|---|---|
 | `php` | single | PHP 8.6 built-in web server, one container |
-| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers. The site goes in `shared/app/`, and the SQL that runs when the database first starts goes in `shared/db/`. Keep at least one file in each of the two subfolders, or the build fails |
+| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers. The site goes in `shared/app/`, and the SQL that runs when the database first starts goes in `shared/db/`. Keep at least one file in each of the two subfolders, or the build fails. nginx serves every file under `shared/app/` that does not end in `.php` as is, dotfiles such as `.git/` or `.env` included, so remove from the upload whatever players should not see. Each container gets its own copy of `shared/app/` when the image is built, so files that PHP writes at runtime (for example uploads) exist only in the php container and nginx cannot serve them |
 | `python-flask` | single | Python 3.15 and Flask web app, one container |
 | `node-nextjs` | single | Next.js 16 App Router app on Node.js 26, one container |
 | `tcp` | single | TCP service served by socat, one container, category Pwn |

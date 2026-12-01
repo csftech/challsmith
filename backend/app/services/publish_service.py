@@ -95,7 +95,7 @@ def fail_interrupted(db: Session) -> None:
 def _write_context(dest: Path, files: dict[str, bytes], service: str, shared: bool = False) -> None:
     prefix = f"services/{service}/"
     if shared:
-        clash = sorted(p for p in files if p.startswith(f"{prefix}shared/"))
+        clash = sorted(p for p in files if p == f"{prefix}shared" or p.startswith(f"{prefix}shared/"))
         if clash:
             raise ValueError("service shared folder conflicts with the challenge shared folder: " + ", ".join(clash))
         for path, content in files.items():
