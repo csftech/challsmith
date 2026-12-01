@@ -132,3 +132,12 @@ def test_move_missing_source(api):
     r = mv(api, [("shared/a", "shared/b"), ("shared/nope", "shared/c")])
     assert r.status_code == 404 and r.json()["code"] == "file_not_found", r.text
     assert api.get("/challenges/c1").json()["files"] == before
+
+
+def test_move_rejects_stale_copy_field(api):
+    make(api)
+    put(api, "shared/a")
+    before = api.get("/challenges/c1").json()["files"]
+    r = api.post("/challenges/c1/files-move", json={"items": [{"src": "shared/a", "dst": "shared/b"}], "copy": True})
+    assert r.status_code == 422
+    assert api.get("/challenges/c1").json()["files"] == before
