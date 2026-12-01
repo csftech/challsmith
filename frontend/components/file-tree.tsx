@@ -54,14 +54,14 @@ export function FileTree(p: Props) {
           }}
           onDragEnd={() => { dragged.current = []; setOver(null); }}
           onDragOver={(e) => {
-            if (!canDrop(e, n)) return;
+            if (!canDrop(e, n)) return setOver(null);
             e.preventDefault();
             setOver(destOf(n));
           }}
           onDrop={(e) => {
+            setOver(null);
             if (!canDrop(e, n)) return;
             e.preventDefault();
-            setOver(null);
             const dest = destOf(n);
             if (e.dataTransfer.types.includes(MIME)) {
               const items = dragged.current;
@@ -95,5 +95,7 @@ export function FileTree(p: Props) {
       </div>
     );
   };
-  return <div className="tree">{p.nodes.map((n) => render(n, 0))}</div>;
+  return <div className="tree" onDragLeave={(e) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
+  }}>{p.nodes.map((n) => render(n, 0))}</div>;
 }
