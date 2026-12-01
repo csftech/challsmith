@@ -1,6 +1,8 @@
 """The authoring web app against the real stack: everything goes through the BFF on :3000."""
+import io
 import re
 import secrets
+import zipfile
 
 import requests
 from conftest import (CTFD, INSTANCE_TIMEOUT, WEB, check, ctfd_challenge, get_until, put_file, publish,
@@ -156,3 +158,38 @@ def test_reorder_syncs_to_ctfd(web, admin, new_challenge, register_user):
     front = [s for s in order if s == third] + [s for s in order if s != third]
     _save_order(web, front)
     assert _public_names(user)[0] == third
+
+
+def test_file_operations(web, new_challenge):
+    slug = new_challenge("php")
+    base = f"{WEB}/api/challenges/{slug}"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("site/a.php", "<?php echo 1;")
+        z.writestr("site/css/s.css", "body{}")
+    r = web.post(f"{base}/upload", params={"dir": "services/app"}, files={"file": ("site.zip", buf.getvalue())})
+    assert r.ok, r.text
+
+    def move(items, mode, overwrite=False):
+        return web.post(f"{base}/files-move", json={"items": items, "mode": mode, "overwrite": overwrite})
+
+    r = move([{"src": "services/app/site", "dst": "shared/site"}], "move")
+    assert r.status_code == 200, r.text
+    r = web.get(f"{base}/files/shared/site/css/s.css")
+    assert r.ok and r.text == "body{}"
+
+    copy = [{"src": "shared/site/a.php", "dst": "shared/b.php"}]
+    assert move(copy, "copy").status_code == 200
+    r = move(copy, "copy")
+    assert r.status_code == 409 and r.json()["code"] == "file_conflict", r.text
+    assert move(copy, "copy", overwrite=True).status_code == 200
+
+    r = web.post(f"{base}/files-archive", json={"paths": ["shared/site"]})
+    assert r.ok, r.text
+    names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    assert "site/a.php" in names and "site/css/s.css" in names
+
+    r = web.post(f"{base}/files-delete", json={"paths": ["shared/site", "shared/b.php"]})
+    assert r.ok, r.text
+    assert web.get(f"{base}/files/shared/site/a.php").status_code == 404
+    assert web.get(f"{base}/files/shared/b.php").status_code == 404
