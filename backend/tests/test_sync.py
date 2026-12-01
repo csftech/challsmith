@@ -4,6 +4,7 @@ import subprocess
 import tarfile
 
 import pytest
+import yaml
 from sqlalchemy import select
 
 from app.clients.git_client import GitRepo
@@ -115,6 +116,18 @@ def test_archive_roundtrip_all_unchanged(api):
     assert "challsmith-backup-" in data.headers["content-disposition"]
     r = archive_preview(api, data.content)
     assert r.status_code == 200
+    assert {i["status"] for i in r.json()["items"]} == {"unchanged"}
+
+
+def test_archive_roundtrip_keeps_shared(api):
+    assert api.post("/challenges", json={"slug": "m1", "template": "nginx-php-db", "name": "M"}).status_code == 200
+    data = api.get("/backup").content
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        names = tar.getnames()
+        meta = yaml.safe_load(tar.extractfile("challenges/m1/challenge.yml").read())
+    assert "challenges/m1/shared/app/index.php" in names
+    assert [s["shared"] for s in meta["services"]] == [True] * 3
+    r = archive_preview(api, data)
     assert {i["status"] for i in r.json()["items"]} == {"unchanged"}
 
 

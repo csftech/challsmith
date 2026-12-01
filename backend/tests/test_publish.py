@@ -11,6 +11,7 @@ from app.api import deps
 from app.core.db import get_engine
 from app.main import app
 from app.models import Challenge, PublishRun
+from app.schemas import challenge_schema
 from app.services import challenge_service, publish_service
 from app.services.errors import BadRequest
 from app.utils import hash_util, nexus_util
@@ -93,11 +94,15 @@ def test_build_additional_single(db):
 def test_build_additional_multi(db):
     challenge_service.create_challenge(db, "n", "nginx-php-db", "N")
     meta = challenge_service.meta_of(db.scalar(select(Challenge)))
-    images = {"web": f"{PREFIX}/n-web:1", "php": f"{PREFIX}/n-php:1"}
+    images = {"web": f"{PREFIX}/n-web:1", "php": f"{PREFIX}/n-php:1", "db": f"{PREFIX}/n-db:1"}
     ref, add = publish_service.build_additional(meta, images)
     assert ref.endswith("multi:v1")
     svcs = {s["name"]: s for s in json.loads(add["services"])}
-    assert svcs["db"]["image"] == f"{PREFIX}/mirror/mariadb:11"
+    assert svcs["db"]["image"] == f"{PREFIX}/n-db:1"
+    mirrored = meta.model_copy(update={"services": [
+        s.model_copy(update={"image": "mariadb:11", "shared": False}) if s.name == "db" else s for s in meta.services]})
+    _, add2 = publish_service.build_additional(mirrored, {"web": images["web"], "php": images["php"]})
+    assert {s["name"]: s for s in json.loads(add2["services"])}["db"]["image"] == f"{PREFIX}/mirror/mariadb:11"
     assert svcs["web"]["entry"] is True and svcs["web"]["port"] == 80
     assert add["memory"] == "512m" and all(isinstance(v, str) for v in add.values())
 
@@ -207,7 +212,20 @@ def test_publish_success(db):
     assert (ch.ctfd_id, ch.published_hash) == (12, before)
     assert "flags" not in ctfd.created[0] and ctfd.created[0]["type"] == "dynamic_iac"
     assert ctfd.tags == [(12, [])]
-    assert [c[0] for c in docker.calls].count("build") == 2 and ("pull", "mariadb:11") in docker.calls
+    assert [c[0] for c in docker.calls].count("build") == 3 and not any(c[0] == "pull" for c in docker.calls)
+
+
+def test_publish_mirrors_image_service(db):
+    challenge_service.create_challenge(db, "c1", "php", "C")
+    meta = challenge_service.meta_of(db.scalar(select(Challenge)))
+    challenge_service.update_meta(db, "c1", meta.model_copy(update={"scenario": "multi", "services": [
+        *meta.services, challenge_schema.ServiceSpec(name="db", image="mariadb:11")]}), False)
+    run_id = publish_service.start_run(db, "c1")
+    docker = FakeDocker()
+    publish_service.run_publish(factory, run_id, "c1", docker, FakeCtfd())
+    db.expire_all()
+    assert db.get(PublishRun, run_id).status == "succeeded"
+    assert ("pull", "mariadb:11") in docker.calls
     assert ("push", f"{PREFIX}/mirror/mariadb:11") in docker.calls
 
 

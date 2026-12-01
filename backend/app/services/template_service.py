@@ -53,8 +53,9 @@ def instantiate(name: str, slug: str, title: str) -> tuple[challenge_schema.Chal
         services=[challenge_schema.ServiceSpec(**s) for s in spec["services"]],
     )
     files = {
-        "services/" + f.relative_to(path).as_posix(): f.read_bytes()
+        # a top-level shared/ is the challenge's shared folder, everything else is a service folder
+        (rel if rel.startswith("shared/") else "services/" + rel): f.read_bytes()
         for f in sorted(path.rglob("*"))
-        if f.is_file() and f.relative_to(path).as_posix() != "template.yml"
+        if f.is_file() and (rel := f.relative_to(path).as_posix()) != "template.yml"
     }
     return meta, files

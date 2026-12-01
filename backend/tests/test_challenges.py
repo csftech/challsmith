@@ -87,10 +87,10 @@ def test_put_file_bad_path(api, path):
 
 
 def test_put_file_to_image_service_rejected(api):
-    make(api, "m1", "nginx-php-db")
-    d = api.get("/challenges/m1").json()
-    img = next(s["name"] for s in d["meta"]["services"] if s.get("image"))
-    assert api.put(f"/challenges/m1/files/services/{img}/x", content=b"x").status_code == 400
+    make(api)
+    meta = api.get("/challenges/c1").json()["meta"]
+    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:11"}]}).status_code == 200
+    assert api.put("/challenges/c1/files/services/db/x", content=b"x").status_code == 400
 
 
 def test_put_file_too_big(api):
@@ -234,7 +234,7 @@ def test_put_meta_orphans(api):
     m3 = {**meta, "services": [{**s, "name": "zz"} if s["name"] == gone else s for s in meta["services"]]}
     assert api.put("/challenges/m1", json=m3).status_code == 409
     # folder -> image -> 409
-    m4 = {**meta, "services": [{**s, "image": "nginx:1.30-alpine"} if s["name"] == gone else s for s in meta["services"]]}
+    m4 = {**meta, "services": [{**s, "image": "nginx:1.30-alpine", "shared": False} if s["name"] == gone else s for s in meta["services"]]}
     assert api.put("/challenges/m1", json=m4).status_code == 409
     # no orphans -> 200
     assert api.put("/challenges/m1", json={**meta, "value": 7}).status_code == 200

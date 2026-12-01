@@ -9,9 +9,10 @@ cleanup() {
   docker ps -aq --filter "label=cs-smoke=$sfx" | xargs -r docker rm -f >/dev/null 2>&1
   docker network rm "$net" >/dev/null 2>&1
   docker images -q --filter "label=cs-smoke=$sfx" | xargs -r docker rmi -f >/dev/null 2>&1
-  rm -rf "$sec"
+  rm -rf "$sec" "$ctxs"
 }
 sec=$(mktemp -d)
+ctxs=$(mktemp -d)
 trap cleanup EXIT INT TERM
 docker network create "$net" >/dev/null
 
@@ -20,9 +21,13 @@ python3 "$repo/backend/app/utils/nexus_util.py" "$sec" ${NEXUS_CREDENTIALS:+"$NE
 
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fail=1; }
-build() { # template service -> image name
+build() { # template service -> image name; the context is a copy with the template's shared/ as <ctx>/shared
+  ctx=$ctxs/$1-$2
+  rm -rf "$ctx"; mkdir -p "$ctxs"; cp -r "$repo/backend/templates/$1/$2" "$ctx"
+  [ -d "$repo/backend/templates/$1/shared" ] && cp -r "$repo/backend/templates/$1/shared" "$ctx/shared"
+  [ -n "${extra:-}" ] && [ -d "$ctx/shared/app" ] && eval "$extra"
   docker build -q --secret id=nexus_apk,src="$sec/nexus_apk" --secret id=pip_conf,src="$sec/pip_conf" \
-    --secret id=npmrc,src="$sec/npmrc" --label "cs-smoke=$sfx" -t "cs-smoke-$1-$2:$sfx" "$repo/backend/templates/$1/$2" >/dev/null
+    --secret id=npmrc,src="$sec/npmrc" --label "cs-smoke=$sfx" -t "cs-smoke-$1-$2:$sfx" "$ctx" >/dev/null
 }
 run() { # name image [extra docker args]
   n=$1; i=$2; shift 2
@@ -60,12 +65,22 @@ else bad "tcp build/run"; fi
 noflag tcp app
 
 # nginx-php-db
-if build nginx-php-db web && build nginx-php-db php; then
-  run cs-smoke-nx-db-$sfx mariadb:11 --network-alias db -e MARIADB_ROOT_PASSWORD=change-me -e MARIADB_DATABASE=app
+extra='echo "body{}" > "$ctx/shared/app/smoke.css"; mkdir "$ctx/shared/app/sub"; echo "<?php echo \"two-\" . (1 + 1);" > "$ctx/shared/app/sub/two.php"'
+if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; then
+  db=cs-smoke-nx-db-$sfx
+  run "$db" "cs-smoke-nginx-php-db-db:$sfx" --network-alias db -e MARIADB_ROOT_PASSWORD=change-me -e MARIADB_DATABASE=app
   run cs-smoke-nx-php-$sfx "cs-smoke-nginx-php-db-php:$sfx" --network-alias php -e FLAG='APS{smoke}' -e DB_PASSWORD=change-me
   run cs-smoke-nx-web-$sfx "cs-smoke-nginx-php-db-web:$sfx" --network-alias web -e FLAG='APS{smoke}'
   wait_for 60 probe "http://web/" && ok "nginx-php-db responds 200" || { bad "nginx-php-db responds 200"; docker logs cs-smoke-nx-web-$sfx 2>&1 | tail -5; }
+  probe -I http://web/smoke.css | grep -qi '^content-type: text/css' && ok "nginx-php-db serves css" || bad "nginx-php-db serves css"
+  [ "$(probe http://web/sub/two.php)" = "two-2" ] && ok "nginx-php-db runs sub/two.php" || bad "nginx-php-db runs sub/two.php"
+  for u in nope.php nope; do
+    [ "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s -o /dev/null -w '%{http_code}' "http://web/$u")" = 404 ] && ok "nginx-php-db 404 /$u" || bad "nginx-php-db 404 /$u"
+  done
+  tables() { docker exec "$db" mariadb -uroot -pchange-me app -e 'SHOW TABLES' | grep -qx notes; }
+  wait_for 60 tables && ok "nginx-php-db db has notes" || bad "nginx-php-db db has notes"
 else bad "nginx-php-db build"; fi
+extra=
 noflag nginx-php-db php
 
 [ "$fail" -eq 0 ] && echo "ALL PASS" || echo "SOME FAILED"
