@@ -38,13 +38,11 @@ Ubuntu 26.04 VM
 需要一台 Ubuntu 26.04 Desktop VM，能直接或經由公司 proxy 連上網路，並需要 Docker Engine 27 以上（安裝程式會安裝 Docker，引擎版本較舊或沒有 `docker buildx` 時會停止）。
 
 1. 把 repo 複製到 VM，執行 `cp challsmith.env.example challsmith.env` 後編輯。CTFd 管理者的名稱與 email 必填。`CTFD_ADMIN_PASSWORD`、`WEB_ADMIN_PASSWORD`（web app 的密碼，`WEB_ADMIN_USER` 是它的帳號，預設為 `admin`）、`CTFD_SECRET_KEY`、`CTFD_DB_PASSWORD` 與 `APP_DB_PASSWORD`（web app 的 PostgreSQL）留空時會自動產生。產生管理者密碼的那次安裝會在最後印出一次，之後可以用 `sudo grep ADMIN_PASSWORD /opt/challsmith/challsmith.env` 查詢。每次重新執行時，已安裝的值都優先於 repo 裡的 `challsmith.env`，所以要改密碼時，請編輯 `/opt/challsmith/challsmith.env` 再重新執行 `sudo ./install.sh`。web app 以 CTFd 的管理者帳號登入 CTFd。`CM_MANA_TOTAL` 是每位使用者的 mana 上限，預設為 0，代表不限制（見下方說明）。
-2. 執行 `sudo ./install.sh`，可以重複執行。它會安裝 Docker、寫入 Docker daemon 的 proxy 設定、建立使用者 `aps`（docker 群組）與 `ops`（已存在的 `ops` 會被移出 docker、sudo、adm 與 lxd 群組）、安裝 `ops` 的防火牆、把 repo 複製到 `/opt/challsmith`（`frontend/` 與 `backend/` 會完全同步，repo 刪掉的檔案在那裡也會刪掉）、啟動 compose 專案、由 api build 並推送 scenario，最後安裝 Burp Suite（PortSwigger 的合併版安裝程式，版本由 `BURP_VERSION` 固定，並以 SHA-256 驗證）。第一次開啟時，Burp 會讓使用者選擇 Professional 或 Community，新人選 Community 即可，不需要授權。舊版安裝在 `/opt/BurpSuiteCommunity`，安裝程式不會動它，可以自行刪除。
+2. 執行 `sudo ./install.sh`，可以重複執行。它會安裝 Docker、寫入 Docker daemon 的 proxy 設定、建立使用者 `aps`（docker 群組）與 `ops`（已存在的 `ops` 會被移出 docker、sudo、adm 與 lxd 群組）、安裝 `ops` 的防火牆、把 repo 複製到 `/opt/challsmith`（`frontend/` 與 `backend/` 會完全同步，repo 刪掉的檔案在那裡也會刪掉）、啟動 compose 專案、由 api build 並推送 scenario，最後安裝 PortSwigger 最新版的 Burp Suite Desktop，重新執行時 PortSwigger 有新版才會更新，否則略過下載。PortSwigger 下載時不提供 checksum，所以安裝檔不會驗證。第一次開啟時，Burp 會讓使用者選擇 Professional 或 Community，新人選 Community 即可，不需要授權。
 3. 設定密碼：`sudo passwd aps` 與 `sudo passwd ops`。
 4. 開啟 `http://127.0.0.1:8000`，用管理者帳號登入 CTFd（密碼見步驟 1）。web app 在 `http://127.0.0.1:3000`，帳密是 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD`。
 
 預設不限制 mana：`CM_MANA_TOTAL=0` 時 CTFd plugin 會忽略 mana，新人可以同時開任意數量題目的 instance。web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 設為正整數時才有作用，此時同一位使用者所有執行中 instance 的 mana 總和不能超過它。既有的安裝是從舊範例複製了 `CM_MANA_TOTAL=5`，請在 `challsmith.env` 改成 `0` 並重新執行 `sudo ./install.sh` 來解除限制。
-
-如果 `challsmith.env` 裡還留著舊範例的 Burp Suite Community 下載網址 `BURP_DOWNLOAD_URL`（`product=community` 那一行），安裝程式會忽略它並改用固定的預設網址，偵測得到舊那一行時會顯示提示（沒有加引號的那一行，讀檔時會在 `&` 被截斷，本來就等於沒設定，所以不會有提示）；把那一行刪掉最保險。
 
 如果在 CTFd 裡改了管理者密碼，要把 `/opt/challsmith/challsmith.env` 的 `CTFD_ADMIN_PASSWORD` 一併改掉，再重新執行 `sudo ./install.sh`，否則 web app 會連不上 CTFd。在 web app 推出之前安裝的環境，會留下過時的 `/opt/challsmith/api` 目錄，安裝程式不會刪除它，可以自行手動移除。
 
@@ -58,11 +56,11 @@ Ubuntu 26.04 VM
 
 | 設定 | 用途 |
 |---|---|
-| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
+| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、Burp Suite 的下載、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
 
 由 api build scenario 時使用 `NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB`（見下文），沒有設定時使用官方的 Go proxy。使用 Nexus 時，build scenario 的過程不需要連到 `storage.googleapis.com`（公開的 proxy 會把部分 module 轉址到那裡，Nexus 不會）。build 以 `CGO_ENABLED=0`、`GOOS=linux` 與 `GOTOOLCHAIN=local` 執行，Go 不會下載 toolchain，所以 `go.mod` 比 `golang:1.27-alpine` image 新時，build 會直接失敗。只有在開發用 VM 上（不屬於安裝流程），本機的 `go` 若比 `go.mod` 舊，執行 `go test` 會下載 toolchain，這個下載同樣會連到 `storage.googleapis.com`，請改用下方的 golang 容器。
 
-舊版的 `GOPROXY`、`GOSUMDB`、`DOCKER_REGISTRY_MIRROR`、`ORAS_TARBALL` 與 `ORAS_CHECKSUMS` 已不再讀取，仍有設定時安裝程式會提出警告。以前用 `DOCKER_REGISTRY_MIRROR` 安裝過的環境，`/etc/docker/daemon.json` 裡會留著 `registry-mirrors`（原始檔案在 `daemon.json.bak`），mirror 已經不存在時請自行移除。
+舊版的 `GOPROXY`、`GOSUMDB`、`DOCKER_REGISTRY_MIRROR`、`ORAS_TARBALL`、`ORAS_CHECKSUMS`、`BURP_VERSION`、`BURP_DOWNLOAD_URL` 與 `BURP_SHA256` 已不再讀取，仍有設定時安裝程式會提出警告。以前用 `DOCKER_REGISTRY_MIRROR` 安裝過的環境，`/etc/docker/daemon.json` 裡會留著 `registry-mirrors`（原始檔案在 `daemon.json.bak`），mirror 已經不存在時請自行移除。
 
 proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有 proxy 變數設為空值，scenario 也對題目容器做同樣的事），因此題目 instance 無法連到公司 proxy，也不會被導向 proxy。
 
