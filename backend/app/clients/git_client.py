@@ -11,8 +11,8 @@ TIMEOUT = 120
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 _PUSH_HINT = "push failed; use the backup archive (GET /backup) to move the challenges instead."
 _SCRATCH = "refs/challsmith/export"  # fast-import needs a ref; only a changed tree moves the branch
-# a .git segment (any case) or a control character: git must not or cannot store the path
-_UNSTORABLE = re.compile(r"(^|/)\.git(/|$)|[\x00-\x1f\x7f]", re.IGNORECASE)
+# a .git segment, its NTFS/HFS aliases (any case, trailing dots or spaces), or a control character
+_UNSTORABLE = re.compile(r"(^|/)(\.git|git~1)[. ]*(/|$)|[\x00-\x1f\x7f]", re.IGNORECASE)
 _ASKPASS = '#!/bin/sh\ncase "$1" in\n  Username*) printf "%s\\n" "$CS_GIT_USERNAME" ;;\n  *) printf "%s\\n" "$CS_GIT_TOKEN" ;;\nesac\n'
 
 
@@ -96,6 +96,8 @@ class GitRepo:
     def _init(self) -> None:
         if not (self.workdir / ".git").exists():
             self._run("init", "-q")
+        # an old install's checkout left an index, maybe with gitlinks of challenge .git folders; nothing needs it now
+        (self.workdir / ".git/index").unlink(missing_ok=True)
         self._run("symbolic-ref", "HEAD", f"refs/heads/{self.branch}")
         if self._run("remote", "get-url", "origin", check=False).returncode == 0:
             self._run("remote", "set-url", "origin", self.s["remote_url"])
@@ -109,7 +111,9 @@ class GitRepo:
                 # drop the tracking ref of an earlier fetch so read_tree cannot serve stale content
                 self._run("update-ref", "-d", f"refs/remotes/origin/{self.branch}", check=False)
                 return False
-            self._run("fetch", "-q", "origin", f"+refs/heads/{self.branch}:refs/remotes/origin/{self.branch}")
+            # on-demand recursion would run git inside a .git an old checkout left in the work tree
+            self._run("fetch", "-q", "--no-recurse-submodules", "origin",
+                      f"+refs/heads/{self.branch}:refs/remotes/origin/{self.branch}")
             return True
 
     def read_tree(self) -> dict[str, dict[str, bytes]]:
@@ -118,29 +122,40 @@ class GitRepo:
             if self._run("rev-parse", "--verify", "-q", ref, check=False).returncode != 0:
                 return {}
             self.invalid = {}
-            listing = self._run("ls-tree", "-r", "-z", ref, "--", f"{d}/").stdout
-            slugs = set()
+            listing = self._run("ls-tree", "-r", "-z", "-l", ref, "--", f"{d}/").stdout
+            blobs = []  # (slug, relpath, sha, size)
             for entry in filter(None, listing.split(b"\0")):
-                meta, _, path = entry.decode(errors="replace").partition("	")
+                meta, _, path = entry.decode(errors="replace").partition("\t")
                 parts = path.removeprefix(d + "/").split("/", 1)
                 if len(parts) != 2:
                     continue  # a file directly under dir, not a challenge folder
-                slugs.add(parts[0])
-                if meta.split()[0] not in ("100644", "100755"):
+                mode, _, sha, size = meta.split()
+                if mode not in ("100644", "100755"):
                     self.invalid[parts[0]] = f"unsupported entry (symlink or submodule): {path}"
-            good = sorted(slugs - set(self.invalid))
-            if not good:
-                return {}
-            tar = self._run("archive", "--format=tar.gz", ref, "--", *[f"{d}/{x}" for x in good]).stdout
-            try:
-                files = archive_util.extract_tar_gz(tar)
-            except ValueError as e:
-                raise GitError(f"unusable repository content: {e}")
+                else:
+                    blobs.append((parts[0], parts[1], sha, int(size)))
+            blobs = [b for b in blobs if b[0] not in self.invalid]
+            if len(blobs) > archive_util.MAX_MEMBERS:
+                raise GitError("unusable repository content: too many files")
+            if sum(b[3] for b in blobs) > archive_util.MAX_TOTAL:
+                raise GitError("unusable repository content: too large")
+            # blobs as stored: git archive would apply export-ignore and export-subst from a challenge's .gitattributes
+            data = self._run("cat-file", "--batch", input=b"".join(f"{b[2]}\n".encode() for b in blobs)).stdout
             out: dict[str, dict[str, bytes]] = {}
-            for path, data in files.items():
-                parts = path.removeprefix(d + "/").split("/", 1)
-                if path.startswith(d + "/") and len(parts) == 2:
-                    out.setdefault(parts[0], {})[parts[1]] = data
+            pos = 0
+            for slug, rel, sha, size in blobs:
+                head = f"{sha} blob {size}\n".encode()
+                if not data.startswith(head, pos):
+                    raise GitError(f"unusable repository content: cannot read {d}/{slug}/{rel}")
+                try:
+                    rel = challenge_schema.safe_relpath(rel, limits=False)  # limits apply per slug in from_folder
+                except ValueError as e:
+                    raise GitError(f"unusable repository content: {e}")
+                if rel in out.setdefault(slug, {}):
+                    raise GitError(f"unusable repository content: duplicate path {d}/{slug}/{rel}")
+                pos += len(head)
+                out[slug][rel] = data[pos:pos + size]
+                pos += size + 1  # the newline after each object
             return out
 
     def commit_and_push(self, folders: dict[str, dict[str, bytes]], message: str, push: bool,
@@ -167,7 +182,8 @@ class GitRepo:
         stream += [f"D {d}/{slug}\n".encode() for slug in sorted({*remove, *folders})]
         for slug, folder in folders.items():
             for rel, data in folder.items():  # never starts with a quote or holds a newline, so no quoting needed
-                stream.append(b"M 100644 inline %s\ndata %d\n%s\n" % (f"{d}/{slug}/{rel}".encode(), len(data), data))
+                head = b"M 100644 inline %s\ndata %d\n" % (f"{d}/{slug}/{rel}".encode(), len(data))
+                stream += [head, data, b"\n"]  # the content as is, not copied into a formatted string
         self._run("fast-import", "--quiet", "--force", input=b"".join(stream))
         if self._run("diff-tree", "--quiet", "--root", _SCRATCH, check=False).returncode == 0:  # same tree as the remote
             return {"commit": None, "pushed": False, "error": None, "skipped": skipped}

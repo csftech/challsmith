@@ -107,7 +107,8 @@ def git_export(db: Session, push: bool) -> dict:
     if result["error"] is None and (result["pushed"] or result["commit"] is None):
         skipped = set(result["skipped"])
         for slug, folder in folders.items():
-            # the base is what git holds: with files skipped, a git import sees db_changed and never drops them
+            # the base is what git holds: with files skipped, a git import sees db_changed (or conflict), never
+            # source_changed, so they go only if the git version is picked in a conflict
             exported = {p: b for p, b in folder.items() if f"{slug}/{p}" not in skipped}
             challenge_repository.update_by_slug(db, slug, {"sync_hash": _hash_of_folder(exported)})
         challenge_service.clear_git_removals(db, removals)  # only what was exported; a rename made meanwhile stays queued

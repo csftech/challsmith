@@ -502,7 +502,8 @@ def test_preview_rejects_file_folder_clash_per_slug(api, db):
 
 # ---- export without a work tree; paths git cannot store are skipped ----
 
-LEGACY = {"shared/a": b"1", "shared/a/b": b"2", "shared/c\rd": b"3"}
+LEGACY = {"shared/a": b"1", "shared/a/b": b"2", "shared/c\rd": b"3",  # a clash and a control character
+          "git~1/x": b"4", ".GIT./x": b"5", ".git /x": b"6"}  # NTFS/HFS aliases of .git
 
 
 def git_in(cwd, *args):
@@ -570,7 +571,7 @@ def test_export_skips_legacy_clash_and_control_chars(api, db, tmp_path):
     configure(api, remote)
     r = export(api)
     assert r["error"] is None and r["pushed"] is True, r
-    assert r["skipped"] == ["c1/shared/a", "c1/shared/a/b", "c1/shared/c\rd"]
+    assert r["skipped"] == sorted(f"c1/{p}" for p in LEGACY)
     assert remote_paths(remote) == sorted(f"challenges/c1/{p}" for p in clean)
 
 

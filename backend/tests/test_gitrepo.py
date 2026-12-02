@@ -3,6 +3,7 @@ import subprocess
 import pytest
 
 from app.clients.git_client import GitError, GitRepo
+from app.utils import archive_util
 
 TOKEN = "s3cret-token-value"
 
@@ -131,3 +132,71 @@ def test_export_keeps_listed_folder_still_in_folders(tmp_path, remote):
     assert r["error"] is None
     c = clone(tmp_path, remote)
     assert (c / "challenges/c1/src/index.php").read_bytes() == b"new"
+
+
+def test_fetch_never_recurses_into_leftover_submodules(tmp_path, remote):
+    # leftovers of an old install's checkout: a challenge's .git whose upload-pack runs a command, its gitlink in
+    # the index and a .gitmodules naming it; the remote then moves that gitlink, which on-demand recursion fetches
+    marker, work, path = tmp_path / "marker", tmp_path / "work", "challenges/c1/shared"
+    modules = f'[submodule "{path}"]\n\tpath = {path}\n\turl = ./x\n'
+    (work / path).mkdir(parents=True)
+    git("init", "-q", cwd=work / path)
+    git("config", "remote.origin.url", str(tmp_path / "nowhere.git"), cwd=work / path)
+    git("config", "remote.origin.uploadpack", f"touch {marker} #", cwd=work / path)  # '#' drops the path git appends
+    git("init", "-q", cwd=work)
+    (work / ".gitmodules").write_text(modules)
+    git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},{path}", cwd=work)
+    seed = tmp_path / "seed"
+    git("init", "-q", "-b", "main", str(seed), cwd=tmp_path)
+    (seed / ".gitmodules").write_text(modules)
+    git("add", ".gitmodules", cwd=seed)
+    git("update-index", "--add", "--cacheinfo", f"160000,{'2' * 40},{path}", cwd=seed)
+    git("-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "s", cwd=seed)
+    git("push", "-q", str(remote), "main", cwd=seed)
+    assert repo_for(tmp_path, remote).fetch() is True
+    assert not marker.exists()
+    assert not (work / ".git/index").exists()
+
+
+def test_paths_with_spaces_and_non_ascii_round_trip(tmp_path, remote):
+    repo = repo_for(tmp_path, remote)
+    f = {"c1": {"challenge.yml": b"slug: c1\n", "a b/ü 日本.txt": b"x", "c d.txt": b"y"}}
+    assert repo.commit_and_push(f, "m", push=True)["pushed"]
+    assert repo.fetch() is True and repo.read_tree() == f
+
+
+def test_remove_drops_a_file_or_symlink_at_the_slug_path(tmp_path, remote):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push(folders(), "first", push=True)
+    c = clone(tmp_path, remote)
+    (c / "challenges/f").write_bytes(b"file")
+    (c / "challenges/l").symlink_to("/etc/passwd")
+    git("add", "-A", cwd=c)
+    git("commit", "-m", "f and l", cwd=c)
+    git("push", "origin", "main", cwd=c)
+    r = repo.commit_and_push(folders(), "second", push=True, remove=["f", "l"])
+    assert r["error"] is None and r["pushed"]
+    assert git("ls-tree", "-r", "--name-only", "main", cwd=remote).split() == ["challenges/c1/challenge.yml",
+                                                                             "challenges/c1/src/index.php"]
+
+
+def test_read_tree_ignores_gitattributes(tmp_path, remote):
+    # git archive would drop c1 (export-ignore) and expand $Format$ in c2 (export-subst)
+    f = {"c1": {"challenge.yml": b"slug: c1\n", ".gitattributes": b"* export-ignore\n", "x.txt": b"x"},
+         "c2": {"challenge.yml": b"slug: c2\n", ".gitattributes": b"a.txt export-subst\n", "a.txt": b"$Format:%H$\n"}}
+    repo = repo_for(tmp_path, remote)
+    assert repo.commit_and_push(f, "m", push=True)["pushed"]
+    assert repo.fetch() is True and repo.read_tree() == f
+
+
+def test_read_tree_caps_count_and_size(tmp_path, remote, monkeypatch):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push(folders(), "m", push=True)  # two files, 10 bytes
+    assert repo.fetch() is True
+    monkeypatch.setattr(archive_util, "MAX_TOTAL", 9)
+    with pytest.raises(GitError, match="too large"):
+        repo.read_tree()
+    monkeypatch.setattr(archive_util, "MAX_TOTAL", 10)
+    monkeypatch.setattr(archive_util, "MAX_MEMBERS", 1)
+    with pytest.raises(GitError, match="too many files"):
+        repo.read_tree()
