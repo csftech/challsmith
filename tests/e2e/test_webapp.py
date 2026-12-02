@@ -42,7 +42,8 @@ def test_multi_template_publish(web, admin, new_challenge, register_user):
     tags = requests.get("http://127.0.0.1:5000/v2/challsmith/mirror/nginx/tags/list", timeout=30).json()["tags"]
     assert "1.30-alpine" in tags
     # the template's own files must be readable by php-fpm (build-context modes), before we replace any
-    get_until(start_instance(register_user("dave"), cid) + "/", "Replace this page")
+    dave = start_instance(register_user("dave"), cid)
+    get_until(dave + "/", "Replace this page")
     put_file(web, slug, "shared/app/index.php", "<?php echo getenv('FLAG');")
     put_file(web, slug, "shared/app/s.css", "body{}")
     assert published(web, admin, slug)["id"] == cid
@@ -50,6 +51,7 @@ def test_multi_template_publish(web, admin, new_challenge, register_user):
     url = start_instance(user, cid)
     assert submit(user, cid, flag_of(url)) == "correct"
     get_until(url + "/s.css", "body{}")
+    get_until(dave + "/s.css", "body{}")  # the running instance sees the new content too
     css = requests.get(url + "/s.css", timeout=30)
     assert css.status_code == 200 and "text/css" in css.headers["Content-Type"]
 

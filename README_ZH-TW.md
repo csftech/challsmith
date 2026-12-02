@@ -93,6 +93,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 1. 建立：填入 slug（小寫字母、數字與 `-`，最長 48 個字元）、名稱並選一個範本，app 會用範本的檔案建立題目。
 2. 編輯：修改題目的設定（分類、標籤、說明、分數、flag、protocol、資源上限、服務）與檔案。檔案放在 `services/<service>/` 底下，沒有設定 `image` 的服務會用它的 `Dockerfile` build。可以直接在瀏覽器編輯檔案，也可以把檔案或 `.zip` 上傳到服務的資料夾。換行符號混用或只有 CR 的檔案，以及不是 UTF-8 的檔案，在編輯器裡是唯讀的，請上傳新檔案來取代。
    多個服務都需要的檔案放在 `shared/`。在需要的服務勾選「共用資料夾」，build 時就會拿到整份 `shared/`（例如 `COPY shared/app/ /app/`）。只有用自己的 `Dockerfile` build 的服務能勾選。可以上傳到服務的資料夾，也可以上傳到共用資料夾。
+   服務也可以在執行時掛載另一個服務的資料夾。在編輯頁設定「掛載」，或在 `challenge.yml` 寫 `mount: php:/app`（來源服務、冒號、絕對路徑）。內容只放在來源服務的 image，掛載的服務會在該路徑以唯讀方式看到。只有多容器題目能用，一個服務只能掛一個來源，來源本身不能再掛載其他服務（不能串接）。每個 instance 各有一份，刪除 instance 時會一併刪除。來源在執行時寫入的檔案（例如 PHP 上傳的檔案），掛載的服務也看得到；為此，來源的 Dockerfile 要把該資料夾的擁有者改成執行的使用者（例如 `RUN chown www-data /app`）。來源 image 在該路徑沒有內容時，掛載的資料夾一開始是空的。共用資料夾是在 build 時讓每個服務各拿一份，掛載則是在執行時共用同一個資料夾，兩者不同。
    檔案列表是一棵樹。點資料夾會展開或收合它，同時選取它，勾選方塊可以一次選多個項目，上方的篩選欄可以縮小列表。工具列會對已勾選的項目（沒有勾選時是選取的那一行）改名或搬移、搬移到資料夾、複製、下載（單一檔案直接下載，其他打包成 `.zip`）與刪除。也可以把項目拖曳到資料夾來搬移，或把桌面上的檔案拖曳到資料夾來上傳。搬移或複製的目標已經存在時，系統會先詢問是否覆蓋。
 3. 發佈：app 會 build 各服務的 image 並推到 `localhost:5000`，然後建立 CTFd 題目，如果之前發佈過，就更新同一個題目。使用官方 image 的服務（例如 `mariadb:11`）會複製到 `localhost:5000/challsmith/mirror/<名稱>:<tag>`。
    發佈時 build context 裡的檔案權限是 `0644`、資料夾是 `0755`，所以腳本要用 `sh script` 執行，或在 `Dockerfile` 裡 `chmod +x`。
@@ -112,7 +113,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 | 範本 | scenario | 內容 |
 |---|---|---|
 | `php` | single | PHP 8.6 內建 web server，單一 container |
-| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container。網站放在 `shared/app/`，資料庫第一次啟動時執行的 SQL 放在 `shared/db/`。兩個子資料夾都至少要留一個檔案，否則 build 會失敗。nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓玩家看到的內容。每個 container 在 build image 時都會各拿到一份 `shared/app/`，因此 PHP 在執行時寫入的檔案（例如上傳的檔案）只存在於 php container，nginx 無法提供 |
+| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container。網站放在 `shared/app/`，資料庫第一次啟動時執行的 SQL 放在 `shared/db/`。兩個子資料夾都至少要留一個檔案，否則 build 會失敗。nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓玩家看到的內容。網站只放在 php 的 image，nginx 在執行時以唯讀方式掛載 php 的 `/app`，因此 PHP 在執行時寫入的檔案（例如上傳的檔案）nginx 也能提供 |
 | `python-flask` | single | Python 3.15 與 Flask web app，單一 container |
 | `node-nextjs` | single | Node.js 26 上的 Next.js 16 App Router app，單一 container |
 | `tcp` | single | 以 socat 提供的 TCP 服務，單一 container，分類為 Pwn |
@@ -247,7 +248,7 @@ scenario 的單元測試，在 build 用的同一個 container image 裡執行�
 docker run --rm -v "$PWD/infra/scenarios:/src" -w /src golang:1.27-alpine go test ./...
 ```
 
-端對端測試在已安裝的 VM 上以 `aps` 執行，會先 build 並推送 `tests/e2e/fixtures/` 的 image，透過 CTFd API 建立 instance，並操作 3000 port 的 web app（建立、編輯、發佈、重新發佈、build 失敗、登入與 Origin 檢查、備份與匯入預覽，以及拖拉順序會寫到 CTFd 的 `position` 與新人的題目列表）。執行程式會從 `challsmith.env` 讀取 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD`。清理測試會刪除所有新人與 web session，所以最後才以獨立的 pytest 執行，之後執行程式會檢查是否還有 `challenge-*` container 殘留：
+端對端測試在已安裝的 VM 上以 `aps` 執行，會先 build 並推送 `tests/e2e/fixtures/` 的 image，透過 CTFd API 建立 instance，並操作 3000 port 的 web app（建立、編輯、發佈、重新發佈、build 失敗、登入與 Origin 檢查、備份與匯入預覽，以及拖拉順序會寫到 CTFd 的 `position` 與新人的題目列表）。執行程式會從 `challsmith.env` 讀取 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD`。清理測試會刪除所有新人與 web session，所以最後才以獨立的 pytest 執行，之後執行程式會檢查是否還有 `challenge-*` container 與 volume 殘留：
 
 ```
 tests/e2e/run.sh

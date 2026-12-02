@@ -7,6 +7,7 @@ fail=0
 net=cs-smoke-$sfx
 cleanup() {
   docker ps -aq --filter "label=cs-smoke=$sfx" | xargs -r docker rm -f >/dev/null 2>&1
+  docker volume ls -q --filter "label=cs-smoke=$sfx" | xargs -r docker volume rm -f >/dev/null 2>&1
   docker network rm "$net" >/dev/null 2>&1
   docker images -q --filter "label=cs-smoke=$sfx" | xargs -r docker rmi -f >/dev/null 2>&1
   rm -rf "$sec" "$ctxs"
@@ -69,8 +70,11 @@ extra='echo "body{}" > "$ctx/shared/app/smoke.css"; mkdir "$ctx/shared/app/sub";
 if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; then
   db=cs-smoke-nx-db-$sfx
   run "$db" "cs-smoke-nginx-php-db-db:$sfx" --network-alias db -e MARIADB_ROOT_PASSWORD=change-me -e MARIADB_DATABASE=app
-  run cs-smoke-nx-php-$sfx "cs-smoke-nginx-php-db-php:$sfx" --network-alias php -e FLAG='APS{smoke}' -e DB_PASSWORD=change-me
-  run cs-smoke-nx-web-$sfx "cs-smoke-nginx-php-db-web:$sfx" --network-alias web -e FLAG='APS{smoke}'
+  vol=cs-smoke-nx-vol-$sfx
+  docker volume create --label "cs-smoke=$sfx" "$vol" >/dev/null
+  # php first: Docker copies the php image's /app into the empty volume on its first mount
+  run cs-smoke-nx-php-$sfx "cs-smoke-nginx-php-db-php:$sfx" --network-alias php -v "$vol:/app" -e FLAG='APS{smoke}' -e DB_PASSWORD=change-me
+  run cs-smoke-nx-web-$sfx "cs-smoke-nginx-php-db-web:$sfx" --network-alias web -v "$vol:/app:ro" -e FLAG='APS{smoke}'
   wait_for 60 probe "http://web/" && ok "nginx-php-db responds 200" || { bad "nginx-php-db responds 200"; docker logs cs-smoke-nx-web-$sfx 2>&1 | tail -5; }
   probe -I http://web/smoke.css | grep -qi '^content-type: text/css' && ok "nginx-php-db serves css" || bad "nginx-php-db serves css"
   [ "$(probe http://web/sub/two.php)" = "two-2" ] && ok "nginx-php-db runs sub/two.php" || bad "nginx-php-db runs sub/two.php"
@@ -78,6 +82,10 @@ if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; th
     [ "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s --max-time 3 -o /dev/null -w '%{http_code}' "http://web/$u")" = 404 ] && ok "nginx-php-db 404 /$u" || bad "nginx-php-db 404 /$u"
   done
   [ "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s --max-time 3 -I http://web/sub | tr -d '' | grep -i '^location:' | cut -d' ' -f2)" = /sub/ ] && ok "nginx-php-db redirect keeps relative /sub/" || bad "nginx-php-db redirect keeps relative /sub/"
+  [ -z "$(docker run --rm --label "cs-smoke=$sfx" --entrypoint sh "cs-smoke-nginx-php-db-web:$sfx" -c 'ls -A /app 2>/dev/null')" ] && ok "nginx-php-db web image has no site copy" || bad "nginx-php-db web image has no site copy"
+  docker exec cs-smoke-nx-php-$sfx sh -c 'echo runtime-ok > /app/rt.txt'
+  [ "$(probe http://web/rt.txt)" = runtime-ok ] && ok "nginx-php-db web sees files php writes at runtime" || bad "nginx-php-db web sees files php writes at runtime"
+  docker exec cs-smoke-nx-web-$sfx touch /app/x >/dev/null 2>&1 && bad "nginx-php-db web mount is read-only" || ok "nginx-php-db web mount is read-only"
   tables() { docker exec "$db" mariadb -uroot -pchange-me app -e 'SHOW TABLES' | grep -qx notes; }
   wait_for 60 tables && ok "nginx-php-db db has notes" || bad "nginx-php-db db has notes"
 else bad "nginx-php-db build"; fi
