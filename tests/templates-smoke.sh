@@ -74,7 +74,7 @@ if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; th
   docker volume create --label "cs-smoke=$sfx" "$vol" >/dev/null
   # php first: Docker copies the php image's /app into the empty volume on its first mount
   run cs-smoke-nx-php-$sfx "cs-smoke-nginx-php-db-php:$sfx" --network-alias php -v "$vol:/app" -e FLAG='APS{smoke}' -e DB_PASSWORD=change-me
-  run cs-smoke-nx-web-$sfx "cs-smoke-nginx-php-db-web:$sfx" --network-alias web -v "$vol:/app:ro" -e FLAG='APS{smoke}'
+  run cs-smoke-nx-web-$sfx "cs-smoke-nginx-php-db-web:$sfx" --network-alias web --mount "type=volume,src=$vol,dst=/app,readonly,volume-nocopy" -e FLAG='APS{smoke}'
   wait_for 60 probe "http://web/" && ok "nginx-php-db responds 200" || { bad "nginx-php-db responds 200"; docker logs cs-smoke-nx-web-$sfx 2>&1 | tail -5; }
   probe -I http://web/smoke.css | grep -qi '^content-type: text/css' && ok "nginx-php-db serves css" || bad "nginx-php-db serves css"
   [ "$(probe http://web/sub/two.php)" = "two-2" ] && ok "nginx-php-db runs sub/two.php" || bad "nginx-php-db runs sub/two.php"

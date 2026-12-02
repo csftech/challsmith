@@ -218,20 +218,33 @@ func TestMultiMountSharesOneVolume(t *testing.T) {
 	name := "challenge-" + identity + "-php-" + h
 	assert.Equal(t, name, vols[0].in["name"].StringValue())
 	require.Len(t, containers(m), 4)
-	for _, svc := range []string{"php", "web", "cache"} {
+	isTrue := func(v resource.PropertyValue) bool { return v.IsBool() && v.BoolValue() }
+	// only the source writes, and only its image fills the volume
+	php := container(m, "php")
+	require.True(t, php.in["volumes"].IsArray())
+	vs := php.in["volumes"].ArrayValue()
+	require.Len(t, vs, 1)
+	v := vs[0].ObjectValue()
+	assert.Equal(t, name, v["volumeName"].StringValue())
+	assert.Equal(t, "/app", v["containerPath"].StringValue())
+	assert.False(t, isTrue(v["readOnly"]))
+	assert.False(t, php.in.HasValue("mounts"))
+	assert.True(t, dependsOn(php, vols[0].name))
+	for _, svc := range []string{"web", "cache"} {
 		c := container(m, svc)
-		require.True(t, c.in["volumes"].IsArray(), svc)
-		vs := c.in["volumes"].ArrayValue()
-		require.Len(t, vs, 1, svc)
-		v := vs[0].ObjectValue()
-		assert.Equal(t, name, v["volumeName"].StringValue(), svc)
-		assert.Equal(t, "/app", v["containerPath"].StringValue(), svc)
-		readOnly := v["readOnly"].IsBool() && v["readOnly"].BoolValue()
-		assert.Equal(t, svc != "php", readOnly, svc) // only the source writes
+		assert.False(t, c.in.HasValue("volumes"), svc)
+		require.True(t, c.in["mounts"].IsArray(), svc)
+		ms := c.in["mounts"].ArrayValue()
+		require.Len(t, ms, 1, svc)
+		mt := ms[0].ObjectValue()
+		assert.Equal(t, "volume", mt["type"].StringValue(), svc)
+		assert.Equal(t, name, mt["source"].StringValue(), svc)
+		assert.Equal(t, "/app", mt["target"].StringValue(), svc)
+		assert.True(t, isTrue(mt["readOnly"]), svc)
+		require.True(t, mt["volumeOptions"].IsObject(), svc)
+		assert.True(t, isTrue(mt["volumeOptions"].ObjectValue()["noCopy"]), svc)
 		assert.True(t, dependsOn(c, vols[0].name), svc)
-		if svc != "php" {
-			assert.True(t, dependsOn(c, "container-php"), svc)
-		}
+		assert.True(t, dependsOn(c, "container-php"), svc)
 	}
 	assert.False(t, container(m, "db").in.HasValue("volumes"))
 }
@@ -269,5 +282,6 @@ func TestMultiNoMountNoVolume(t *testing.T) {
 	assert.Empty(t, volumes(m))
 	for _, c := range containers(m) {
 		assert.False(t, c.in.HasValue("volumes"), c.name)
+		assert.False(t, c.in.HasValue("mounts"), c.name)
 	}
 }

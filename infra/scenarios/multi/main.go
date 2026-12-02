@@ -99,10 +99,13 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 			}
 			copts := opts
 			if m := s.Mount; m != nil {
-				args.Volumes = docker.ContainerVolumeArray{&docker.ContainerVolumeArgs{
-					ContainerPath: pulumi.String(m.Path),
-					VolumeName:    vols[m.From][m.Path].Name,
+				// NoCopy: only the source fills the volume; Docker copying this image into it would race the running source.
+				args.Mounts = docker.ContainerMountArray{&docker.ContainerMountArgs{
+					Type:          pulumi.String("volume"),
+					Source:        vols[m.From][m.Path].Name,
+					Target:        pulumi.String(m.Path),
 					ReadOnly:      pulumi.Bool(true),
+					VolumeOptions: &docker.ContainerMountVolumeOptionsArgs{NoCopy: pulumi.Bool(true)},
 				}}
 				copts = append(slices.Clone(opts), pulumi.DependsOn([]pulumi.Resource{byName[m.From]}))
 			} else if paths := slices.Sorted(maps.Keys(vols[s.Name])); len(paths) > 0 {
