@@ -1,7 +1,7 @@
 """Pre-release cleanup. Runs in its own pytest invocation, last: it deletes every non-admin user and all web sessions."""
 import secrets
 
-from conftest import CTFD, WEB, check, nonce, start_instance, web_login
+from conftest import CTFD, JSON, WEB, check, nonce, start_instance, web_login
 import requests
 
 SCENARIO = "registry:5000/challsmith/scenarios/single:v1"
@@ -24,6 +24,6 @@ def test_cleanup(admin, create_challenge):
     out = check(web.post(f"{WEB}/api/cleanup", json={"confirm": "CLEANUP"}, timeout=300))
     assert out["instances"] >= 1 and out["users"] >= 1
 
-    found = check(admin.get(CTFD + "/api/v1/users", params={"q": name, "field": "name"}))["data"]
+    found = check(admin.get(CTFD + "/api/v1/users", params={"q": name, "field": "name"}, headers=JSON))["data"]
     assert not found
     assert web.get(f"{WEB}/api/challenges").status_code == 401
