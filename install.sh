@@ -230,39 +230,26 @@ fi
 dc exec -T api python -u -m app.cli.scenarios \
   || { echo "Building the scenarios failed (see the output above), aborting." >&2; exit 1; }
 
-# 10. Burp Suite (merged Professional/Community installer; runs as Community without a licence)
-# verify_sha256 <file> <expected sha256 | "">: empty expected = warn and skip; mismatch aborts.
-verify_sha256() {
-  local f=$1 want=$2 got
-  if [ -z "$want" ]; then echo "WARNING: no BURP_SHA256 for a custom BURP_DOWNLOAD_URL or BURP_VERSION, skipping checksum verification." >&2; return 0; fi
-  got="$(sha256sum "$f" | cut -d' ' -f1)"
-  [ "$want" = "$got" ] || { echo "Checksum mismatch for Burp Suite (expected '$want', got $got), aborting." >&2; exit 1; }
-}
-# challsmith.env files copied from the old example pin the Community download URL: treat it as unset
-# shortcut: only the quoted old line is detected; an unquoted one is cut at the & when sourced, so it is already unset (no notice), fine unless the URL form changes
-case "${BURP_DOWNLOAD_URL:-}" in
-  "https://portswigger.net/burp/releases/download?product=community&type=Linux")
-    echo "Ignoring the old Burp Suite Community BURP_DOWNLOAD_URL in challsmith.env, using the pinned default."
-    BURP_DOWNLOAD_URL= ;;
-esac
+# 10. Burp Suite Desktop: one installer for Professional and Community; trainees choose Community at first launch.
+# Always the latest release. The download's content-disposition header names the installer, version included,
+# so a re-run reads only the headers and skips the 400+ MB download when that installer is already in place.
+# PortSwigger sends no checksum with the download, so the installer cannot be verified.
 BURP=/opt/BurpSuite
-BURP_DEFAULT_VERSION=2026.11.2
-BURP_VERSION="${BURP_VERSION:-$BURP_DEFAULT_VERSION}"
-if [ -z "${BURP_DOWNLOAD_URL:-}" ] && [ "$BURP_VERSION" = "$BURP_DEFAULT_VERSION" ]; then
-  : "${BURP_SHA256:=9f04ae260f559b7b75fdb0e12c7c82a046767212e35dbbb601e89c25cf4b6d3f}"
-fi
-if [ "$(cat "$BURP/.challsmith-version" 2>/dev/null)" = "$BURP_VERSION" ]; then
-  echo "Burp Suite $BURP_VERSION already installed, skipping."
+BURP_URL="https://portswigger.net/burp/releases/download?product=desktop&type=Linux"
+burp_headers=$(curl -fsSI --retry 3 "$BURP_URL" || true)   # without headers we simply download again
+# e.g. "content-disposition: attachment; filename=burpsuite_linux_v2026_11_3.sh; filename*=UTF-8''..."
+burp_installer=$(printf '%s\n' "$burp_headers" | tr -d '\r"' \
+  | sed -n 's/^content-disposition:.*filename=\([^;]*\).*/\1/Ip')
+if [ -n "$burp_installer" ] && [ "$(cat "$BURP/.challsmith-version" 2>/dev/null)" = "$burp_installer" ]; then
+  echo "Burp Suite is up to date ($burp_installer), skipping."
 else
-  curl -fsSL --retry 3 -o "$tmp/burp.sh" "${BURP_DOWNLOAD_URL:-https://portswigger.net/burp/releases/download?product=desktop&version=$BURP_VERSION&type=Linux}"
-  verify_sha256 "$tmp/burp.sh" "${BURP_SHA256:-}"
+  curl -fsSL --retry 3 -o "$tmp/burp.sh" "$BURP_URL"
   chmod +x "$tmp/burp.sh"
   rm -rf "$BURP"
   "$tmp/burp.sh" -q -dir "$BURP"
-  echo "$BURP_VERSION" > "$BURP/.challsmith-version"
-  echo "Burp Suite $BURP_VERSION installed."
+  echo "$burp_installer" > "$BURP/.challsmith-version"
+  echo "Burp Suite installed (${burp_installer:-latest release})."
 fi
-rm -f /usr/share/applications/burpsuite-community.desktop
 cat > /usr/share/applications/burpsuite.desktop <<DESK
 [Desktop Entry]
 Type=Application
