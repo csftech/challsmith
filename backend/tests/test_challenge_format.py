@@ -24,6 +24,20 @@ services:
 visible: true
 """.encode()
 
+MULTI = """slug: mounted
+name: mounted
+category: Web
+value: 100
+scenario: multi
+flag: f
+services:
+  - name: web
+    port: 80
+    entry: true
+    mount: php:/app
+  - name: php
+""".encode()
+
 
 def test_yaml_roundtrip():
     meta = challenge_schema.parse_challenge_yml(SPEC)
@@ -132,3 +146,38 @@ def test_path_clashes():
     assert pc(["shared/a", "shared/a/b", "shared/a/b/c", "z"]) == ["shared/a", "shared/a/b"]
     assert pc(["b", "a", "a/x", "b/y/z"]) == ["a", "b"]
     assert pc([]) == []
+
+
+def test_mount_roundtrip():
+    meta = challenge_schema.parse_challenge_yml(MULTI)
+    out = challenge_schema.dump_challenge_yml(meta)
+    assert b"mount: php:/app" in out
+    assert challenge_schema.parse_challenge_yml(out) == meta
+
+
+def test_dump_omits_mount_none():
+    assert b"mount" not in challenge_schema.dump_challenge_yml(challenge_schema.parse_challenge_yml(SPEC))
+
+
+@pytest.mark.parametrize("m", ["php:app", "php:/", "php:/a/../b", "php:/a/./b", "php:/app/", "php:/app:ro",
+                               "php:/a b", "php", "PHP:/app", ":/app", "php:/a..b", "php://app"])
+def test_mount_rejects_bad_format(m):
+    with pytest.raises(ValidationError, match="mount"):
+        challenge_schema.ServiceSpec(name="web", mount=m)
+
+
+@pytest.mark.parametrize("case", ["missing source", "self", "chain", "single"])
+def test_mount_rejects_bad_source(case):
+    meta = challenge_schema.parse_challenge_yml(MULTI).model_dump(mode="json")
+    web, php = meta["services"]
+    if case == "missing source":
+        web["mount"] = "nope:/app"
+    elif case == "self":
+        web["mount"] = "web:/app"
+    elif case == "chain":
+        php["mount"] = "web:/app"
+    else:
+        meta |= {"scenario": "single", "services": [web]}
+        web["mount"] = "php:/app"
+    with pytest.raises(ValidationError, match="mount"):
+        challenge_schema.ChallengeMeta.model_validate(meta)

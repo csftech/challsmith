@@ -51,6 +51,9 @@ def build_additional(meta: challenge_schema.ChallengeMeta, images: dict[str, str
             d["entry"] = True
         if svc.env:
             d["env"] = svc.env
+        if svc.mount:
+            source, path = svc.mount.split(":", 1)
+            d["mount"] = {"from": source, "path": path}
         services.append(d)
     return s.scenario_multi, {"services": json.dumps(services), **common}
 

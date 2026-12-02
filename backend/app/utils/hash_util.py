@@ -21,6 +21,8 @@ def content_hash(meta: challenge_schema.ChallengeMeta, files: dict[str, bytes]) 
     for s in d["services"]:
         if not s["shared"]:  # keep hashes of challenges without shared stable
             del s["shared"]
+        if s["mount"] is None:  # same for mount
+            del s["mount"]
     head = json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return _digest(head.encode(), files)
 

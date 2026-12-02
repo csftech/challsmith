@@ -91,6 +91,17 @@ def test_build_additional_single(db):
     )
 
 
+def test_build_additional_mount(db):
+    challenge_service.create_challenge(db, "n", "nginx-php-db", "N")
+    meta = challenge_service.meta_of(db.scalar(select(Challenge)))
+    meta = meta.model_copy(update={"services": [
+        s.model_copy(update={"mount": "php:/app"}) if s.name == "web" else s for s in meta.services]})
+    _, add = publish_service.build_additional(meta, {"web": "r/w:1", "php": "r/p:1", "db": "r/d:1"})
+    svcs = {s["name"]: s for s in json.loads(add["services"])}
+    assert svcs["web"]["mount"] == {"from": "php", "path": "/app"}
+    assert "mount" not in svcs["php"]
+
+
 def test_build_additional_multi(db):
     challenge_service.create_challenge(db, "n", "nginx-php-db", "N")
     meta = challenge_service.meta_of(db.scalar(select(Challenge)))

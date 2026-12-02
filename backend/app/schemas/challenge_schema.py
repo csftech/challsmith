@@ -12,6 +12,7 @@ SERVICE_RE = re.compile(r"^[a-z0-9-]+$")
 IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 RESERVED_SLUGS = {"order"}  # would collide with PUT /challenges/order
 MEMORY_RE = re.compile(r"^\d+[mg]$")
+MOUNT_PATH_RE = re.compile(r"^(?!.*\.\.)(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$")
 MAX_PATH_BYTES = 1024
 MAX_SEGMENT_BYTES = 255
 MAX_DEPTH = 32
@@ -25,6 +26,7 @@ class ServiceSpec(BaseModel):
     image: str | None = None
     env: dict[str, str] = {}
     shared: bool = False
+    mount: str | None = None  # "<service>:<absolute path>", read-only at runtime
 
     @model_validator(mode="after")
     def _shared(self):
@@ -44,6 +46,15 @@ class ServiceSpec(BaseModel):
     def _name(cls, v: str) -> str:
         if not SERVICE_RE.fullmatch(v):
             raise ValueError(f"service name {v!r} must match {SERVICE_RE.pattern}")
+        return v
+
+    @field_validator("mount")
+    @classmethod
+    def _mount(cls, v: str | None) -> str | None:
+        if v is not None:
+            source, _, path = v.partition(":")
+            if not SERVICE_RE.fullmatch(source) or not MOUNT_PATH_RE.fullmatch(path):
+                raise ValueError(f"mount {v!r} must be <service>:<absolute path>, e.g. php:/app")
         return v
 
 
@@ -95,6 +106,17 @@ class ChallengeMeta(BaseModel):
             raise ValueError("services: exactly one entry service with a port is required")
         if self.scenario == "single" and (len(self.services) != 1 or self.services[0].image):
             raise ValueError("services: single scenario needs exactly one service built from a folder")
+        by_name = {s.name: s for s in self.services}
+        for s in self.services:
+            if s.mount is None:
+                continue
+            source = s.mount.split(":", 1)[0]
+            if self.scenario != "multi":
+                raise ValueError(f"service {s.name!r}: mount needs the multi scenario")
+            if source == s.name or source not in by_name:
+                raise ValueError(f"service {s.name!r}: mount source {source!r} must be another service")
+            if by_name[source].mount is not None:
+                raise ValueError(f"service {s.name!r}: mount source {source!r} must not mount anything itself")
         return self
 
 
@@ -110,6 +132,8 @@ def dump_challenge_yml(meta: ChallengeMeta) -> bytes:
             del s["env"]
         if not s["shared"]:
             del s["shared"]
+        if s["mount"] is None:
+            del s["mount"]
     return yaml.safe_dump(d, sort_keys=False, allow_unicode=True, default_flow_style=False).encode()
 
 
