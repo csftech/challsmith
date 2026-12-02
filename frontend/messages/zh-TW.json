@@ -104,6 +104,7 @@
     "invalid_path": "檔案路徑不正確。",
     "file_too_large": "檔案超過大小上限。",
     "archive_too_large": "壓縮檔超過大小上限。",
+    "body_too_large": "請求內容太大。",
     "missing_file_name": "缺少檔案名稱。",
     "invalid_archive": "無法讀取這個壓縮檔。",
     "orphan_files": "有些檔案不屬於任何服務，確認後才能刪除。",

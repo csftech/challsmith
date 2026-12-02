@@ -1,9 +1,11 @@
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from app.core.body_limit import BodyLimit
 from app.core.db import get_engine
 from app.api.deps import require_session
 from app.api.routes import auth, challenges, cleanup, publish, scenarios, sync, templates
@@ -20,6 +22,9 @@ async def lifespan(_):
 
 
 app = FastAPI(title="challsmith", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+# the three routes that take large bodies authenticate first and enforce their own limits
+app.add_middleware(BodyLimit, max_bytes=1024 * 1024, exempt=re.compile(r"^/(challenges/[^/]+/(upload|files/.+)|sync/archive/preview)$"))
 
 
 @app.exception_handler(DomainError)

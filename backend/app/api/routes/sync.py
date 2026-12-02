@@ -42,7 +42,9 @@ async def archive_preview(request: Request, db: Session = Depends(get_session)):
         if not isinstance(file, UploadFile):
             raise HTTPException(422, "file field required")
         data = await run_in_threadpool(file.file.read, sync_service.MAX_UPLOAD + 1)
-    return await run_in_threadpool(sync_service.archive_preview, db, data)
+    result = await run_in_threadpool(sync_service.archive_preview, db, data)
+    await run_in_threadpool(db.rollback)  # don't hold the connection while a slow client reads the response
+    return result
 
 
 @router.post("/sync/apply")
@@ -53,4 +55,5 @@ def apply(body: ApplyBody, db: Session = Depends(get_session)):
 @router.get("/backup")
 def backup(db: Session = Depends(get_session)):
     name, data = sync_service.backup(db)
+    db.rollback()  # don't hold the connection while a slow client reads the body
     return Response(data, media_type="application/gzip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
