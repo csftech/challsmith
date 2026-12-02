@@ -95,6 +95,12 @@ def start_instance(user, challenge_id):
     return data["data"]["connectionInfo"]
 
 
+def instance_url(user, challenge_id):
+    """The user's current connectionInfo for this challenge, or None while there is none."""
+    data = check(user.get(CTFD + "/api/v1/plugins/ctfd-chall-manager/instance", params={"challengeId": challenge_id}))
+    return data.get("data", {}).get("connectionInfo") or None
+
+
 def submit(user, challenge_id, flag):
     r = user.post(CTFD + "/api/v1/challenges/attempt",
                   json={"challenge_id": challenge_id, "submission": flag})
