@@ -277,7 +277,7 @@ def test_git_export_sets_base_and_preview_unchanged(api, db, tmp_path):
     make(api)
     configure(api, bare(tmp_path))
     r = api.post("/sync/git/export", json={"push": True})
-    assert r.status_code == 200 and r.json()["pushed"] is True, r.text
+    assert r.status_code == 200 and r.json()["pushed"] is True and r.json()["skipped"] == [], r.text
     assert sync_hash(db) == folder_hash(folder_of(db))
     assert [i["status"] for i in api.post("/sync/git/preview").json()["items"]] == ["unchanged"]
 
@@ -498,3 +498,89 @@ def test_preview_rejects_file_folder_clash_per_slug(api, db):
     items = {i["slug"]: i for i in archive_preview(api, data).json()["items"]}
     assert items["c1"]["status"] == "invalid" and "shared/x" in items["c1"]["error"]
     assert items["c2"]["status"] == "unchanged"
+
+
+# ---- export without a work tree; paths git cannot store are skipped ----
+
+LEGACY = {"shared/a": b"1", "shared/a/b": b"2", "shared/c\rd": b"3"}
+
+
+def git_in(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True).stdout
+
+
+def remote_paths(remote):
+    return sorted(p.decode() for p in git_in(remote, "ls-tree", "-r", "-z", "--name-only", "main").split(b"\0") if p)
+
+
+def add_files(db, extra, slug="c1"):
+    _, meta, files = challenge_service.load_challenge(db, slug)
+    challenge_service.save_challenge(db, slug, meta, {**files, **extra})  # skips the upload checks, like legacy data
+
+
+def test_export_skips_embedded_git_without_running_it(api, db, tmp_path):
+    emb, proof = tmp_path / "emb", tmp_path / "proof"
+    emb.mkdir()
+    git_in(emb, "init", "-q", "-b", "main")
+    (emb / "f").write_bytes(b"x")
+    git_in(emb, "add", "f")
+    git_in(emb, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "m")
+    git_in(emb, "config", "core.fsmonitor", f"touch {proof} #")  # '#' drops the arguments git appends
+    leaked = {f"shared/.git/{p.relative_to(emb / '.git').as_posix()}": p.read_bytes()
+              for p in (emb / ".git").rglob("*") if p.is_file()}
+    make(api)
+    clean = folder_of(db)
+    add_files(db, leaked)
+    remote = bare(tmp_path)
+    configure(api, remote)
+    r = export(api)
+    assert r["error"] is None and r["pushed"] is True, r
+    assert not proof.exists()
+    assert [p.name for p in (tmp_path / "git").iterdir()] == [".git"]  # nothing written to the work tree
+    assert remote_paths(remote) == sorted(f"challenges/c1/{p}" for p in clean)
+    assert r["skipped"] == sorted(f"c1/{p}" for p in leaked)
+    assert sync_hash(db) == folder_hash(clean)
+
+
+def test_export_ignores_remote_symlink(api, db, tmp_path):
+    outside, seed = tmp_path / "outside", tmp_path / "seed"
+    outside.mkdir()
+    (outside / "keep").write_bytes(b"k")
+    (seed / "challenges").mkdir(parents=True)
+    (seed / "challenges/c1").symlink_to(outside)
+    remote = bare(tmp_path)
+    git_in(seed, "init", "-q", "-b", "main")
+    git_in(seed, "add", "-A")
+    git_in(seed, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "link")
+    git_in(seed, "push", "-q", str(remote), "main")
+    make(api)
+    configure(api, remote)
+    r = export(api)
+    assert r["error"] is None and r["pushed"] is True, r
+    assert [(p.name, p.read_bytes()) for p in outside.iterdir()] == [("keep", b"k")]
+    assert git_in(remote, "ls-tree", "main", "challenges/c1").startswith(b"040000 tree ")
+    assert remote_paths(remote) == sorted(f"challenges/c1/{p}" for p in folder_of(db))
+
+
+def test_export_skips_legacy_clash_and_control_chars(api, db, tmp_path):
+    make(api)
+    clean = folder_of(db)
+    add_files(db, LEGACY)
+    remote = bare(tmp_path)
+    configure(api, remote)
+    r = export(api)
+    assert r["error"] is None and r["pushed"] is True, r
+    assert r["skipped"] == ["c1/shared/a", "c1/shared/a/b", "c1/shared/c\rd"]
+    assert remote_paths(remote) == sorted(f"challenges/c1/{p}" for p in clean)
+
+
+def test_skipped_files_survive_git_import(api, db, tmp_path):
+    make(api)
+    add_files(db, LEGACY)
+    configure(api, bare(tmp_path))
+    assert export(api)["pushed"] is True
+    pv = api.post("/sync/git/preview").json()
+    assert [(i["slug"], i["status"]) for i in pv["items"]] == [("c1", "db_changed")]
+    assert api.post("/sync/apply", json={"preview_id": pv["preview_id"], "decisions": {}}).status_code == 200
+    db.expire_all()
+    assert LEGACY.items() <= challenge_service.load_challenge(db, "c1")[2].items()

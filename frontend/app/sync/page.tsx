@@ -18,7 +18,7 @@ type Git = {
 };
 type Item = { slug: string; status: string; error?: string };
 type Preview = { preview_id: string; items: Item[] };
-type Exported = { commit: string | null; pushed: boolean; error: string | null };
+type Exported = { commit: string | null; pushed: boolean; error: string | null; skipped: string[] };
 
 const STATUS = ["new", "unchanged", "source_changed", "db_changed", "conflict", "invalid", "deleted_here"] as const;
 const FIELDS = ["remote_url", "username", "branch", "dir", "author_name", "author_email"] as const;
@@ -174,6 +174,18 @@ export default function Sync() {
               <p>
                 {t("result", { commit: exp.commit ?? t("noChanges"), push: exp.pushed ? t("pushed") : t("notPushed") })}
               </p>
+              {exp.skipped.length > 0 && (
+                <>
+                  <p>{t("skipped", { n: exp.skipped.length })}</p>
+                  <ul>
+                    {exp.skipped.map((p) => (
+                      <li key={p}>
+                        <code>{p}</code>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
               {exp.error && (
                 <div className="error">
                   {exp.error}

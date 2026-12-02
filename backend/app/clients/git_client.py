@@ -1,15 +1,18 @@
 import os
 import re
-import shutil
 import subprocess
 import threading
 from pathlib import Path
 
+from app.schemas import challenge_schema
 from app.utils import archive_util
 
 TIMEOUT = 120
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 _PUSH_HINT = "push failed; use the backup archive (GET /backup) to move the challenges instead."
+_SCRATCH = "refs/challsmith/export"  # fast-import needs a ref; only a changed tree moves the branch
+# a .git segment (any case) or a control character: git must not or cannot store the path
+_UNSTORABLE = re.compile(r"(^|/)\.git(/|$)|[\x00-\x1f\x7f]", re.IGNORECASE)
 _ASKPASS = '#!/bin/sh\ncase "$1" in\n  Username*) printf "%s\\n" "$CS_GIT_USERNAME" ;;\n  *) printf "%s\\n" "$CS_GIT_TOKEN" ;;\nesac\n'
 
 
@@ -19,6 +22,19 @@ class GitError(Exception):
 
 def valid_ref(value: str) -> bool:
     return bool(_NAME.match(value)) and ".." not in value and not value.endswith(("/", ".lock"))
+
+
+def _storable(folders: dict[str, dict[str, bytes]]) -> tuple[dict[str, dict[str, bytes]], list[str]]:
+    """Drop the paths git cannot or must not store; returns the rest and the sorted `<slug>/<path>` dropped."""
+    kept, skipped = {}, []
+    for slug, folder in folders.items():
+        ok = [p for p in folder if not _UNSTORABLE.search(p)]
+        clash = challenge_schema.path_clashes(ok)
+        # a file that is also a folder goes with everything under it; the generated challenge.yml always stays
+        ok = [p for p in ok if p == "challenge.yml" or not any(p == c or p.startswith(c + "/") for c in clash)]
+        kept[slug] = {p: folder[p] for p in ok}
+        skipped += [f"{slug}/{p}" for p in folder if p not in kept[slug]]
+    return kept, sorted(skipped)
 
 
 class GitRepo:
@@ -65,10 +81,11 @@ class GitRepo:
         token = self.s.get("token")
         return text.replace(token, "***") if token else text
 
-    def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    def _run(self, *args: str, check: bool = True, input: bytes | None = None) -> subprocess.CompletedProcess:
         self.workdir.mkdir(parents=True, exist_ok=True)
         try:
-            p = subprocess.run(["git", *args], cwd=self.workdir, env=self._env(), capture_output=True, timeout=TIMEOUT)
+            p = subprocess.run(["git", *args], cwd=self.workdir, env=self._env(), input=input, capture_output=True,
+                               timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             raise GitError(f"git {args[0]} timed out after {TIMEOUT}s")
         if check and p.returncode != 0:
@@ -132,35 +149,34 @@ class GitRepo:
             try:
                 return self._commit_and_push(folders, message, push, remove)
             except GitError as e:
-                return {"commit": None, "pushed": False, "error": str(e)}
+                return {"commit": None, "pushed": False, "error": str(e), "skipped": []}
 
     def _commit_and_push(self, folders, message, push, remove) -> dict:
-        has_remote = self.fetch()
-        if has_remote:
-            self._run("checkout", "-q", "-f", "-B", self.branch, f"origin/{self.branch}")
-        else:
-            self._run("update-ref", "-d", f"refs/heads/{self.branch}", check=False)
-            self._run("read-tree", "--empty")
-        self._run("clean", "-qfdx")
-        root = self.workdir / self.s["dir"]
-        for slug in remove:  # renamed or deleted challenges; a slug that is live again is rewritten below
-            if slug not in folders:
-                shutil.rmtree(root / slug, ignore_errors=True)
+        # plumbing only: a work tree would follow the remote's symlinks and run the hooks of a .git stored in a challenge
+        d, ref = self.s["dir"], _SCRATCH.encode()
+        parent = b""
+        if self.fetch():
+            parent = self._run("rev-parse", "--verify", f"refs/remotes/origin/{self.branch}").stdout.strip()
+        folders, skipped = _storable(folders)
+        ident = self._run("var", "GIT_COMMITTER_IDENT").stdout.strip()  # git drops the <, > and newlines of the settings
+        msg = message.encode()
+        stream = [b"reset %s\ncommit %s\ncommitter %s\ndata %d\n%s\n" % (ref, ref, ident, len(msg), msg)]
+        if parent:
+            stream.append(b"from %s\n" % parent)
+        # renamed, deleted and exported challenges: the folder (or whatever the remote put there) goes first
+        stream += [f"D {d}/{slug}\n".encode() for slug in sorted({*remove, *folders})]
         for slug, folder in folders.items():
-            shutil.rmtree(root / slug, ignore_errors=True)
-            for rel, data in folder.items():
-                target = root / slug / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-        self._run("add", "-A", "--", self.s["dir"])
-        if not self._run("status", "--porcelain").stdout.strip():
-            return {"commit": None, "pushed": False, "error": None}
-        self._run("-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
-        sha = self._run("rev-parse", "HEAD").stdout.decode().strip()
+            for rel, data in folder.items():  # never starts with a quote or holds a newline, so no quoting needed
+                stream.append(b"M 100644 inline %s\ndata %d\n%s\n" % (f"{d}/{slug}/{rel}".encode(), len(data), data))
+        self._run("fast-import", "--quiet", "--force", input=b"".join(stream))
+        if self._run("diff-tree", "--quiet", "--root", _SCRATCH, check=False).returncode == 0:  # same tree as the remote
+            return {"commit": None, "pushed": False, "error": None, "skipped": skipped}
+        sha = self._run("rev-parse", _SCRATCH).stdout.decode().strip()
+        self._run("update-ref", f"refs/heads/{self.branch}", sha)
         if not push:
-            return {"commit": sha, "pushed": False, "error": None}
-        p = self._run("push", "origin", f"{self.branch}:refs/heads/{self.branch}", check=False)
+            return {"commit": sha, "pushed": False, "error": None, "skipped": skipped}
+        p = self._run("push", "origin", f"{sha}:refs/heads/{self.branch}", check=False)
         if p.returncode != 0:
             out = self._scrub((p.stderr or p.stdout).decode(errors="replace").strip())
-            return {"commit": sha, "pushed": False, "error": f"{out}\n{_PUSH_HINT}"}
-        return {"commit": sha, "pushed": True, "error": None}
+            return {"commit": sha, "pushed": False, "error": f"{out}\n{_PUSH_HINT}", "skipped": skipped}
+        return {"commit": sha, "pushed": True, "error": None, "skipped": skipped}

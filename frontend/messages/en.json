@@ -228,6 +228,7 @@
     "pushed": "done",
     "notPushed": "not pushed",
     "pushHint": "If this network cannot push to an external remote, download a backup instead.",
+    "skipped": "Git cannot store these {n} files, so the export left them out. They stay in the database and in the backup archive.",
     "importTitle": "Import",
     "fromGit": "Import from Git",
     "uploadArchive": "Upload backup (.tar.gz)",

@@ -101,13 +101,15 @@ def git_export(db: Session, push: bool) -> dict:
     repo = _repo(db)
     removals = challenge_service.pending_git_removals(db)  # before the snapshot: a rename landing in between stays queued
     folders = _folders(db)
-    hashes = {slug: _hash_of_folder(f) for slug, f in folders.items()}
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     result = repo.commit_and_push(folders, f"challsmith export {now}", push, remove=removals)
     # a failed or skipped push leaves origin without these versions: moving the base would let the old copy win later
     if result["error"] is None and (result["pushed"] or result["commit"] is None):
-        for slug, h in hashes.items():
-            challenge_repository.update_by_slug(db, slug, {"sync_hash": h})
+        skipped = set(result["skipped"])
+        for slug, folder in folders.items():
+            # the base is what git holds: with files skipped, a git import sees db_changed and never drops them
+            exported = {p: b for p, b in folder.items() if f"{slug}/{p}" not in skipped}
+            challenge_repository.update_by_slug(db, slug, {"sync_hash": _hash_of_folder(exported)})
         challenge_service.clear_git_removals(db, removals)  # only what was exported; a rename made meanwhile stays queued
         db.commit()
     return result

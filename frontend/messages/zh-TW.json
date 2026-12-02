@@ -228,6 +228,7 @@
     "pushed": "成功",
     "notPushed": "未 push",
     "pushHint": "公司內無法 push 到外部時，請改用下載備份。",
+    "skipped": "下列 {n} 個檔案無法存進 Git，匯出時已略過，它們仍保留在資料庫與備份檔中。",
     "importTitle": "匯入",
     "fromGit": "從 Git 匯入",
     "uploadArchive": "上傳備份（.tar.gz）",
