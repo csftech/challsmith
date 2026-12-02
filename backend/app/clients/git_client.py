@@ -134,7 +134,7 @@ class GitRepo:
     def _ls_tree(self, ref: str, d: str):
         """Yield the NUL-delimited records of `ls-tree -r -l` as they arrive, so a tree bomb never sits in memory."""
         p = subprocess.Popen(["git", "ls-tree", "-r", "-z", "-l", ref, "--", f"{d}/"], cwd=self.workdir,
-                             env=self._env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                             env=self._env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             buf = b""
             while chunk := p.stdout.read(65536):
@@ -142,10 +142,13 @@ class GitRepo:
                 yield from done
             if buf:
                 yield buf
+            if p.wait() != 0:  # reached only when the listing ended by itself, not when a cap stopped it
+                raise GitError("unusable repository content: " + self._scrub(p.stderr.read().decode(errors="replace").strip()))
         finally:
             p.kill()  # a no-op once it has exited; stops it when a cap was hit
             p.wait()
             p.stdout.close()
+            p.stderr.close()
 
     def read_tree(self) -> dict[str, dict[str, bytes]]:
         with self.lock:

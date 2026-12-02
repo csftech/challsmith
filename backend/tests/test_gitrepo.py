@@ -272,3 +272,15 @@ def test_failed_export_removes_fast_import_crash_reports(tmp_path, remote):
     repo.s["author_name"] = ""  # an empty ident name makes `git var` fail
     assert repo.commit_and_push(folders(b"b"), "m3", push=True)["error"]
     assert not crash.exists()
+
+
+def test_read_tree_fails_when_ls_tree_fails(tmp_path, remote):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push(folders(), "m", push=True)
+    work = tmp_path / "work"
+    top = subprocess.run(["git", "mktree", "--missing"], cwd=work, input=f"040000 tree {'1' * 40}\tchallenges\n",
+                         check=True, capture_output=True, text=True).stdout.strip()
+    commit = git("-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", top, "-m", "m", cwd=work).strip()
+    git("update-ref", "refs/remotes/origin/main", commit, cwd=work)
+    with pytest.raises(GitError, match="unusable repository content"):
+        repo.read_tree()
