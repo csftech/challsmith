@@ -30,8 +30,10 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 	}
 
 	c, err := docker.NewContainer(req.Ctx, "container", &docker.ContainerArgs{
-		Name:    pulumi.String("challenge-" + req.Config.Identity),
-		Image:   img.ImageId,
+		Name: pulumi.String("challenge-" + req.Config.Identity),
+		// The image tag, not the id in the state: a republish re-pushes the image under the same tag
+		// with a new id and Docker collects the old one, so a re-created container would point at nothing.
+		Image:   img.Name,
 		Envs:    pulumi.ToStringArray(scenario.ContainerEnv(nil, flag)),
 		Memory:  pulumi.Int(cfg.MemoryMB),
 		Cpus:    pulumi.String(strconv.FormatFloat(cfg.CPUs, 'f', -1, 64)),

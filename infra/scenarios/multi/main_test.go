@@ -276,11 +276,10 @@ func TestMultiMountSharesOneVolume(t *testing.T) {
 	assert.Empty(t, db.replaceOnChanges)
 	assert.False(t, db.deleteBeforeReplace)
 	// the image id in the state goes stale when Docker collects the old image, the tag does not
-	tags := map[string]string{"web": "w:1", "cache": "c:1", "php": "p:1"}
+	tags := map[string]string{"web": "w:1", "cache": "c:1", "php": "p:1", "db": "d:1"}
 	for svc, tag := range tags {
-		assert.Equal(t, tag, container(m, svc).in["image"].StringValue(), svc)
+		assert.Equal(t, tag, imageInput(container(m, svc)), svc)
 	}
-	assert.NotEqual(t, "d:1", imageInput(db))
 }
 
 func TestMultiVolumeFollowsSourceImage(t *testing.T) {
@@ -314,11 +313,13 @@ func TestMultiNoMountNoVolume(t *testing.T) {
 	m, _, _, err := run(t, base())
 	require.NoError(t, err)
 	assert.Empty(t, volumes(m))
+	tags := map[string]string{"container-web": "w:1", "container-php": "p:1", "container-db": "d:1"}
 	for _, c := range containers(m) {
 		assert.False(t, c.in.HasValue("volumes"), c.name)
 		assert.False(t, c.in.HasValue("mounts"), c.name)
 		assert.Empty(t, c.replaceOnChanges, c.name)
 		assert.False(t, c.deleteBeforeReplace, c.name)
-		assert.NotContains(t, []string{"w:1", "p:1", "d:1"}, imageInput(c), c.name)
+		// every container starts from its image tag, mount or not
+		assert.Equal(t, tags[c.name], imageInput(c), c.name)
 	}
 }

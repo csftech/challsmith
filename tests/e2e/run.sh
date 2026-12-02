@@ -29,16 +29,24 @@ pytests() {
     sh -c "pip install -q --root-user-action=ignore -r requirements.txt && pytest -v -p no:cacheprovider $*"
 }
 # The cleanup test deletes every non-admin user and all web sessions, so it runs last, in its own pytest.
-pytests --ignore=test_cleanup.py "$@"
-pytests test_cleanup.py
+# It and the leftover checks run even when other tests failed, so a failed run does not leave instances behind.
+status=0
+pytests --ignore=test_cleanup.py "$@" || status=1
+pytests test_cleanup.py || status=1
+leftover=0
 if [ -n "$(docker ps -a --filter name='^challenge-' -q)" ]; then
   echo "challenge-* containers left after cleanup:" >&2
   docker ps -a --filter name='^challenge-' >&2
-  exit 1
+  leftover=1
 fi
 if [ -n "$(docker volume ls -q --filter name='^challenge-')" ]; then
   echo "challenge-* volumes left after cleanup:" >&2
   docker volume ls --filter name='^challenge-' >&2
-  exit 1
+  leftover=1
 fi
-echo "no challenge-* containers or volumes left"
+if [ "$leftover" -eq 0 ]; then
+  echo "no challenge-* containers or volumes left"
+else
+  status=1
+fi
+exit "$status"

@@ -9,6 +9,8 @@ import requests
 
 CTFD = os.environ.get("CTFD_URL", "http://127.0.0.1:8000")
 INSTANCE_TIMEOUT = 300  # Pulumi run + image pull
+# CTFd only honours an API token on JSON requests: a bare GET with the admin token is redirected to /login.
+JSON = {"Content-Type": "application/json"}
 
 
 def nonce(session, path):
@@ -184,6 +186,6 @@ def publish(web, slug):
 
 def ctfd_challenge(admin, name):
     """The CTFd challenge (admin view, with additional) with this name."""
-    found = check(admin.get(CTFD + "/api/v1/challenges", params={"name": name, "view": "admin"}))["data"]
+    found = check(admin.get(CTFD + "/api/v1/challenges", params={"name": name, "view": "admin"}, headers=JSON))["data"]
     assert len(found) == 1, f"expected one CTFd challenge named {name}, got {found}"
-    return check(admin.get(f"{CTFD}/api/v1/challenges/{found[0]['id']}"))["data"]
+    return check(admin.get(f"{CTFD}/api/v1/challenges/{found[0]['id']}", headers=JSON))["data"]
