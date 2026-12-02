@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,13 +24,15 @@ type mocks struct {
 	recs []rec
 }
 type rec struct {
-	typ string
-	in  resource.PropertyMap
+	typ  string
+	name string
+	in   resource.PropertyMap
+	deps []string
 }
 
 func (m *mocks) NewResource(a pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
 	m.mu.Lock()
-	m.recs = append(m.recs, rec{a.TypeToken, a.Inputs})
+	m.recs = append(m.recs, rec{a.TypeToken, a.Name, a.Inputs, a.RegisterRPC.GetDependencies()})
 	m.mu.Unlock()
 	out := a.Inputs.Copy()
 	if a.TypeToken == "docker:index/container:Container" {
@@ -176,4 +181,93 @@ func TestMultiServiceEnvCannotSetProxy(t *testing.T) {
 		assert.Contains(t, e, k)
 	}
 	assert.NotContains(t, e, "HTTP_PROXY=http://x:1")
+}
+
+// web mounts php:/app and is listed before php, like the nginx-php-db template; cache mounts the same path.
+func withMounts(phpImage string) map[string]string {
+	a := base()
+	a["services"] = `[{"name":"web","image":"w:1","port":80,"entry":true,"mount":{"from":"php","path":"/app"}},` +
+		`{"name":"php","image":"` + phpImage + `"},{"name":"db","image":"d:1"},` +
+		`{"name":"cache","image":"c:1","mount":{"from":"php","path":"/app"}}]`
+	return a
+}
+
+func volumes(m *mocks) []rec { return ofType(m, "docker:index/volume:Volume") }
+
+func container(m *mocks, svc string) rec {
+	for _, c := range containers(m) {
+		if c.name == "container-"+svc {
+			return c
+		}
+	}
+	return rec{}
+}
+
+func dependsOn(r rec, name string) bool {
+	return slices.ContainsFunc(r.deps, func(urn string) bool { return strings.HasSuffix(urn, "::"+name) })
+}
+
+func TestMultiMountSharesOneVolume(t *testing.T) {
+	m, _, _, err := run(t, withMounts("p:1"))
+	require.NoError(t, err)
+	vols := volumes(m)
+	require.Len(t, vols, 1)
+	sum := sha256.Sum256([]byte("p:1\n/app"))
+	h := hex.EncodeToString(sum[:])[:12]
+	assert.Equal(t, "volume-php-"+h, vols[0].name)
+	name := "challenge-" + identity + "-php-" + h
+	assert.Equal(t, name, vols[0].in["name"].StringValue())
+	require.Len(t, containers(m), 4)
+	for _, svc := range []string{"php", "web", "cache"} {
+		c := container(m, svc)
+		require.True(t, c.in["volumes"].IsArray(), svc)
+		vs := c.in["volumes"].ArrayValue()
+		require.Len(t, vs, 1, svc)
+		v := vs[0].ObjectValue()
+		assert.Equal(t, name, v["volumeName"].StringValue(), svc)
+		assert.Equal(t, "/app", v["containerPath"].StringValue(), svc)
+		readOnly := v["readOnly"].IsBool() && v["readOnly"].BoolValue()
+		assert.Equal(t, svc != "php", readOnly, svc) // only the source writes
+		assert.True(t, dependsOn(c, vols[0].name), svc)
+		if svc != "php" {
+			assert.True(t, dependsOn(c, "container-php"), svc)
+		}
+	}
+	assert.False(t, container(m, "db").in.HasValue("volumes"))
+}
+
+func TestMultiVolumeFollowsSourceImage(t *testing.T) {
+	name := func(phpImage string) string {
+		m, _, _, err := run(t, withMounts(phpImage))
+		require.NoError(t, err)
+		vols := volumes(m)
+		require.Len(t, vols, 1)
+		return vols[0].in["name"].StringValue()
+	}
+	assert.NotEqual(t, name("p:1"), name("p:2"))
+}
+
+func TestMultiSourceVolumesSortedByPath(t *testing.T) {
+	a := base()
+	a["services"] = `[{"name":"web","image":"w:1","port":80,"entry":true,"mount":{"from":"php","path":"/srv"}},` +
+		`{"name":"php","image":"p:1"},{"name":"cache","image":"c:1","mount":{"from":"php","path":"/app"}}]`
+	m, _, _, err := run(t, a)
+	require.NoError(t, err)
+	assert.Len(t, volumes(m), 2)
+	php := container(m, "php")
+	require.True(t, php.in["volumes"].IsArray())
+	var paths []string
+	for _, v := range php.in["volumes"].ArrayValue() {
+		paths = append(paths, v.ObjectValue()["containerPath"].StringValue())
+	}
+	assert.Equal(t, []string{"/app", "/srv"}, paths)
+}
+
+func TestMultiNoMountNoVolume(t *testing.T) {
+	m, _, _, err := run(t, base())
+	require.NoError(t, err)
+	assert.Empty(t, volumes(m))
+	for _, c := range containers(m) {
+		assert.False(t, c.in.HasValue("volumes"), c.name)
+	}
 }

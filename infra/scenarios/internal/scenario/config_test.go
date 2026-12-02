@@ -81,3 +81,39 @@ func TestParseMultiRejects(t *testing.T) {
 	_, err = ParseMulti(map[string]string{"flag": "f"})
 	assert.Error(t, err)
 }
+
+// web mounts <from>:<path>; php and db mount nothing.
+func mountSvcs(from, path string) string {
+	return `[{"name":"web","image":"a","port":80,"entry":true,"mount":{"from":"` + from + `","path":"` + path + `"}},{"name":"php","image":"p"},{"name":"db","image":"b"}]`
+}
+
+func TestParseMultiMount(t *testing.T) {
+	c, err := ParseMulti(multi(mountSvcs("php", "/app")))
+	require.NoError(t, err)
+	require.Len(t, c.Services, 3)
+	assert.Equal(t, &Mount{From: "php", Path: "/app"}, c.Services[0].Mount)
+	assert.Nil(t, c.Services[1].Mount)
+	assert.Nil(t, c.Services[2].Mount)
+	_, err = ParseMulti(multi(mountSvcs("php", "/app/.well-known")))
+	assert.NoError(t, err, "dot-leading segments are legal")
+}
+
+func TestParseMultiRejectsMount(t *testing.T) {
+	cases := map[string]string{
+		"missing source": mountSvcs("nope", "/app"),
+		"self":           mountSvcs("web", "/app"),
+		"chain":          `[{"name":"web","image":"a","port":80,"entry":true,"mount":{"from":"php","path":"/app"}},{"name":"php","image":"p","mount":{"from":"db","path":"/data"}},{"name":"db","image":"b"}]`,
+		"relative":       mountSvcs("php", "app"),
+		"root":           mountSvcs("php", "/"),
+		"dotdot segment": mountSvcs("php", "/a/../b"),
+		"dot segment":    mountSvcs("php", "/a/./b"),
+		"trailing slash": mountSvcs("php", "/app/"),
+		"colon":          mountSvcs("php", "/a:b"),
+		"dotdot inside":  mountSvcs("php", "/a..b"),
+		"empty":          mountSvcs("php", ""),
+	}
+	for name, s := range cases {
+		_, err := ParseMulti(multi(s))
+		assert.ErrorContains(t, err, "mount", name)
+	}
+}
