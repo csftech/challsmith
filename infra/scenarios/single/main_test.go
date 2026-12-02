@@ -92,6 +92,10 @@ func TestSingleCreatesLockedDownContainer(t *testing.T) {
 	assert.Equal(t, "0.5", in["cpus"].StringValue())
 	assert.Equal(t, "no", in["restart"].StringValue())
 	assert.Equal(t, "challenge-"+identity, in["name"].StringValue())
+	// the image tag, not the id in the state: a republish re-tags the image and Docker collects the old id
+	image := in["image"]
+	require.True(t, image.IsString(), "the container must start from the image tag")
+	assert.Equal(t, "localhost:5000/x:1", image.StringValue())
 }
 
 func TestSingleOutputsFlagAndConnectionInfo(t *testing.T) {
