@@ -2,10 +2,11 @@
 import io
 import re
 import secrets
+import time
 import zipfile
 
 import requests
-from conftest import (CTFD, INSTANCE_TIMEOUT, WEB, check, ctfd_challenge, get_until, put_file, publish,
+from conftest import (CTFD, INSTANCE_TIMEOUT, WEB, check, ctfd_challenge, get_until, instance_url, put_file, publish,
                       start_instance, submit, web_login)
 
 DOCKERFILE = "services/app/Dockerfile"
@@ -42,7 +43,8 @@ def test_multi_template_publish(web, admin, new_challenge, register_user):
     tags = requests.get("http://127.0.0.1:5000/v2/challsmith/mirror/nginx/tags/list", timeout=30).json()["tags"]
     assert "1.30-alpine" in tags
     # the template's own files must be readable by php-fpm (build-context modes), before we replace any
-    get_until(start_instance(register_user("dave"), cid) + "/", "Replace this page")
+    dave = register_user("dave")
+    get_until(start_instance(dave, cid) + "/", "Replace this page")
     put_file(web, slug, "shared/app/index.php", "<?php echo getenv('FLAG');")
     put_file(web, slug, "shared/app/s.css", "body{}")
     assert published(web, admin, slug)["id"] == cid
@@ -50,6 +52,21 @@ def test_multi_template_publish(web, admin, new_challenge, register_user):
     url = start_instance(user, cid)
     assert submit(user, cid, flag_of(url)) == "correct"
     get_until(url + "/s.css", "body{}")
+    # dave's running instance sees the new content too. php's new image names a new volume, so the update
+    # re-creates web on a new port: re-read dave's address on every try (none while the update runs)
+    deadline, seen = time.time() + INSTANCE_TIMEOUT, []
+    while True:
+        now = instance_url(dave, cid, seen.append)
+        if now:
+            try:
+                r = requests.get(now + "/s.css", timeout=40)
+                if "body{}" in r.text:
+                    break
+                seen.append(f"{now}/s.css -> {r.status_code}")
+            except requests.RequestException as e:
+                seen.append(f"{now}/s.css -> {e}")
+        assert time.time() < deadline, f"dave's instance never served the new s.css, last saw {seen[-1]}"
+        time.sleep(3)
     css = requests.get(url + "/s.css", timeout=30)
     assert css.status_code == 200 and "text/css" in css.headers["Content-Type"]
 

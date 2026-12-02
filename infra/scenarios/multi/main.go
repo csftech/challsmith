@@ -2,7 +2,11 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 
 	sdk "github.com/ctfer-io/chall-manager/sdk"
@@ -30,43 +34,104 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 		return err
 	}
 
-	var entry *docker.Container
-	var entryProto string
+	// One volume per distinct (source, path). Docker only fills an empty volume from the image, so the
+	// source image is part of the name: a republish with a new image gives running instances a fresh copy.
+	images := map[string]string{}
 	for _, s := range cfg.Services {
-		img, err := docker.NewRemoteImage(req.Ctx, "image-"+s.Name, &docker.RemoteImageArgs{
-			Name:        pulumi.String(s.Image),
-			KeepLocally: pulumi.BoolPtr(true),
+		images[s.Name] = s.Image
+	}
+	vols := map[string]map[string]*docker.Volume{} // source -> path -> volume
+	for _, s := range cfg.Services {
+		m := s.Mount
+		if m == nil || vols[m.From][m.Path] != nil {
+			continue
+		}
+		sum := sha256.Sum256([]byte(images[m.From] + "\n" + m.Path))
+		h := hex.EncodeToString(sum[:])[:12]
+		v, err := docker.NewVolume(req.Ctx, "volume-"+m.From+"-"+h, &docker.VolumeArgs{
+			Name: pulumi.String("challenge-" + id + "-" + m.From + "-" + h),
 		}, opts...)
 		if err != nil {
 			return err
 		}
+		if vols[m.From] == nil {
+			vols[m.From] = map[string]*docker.Volume{}
+		}
+		vols[m.From][m.Path] = v
+	}
 
-		args := &docker.ContainerArgs{
-			Name:    pulumi.String("challenge-" + id + "-" + s.Name),
-			Image:   img.ImageId,
-			Envs:    pulumi.ToStringArray(scenario.ContainerEnv(s.Env, flag)),
-			Memory:  pulumi.Int(cfg.MemoryMB),
-			Cpus:    pulumi.String(strconv.FormatFloat(cfg.CPUs, 'f', -1, 64)),
-			Restart: pulumi.String("no"),
-			Rm:      pulumi.Bool(false),
-			NetworksAdvanced: docker.ContainerNetworksAdvancedArray{&docker.ContainerNetworksAdvancedArgs{
-				Name:    net.Name,
-				Aliases: pulumi.StringArray{pulumi.String(s.Name)},
-			}},
-		}
-		if s.Entry {
-			args.Ports = docker.ContainerPortArray{&docker.ContainerPortArgs{
-				Internal: pulumi.Int(s.Port),
-				Ip:       pulumi.String("127.0.0.1"),
-				Protocol: pulumi.String("tcp"),
-			}}
-		}
-		c, err := docker.NewContainer(req.Ctx, "container-"+s.Name, args, opts...)
-		if err != nil {
-			return err
-		}
-		if s.Entry {
-			entry, entryProto = c, cfg.Protocol
+	var entry *docker.Container
+	var entryProto string
+	byName := map[string]*docker.Container{}
+	// Services without a mount first, so a mounter listed before its source can still depend on it.
+	for _, mounting := range []bool{false, true} {
+		for _, s := range cfg.Services {
+			if (s.Mount != nil) != mounting {
+				continue
+			}
+			img, err := docker.NewRemoteImage(req.Ctx, "image-"+s.Name, &docker.RemoteImageArgs{
+				Name:        pulumi.String(s.Image),
+				KeepLocally: pulumi.BoolPtr(true),
+			}, opts...)
+			if err != nil {
+				return err
+			}
+
+			args := &docker.ContainerArgs{
+				Name:    pulumi.String("challenge-" + id + "-" + s.Name),
+				Image:   img.ImageId,
+				Envs:    pulumi.ToStringArray(scenario.ContainerEnv(s.Env, flag)),
+				Memory:  pulumi.Int(cfg.MemoryMB),
+				Cpus:    pulumi.String(strconv.FormatFloat(cfg.CPUs, 'f', -1, 64)),
+				Restart: pulumi.String("no"),
+				Rm:      pulumi.Bool(false),
+				NetworksAdvanced: docker.ContainerNetworksAdvancedArray{&docker.ContainerNetworksAdvancedArgs{
+					Name:    net.Name,
+					Aliases: pulumi.StringArray{pulumi.String(s.Name)},
+				}},
+			}
+			if s.Entry {
+				args.Ports = docker.ContainerPortArray{&docker.ContainerPortArgs{
+					Internal: pulumi.Int(s.Port),
+					Ip:       pulumi.String("127.0.0.1"),
+					Protocol: pulumi.String("tcp"),
+				}}
+			}
+			copts := opts
+			// Mount containers start from the image tag: the image id in the state goes stale
+			// when a republish re-tags the image and Docker collects the old one.
+			if m := s.Mount; m != nil {
+				// NoCopy: only the source fills the volume; Docker copying this image into it would race the running source.
+				args.Mounts = docker.ContainerMountArray{&docker.ContainerMountArgs{
+					Type:          pulumi.String("volume"),
+					Source:        vols[m.From][m.Path].Name,
+					Target:        pulumi.String(m.Path),
+					ReadOnly:      pulumi.Bool(true),
+					VolumeOptions: &docker.ContainerMountVolumeOptionsArgs{NoCopy: pulumi.Bool(true)},
+				}}
+				copts = append(slices.Clone(opts), pulumi.DependsOn([]pulumi.Resource{byName[m.From]}))
+				copts = append(copts, replaceOnMountChange()...)
+				args.Image = img.Name
+			} else if paths := slices.Sorted(maps.Keys(vols[s.Name])); len(paths) > 0 {
+				var vs docker.ContainerVolumeArray
+				for _, p := range paths {
+					vs = append(vs, &docker.ContainerVolumeArgs{
+						ContainerPath: pulumi.String(p),
+						VolumeName:    vols[s.Name][p].Name,
+					})
+				}
+				args.Volumes = vs
+				copts = append(slices.Clone(opts), replaceOnMountChange()...)
+				args.Image = img.Name
+			}
+			c, err := docker.NewContainer(req.Ctx, "container-"+s.Name, args, copts...)
+			if err != nil {
+				return err
+			}
+			byName[s.Name] = c
+			if s.Entry {
+				entry, entryProto = c, cfg.Protocol
+			}
 		}
 	}
 
@@ -78,4 +143,13 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 	}).(pulumi.StringOutput)
 	resp.Flags = pulumi.ToStringArray([]string{flag}).ToStringArrayOutput()
 	return nil
+}
+
+// Docker cannot change a container's mounts, so a new volume must re-create the containers using it.
+// The container names are fixed, hence delete first: create first would collide on the name.
+func replaceOnMountChange() []pulumi.ResourceOption {
+	return []pulumi.ResourceOption{
+		pulumi.ReplaceOnChanges([]string{"mounts", "volumes"}),
+		pulumi.DeleteBeforeReplace(true),
+	}
 }

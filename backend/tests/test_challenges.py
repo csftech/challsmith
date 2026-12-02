@@ -223,7 +223,8 @@ def test_put_meta_orphans(api):
     meta = d["meta"]
     folder = [s["name"] for s in meta["services"] if not s.get("image") and not s["entry"]]
     assert folder
-    gone = folder[0]
+    gone = "db"  # php is the mount source of web, so removing it fails validation instead
+    assert gone in folder
     gone_paths = sorted(f["path"] for f in d["files"] if f["path"].startswith(f"services/{gone}/"))
     # remove a service
     m2 = {**meta, "services": [s for s in meta["services"] if s["name"] != gone]}

@@ -46,20 +46,21 @@ def end(db: Session) -> None:
     db.commit()
 
 
-def reset_instances(cm, docker, log) -> tuple[int, int, int]:
-    """Delete every chall-manager instance, then remove leftover challenge-* containers and networks."""
+def reset_instances(cm, docker, log) -> tuple[int, int, int, int]:
+    """Delete every chall-manager instance, then remove leftover challenge-* containers, volumes and networks."""
     instances = cm.list_instances()
     for cid, sid in instances:
         cm.delete_instance(cid, sid)
     log(f"deleted {len(instances)} instances")
     containers = docker.remove_containers("challenge-", log)
+    volumes = docker.remove_volumes("challenge-", log)  # after the containers: a volume in use cannot be removed
     networks = docker.remove_networks("challenge-", log)
-    log(f"removed {containers} containers, {networks} networks")
-    return len(instances), containers, networks
+    log(f"removed {containers} containers, {networks} networks, {volumes} volumes")
+    return len(instances), containers, networks, volumes
 
 
 def run_cleanup(db: Session, cm, ctfd, docker, registry, log) -> dict:
-    """Instances, leftover scenario containers/networks, trainee users, web sessions, then unused images, then the Nexus credentials file;
+    """Instances, leftover scenario containers/volumes/networks, trainee users, web sessions, then unused images, then the Nexus credentials file;
     stops at the first failure. Refused while a publish runs; publishes are refused while it runs."""
     try:
         begin(db)
@@ -74,7 +75,7 @@ def run_cleanup(db: Session, cm, ctfd, docker, registry, log) -> dict:
 
 def _steps(db: Session, cm, ctfd, docker, registry, log) -> dict:
     try:
-        instances, containers, networks = reset_instances(cm, docker, log)
+        instances, containers, networks, _ = reset_instances(cm, docker, log)
         trainees = [u["id"] for u in ctfd.list_users() if ctfd.get_user(u["id"])["type"] != "admin"]
         for uid in trainees:
             ctfd.delete_user(uid)

@@ -36,4 +36,9 @@ if [ -n "$(docker ps -a --filter name='^challenge-' -q)" ]; then
   docker ps -a --filter name='^challenge-' >&2
   exit 1
 fi
-echo "no challenge-* containers left"
+if [ -n "$(docker volume ls -q --filter name='^challenge-')" ]; then
+  echo "challenge-* volumes left after cleanup:" >&2
+  docker volume ls --filter name='^challenge-' >&2
+  exit 1
+fi
+echo "no challenge-* containers or volumes left"

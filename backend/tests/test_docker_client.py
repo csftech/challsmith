@@ -67,6 +67,13 @@ def test_exec_and_restart(monkeypatch):
     assert seen == [["docker", "exec", "c1", "rm", "-rf", "/x"], ["docker", "restart", "c1"]]
 
 
+def test_remove_volumes_matches_the_name_prefix(monkeypatch):
+    seen = []
+    monkeypatch.setattr(docker_client.DockerOps, "_run", lambda self, cmd, log, *a, **k: seen.append(cmd) or ["v1", "v2"])
+    assert docker_client.DockerOps().remove_volumes("challenge-", print) == 2
+    assert seen == [["docker", "volume", "ls", "-q", "--filter", "name=^challenge-"], ["docker", "volume", "rm", "v1", "v2"]]
+
+
 def test_builds_never_let_buildx_run_git_in_the_context(monkeypatch):
     seen = []
     monkeypatch.setattr(docker_client.DockerOps, "_run", lambda self, cmd, log, *a, **k: seen.append(k["env"]) or [])

@@ -95,6 +95,18 @@ def start_instance(user, challenge_id):
     return data["data"]["connectionInfo"]
 
 
+def instance_url(user, challenge_id, log=lambda line: None):
+    """The user's current connectionInfo for this challenge, or None while there is none. While chall-manager
+    updates the instance in place the plugin may answer non-2xx or success: false, which also gives None.
+    log gets the plugin's answer whenever there is no address."""
+    r = user.get(CTFD + "/api/v1/plugins/ctfd-chall-manager/instance", params={"challengeId": challenge_id})
+    data = r.json() if r.ok else {}
+    url = (data.get("data") or {}).get("connectionInfo") if data.get("success") is not False else None
+    if not url:
+        log(f"instance answer {r.status_code}: {r.text[:200]}")
+    return url or None
+
+
 def submit(user, challenge_id, flag):
     r = user.post(CTFD + "/api/v1/challenges/attempt",
                   json={"challenge_id": challenge_id, "submission": flag})

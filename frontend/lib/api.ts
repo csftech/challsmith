@@ -85,6 +85,7 @@ export type Service = {
   entry: boolean;
   image: string | null;
   shared: boolean;
+  mount: string | null;
   env: Record<string, string>;
 };
 export type Meta = {

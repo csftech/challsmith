@@ -1,4 +1,4 @@
-description: nginx, PHP-FPM and MariaDB, three containers; site in shared/app, init SQL in shared/db
+description: nginx, PHP-FPM and MariaDB, three containers; site in shared/app (in the php image, mounted read-only by nginx), init SQL in shared/db
 scenario: multi
 protocol: http
 instance:
@@ -7,7 +7,7 @@ services:
   - name: web
     port: 80
     entry: true
-    shared: true
+    mount: php:/app
   - name: php
     shared: true
     env:

@@ -126,7 +126,8 @@ def test_archive_roundtrip_keeps_shared(api):
         names = tar.getnames()
         meta = yaml.safe_load(tar.extractfile("challenges/m1/challenge.yml").read())
     assert "challenges/m1/shared/app/index.php" in names
-    assert [s["shared"] for s in meta["services"]] == [True] * 3
+    assert [s.get("shared", False) for s in meta["services"]] == [False, True, True]
+    assert meta["services"][0]["mount"] == "php:/app"
     r = archive_preview(api, data)
     assert {i["status"] for i in r.json()["items"]} == {"unchanged"}
 

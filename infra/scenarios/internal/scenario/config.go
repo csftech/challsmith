@@ -4,10 +4,18 @@ package scenario
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
+
+// Mount gives a service a read-only view of service From's Path, at the same path.
+type Mount struct {
+	From string `json:"from"`
+	Path string `json:"path"`
+}
 
 type Service struct {
 	Name  string            `json:"name"`
@@ -15,6 +23,7 @@ type Service struct {
 	Port  int               `json:"port,omitempty"`
 	Entry bool              `json:"entry,omitempty"`
 	Env   map[string]string `json:"env,omitempty"`
+	Mount *Mount            `json:"mount,omitempty"`
 }
 
 type Common struct {
@@ -37,6 +46,8 @@ type MultiConfig struct {
 }
 
 var nameRe = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+var mountPathRe = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
 
 func parseCommon(a map[string]string) (Common, error) {
 	c := Common{Protocol: "http", FlagPrefix: "APS", MemoryMB: 256, CPUs: 0.5, Flag: a["flag"]}
@@ -147,6 +158,23 @@ func ParseMulti(a map[string]string) (MultiConfig, error) {
 	}
 	if entries != 1 {
 		return c, fmt.Errorf("services: exactly one entry service required, got %d", entries)
+	}
+	// same mount rules as the backend (challenge_schema.py)
+	for _, s := range c.Services {
+		m := s.Mount
+		if m == nil {
+			continue
+		}
+		if !mountPathRe.MatchString(m.Path) || path.Clean(m.Path) != m.Path || strings.Contains(m.Path, "..") {
+			return c, fmt.Errorf("services: %q mount path %q must be a clean absolute path such as /app", s.Name, m.Path)
+		}
+		i := slices.IndexFunc(c.Services, func(o Service) bool { return o.Name == m.From })
+		if i < 0 || m.From == s.Name {
+			return c, fmt.Errorf("services: %q mount source %q must be another service", s.Name, m.From)
+		}
+		if c.Services[i].Mount != nil {
+			return c, fmt.Errorf("services: %q mount source %q must not mount anything itself", s.Name, m.From)
+		}
 	}
 	return c, nil
 }

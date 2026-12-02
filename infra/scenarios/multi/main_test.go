@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,13 +24,24 @@ type mocks struct {
 	recs []rec
 }
 type rec struct {
-	typ string
-	in  resource.PropertyMap
+	typ  string
+	name string
+	in   resource.PropertyMap
+	deps []string
+	// from the registration request: what makes a changed input a replacement, and the replace order
+	replaceOnChanges    []string
+	deleteBeforeReplace bool
 }
 
 func (m *mocks) NewResource(a pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
 	m.mu.Lock()
-	m.recs = append(m.recs, rec{a.TypeToken, a.Inputs})
+	r := rec{typ: a.TypeToken, name: a.Name, in: a.Inputs}
+	if a.RegisterRPC != nil {
+		r.deps = a.RegisterRPC.GetDependencies()
+		r.replaceOnChanges = a.RegisterRPC.GetReplaceOnChanges()
+		r.deleteBeforeReplace = a.RegisterRPC.GetDeleteBeforeReplace()
+	}
+	m.recs = append(m.recs, r)
 	m.mu.Unlock()
 	out := a.Inputs.Copy()
 	if a.TypeToken == "docker:index/container:Container" {
@@ -176,4 +190,135 @@ func TestMultiServiceEnvCannotSetProxy(t *testing.T) {
 		assert.Contains(t, e, k)
 	}
 	assert.NotContains(t, e, "HTTP_PROXY=http://x:1")
+}
+
+// web mounts php:/app and is listed before php, like the nginx-php-db template; cache mounts the same path.
+func withMounts(phpImage string) map[string]string {
+	a := base()
+	a["services"] = `[{"name":"web","image":"w:1","port":80,"entry":true,"mount":{"from":"php","path":"/app"}},` +
+		`{"name":"php","image":"` + phpImage + `"},{"name":"db","image":"d:1"},` +
+		`{"name":"cache","image":"c:1","mount":{"from":"php","path":"/app"}}]`
+	return a
+}
+
+func volumes(m *mocks) []rec { return ofType(m, "docker:index/volume:Volume") }
+
+func container(m *mocks, svc string) rec {
+	for _, c := range containers(m) {
+		if c.name == "container-"+svc {
+			return c
+		}
+	}
+	return rec{}
+}
+
+// imageInput is the container's image input as text, empty when it is not a plain string.
+func imageInput(r rec) string {
+	image := r.in["image"]
+	if !image.IsString() {
+		return ""
+	}
+	return image.StringValue()
+}
+
+func dependsOn(r rec, name string) bool {
+	return slices.ContainsFunc(r.deps, func(urn string) bool { return strings.HasSuffix(urn, "::"+name) })
+}
+
+func TestMultiMountSharesOneVolume(t *testing.T) {
+	m, _, _, err := run(t, withMounts("p:1"))
+	require.NoError(t, err)
+	vols := volumes(m)
+	require.Len(t, vols, 1)
+	sum := sha256.Sum256([]byte("p:1\n/app"))
+	h := hex.EncodeToString(sum[:])[:12]
+	assert.Equal(t, "volume-php-"+h, vols[0].name)
+	name := "challenge-" + identity + "-php-" + h
+	assert.Equal(t, name, vols[0].in["name"].StringValue())
+	require.Len(t, containers(m), 4)
+	isTrue := func(v resource.PropertyValue) bool { return v.IsBool() && v.BoolValue() }
+	// only the source writes, and only its image fills the volume
+	php := container(m, "php")
+	require.True(t, php.in["volumes"].IsArray())
+	vs := php.in["volumes"].ArrayValue()
+	require.Len(t, vs, 1)
+	v := vs[0].ObjectValue()
+	assert.Equal(t, name, v["volumeName"].StringValue())
+	assert.Equal(t, "/app", v["containerPath"].StringValue())
+	assert.False(t, isTrue(v["readOnly"]))
+	assert.False(t, php.in.HasValue("mounts"))
+	assert.True(t, dependsOn(php, vols[0].name))
+	for _, svc := range []string{"web", "cache"} {
+		c := container(m, svc)
+		assert.False(t, c.in.HasValue("volumes"), svc)
+		require.True(t, c.in["mounts"].IsArray(), svc)
+		ms := c.in["mounts"].ArrayValue()
+		require.Len(t, ms, 1, svc)
+		mt := ms[0].ObjectValue()
+		assert.Equal(t, "volume", mt["type"].StringValue(), svc)
+		assert.Equal(t, name, mt["source"].StringValue(), svc)
+		assert.Equal(t, "/app", mt["target"].StringValue(), svc)
+		assert.True(t, isTrue(mt["readOnly"]), svc)
+		require.True(t, mt["volumeOptions"].IsObject(), svc)
+		assert.True(t, isTrue(mt["volumeOptions"].ObjectValue()["noCopy"]), svc)
+		assert.True(t, dependsOn(c, vols[0].name), svc)
+		assert.True(t, dependsOn(c, "container-php"), svc)
+	}
+	assert.False(t, container(m, "db").in.HasValue("volumes"))
+	// Docker cannot change a container's mounts, so a new volume must re-create the containers using it
+	for _, svc := range []string{"web", "cache", "php"} {
+		c := container(m, svc)
+		assert.Contains(t, c.replaceOnChanges, "mounts", svc)
+		assert.Contains(t, c.replaceOnChanges, "volumes", svc)
+		assert.True(t, c.deleteBeforeReplace, svc)
+	}
+	db := container(m, "db")
+	assert.Empty(t, db.replaceOnChanges)
+	assert.False(t, db.deleteBeforeReplace)
+	// the image id in the state goes stale when Docker collects the old image, the tag does not
+	tags := map[string]string{"web": "w:1", "cache": "c:1", "php": "p:1"}
+	for svc, tag := range tags {
+		assert.Equal(t, tag, container(m, svc).in["image"].StringValue(), svc)
+	}
+	assert.NotEqual(t, "d:1", imageInput(db))
+}
+
+func TestMultiVolumeFollowsSourceImage(t *testing.T) {
+	name := func(phpImage string) string {
+		m, _, _, err := run(t, withMounts(phpImage))
+		require.NoError(t, err)
+		vols := volumes(m)
+		require.Len(t, vols, 1)
+		return vols[0].in["name"].StringValue()
+	}
+	assert.NotEqual(t, name("p:1"), name("p:2"))
+}
+
+func TestMultiSourceVolumesSortedByPath(t *testing.T) {
+	a := base()
+	a["services"] = `[{"name":"web","image":"w:1","port":80,"entry":true,"mount":{"from":"php","path":"/srv"}},` +
+		`{"name":"php","image":"p:1"},{"name":"cache","image":"c:1","mount":{"from":"php","path":"/app"}}]`
+	m, _, _, err := run(t, a)
+	require.NoError(t, err)
+	assert.Len(t, volumes(m), 2)
+	php := container(m, "php")
+	require.True(t, php.in["volumes"].IsArray())
+	var paths []string
+	for _, v := range php.in["volumes"].ArrayValue() {
+		paths = append(paths, v.ObjectValue()["containerPath"].StringValue())
+	}
+	assert.Equal(t, []string{"/app", "/srv"}, paths)
+}
+
+func TestMultiNoMountNoVolume(t *testing.T) {
+	m, _, _, err := run(t, base())
+	require.NoError(t, err)
+	assert.Empty(t, volumes(m))
+	for _, c := range containers(m) {
+		assert.False(t, c.in.HasValue("volumes"), c.name)
+		assert.False(t, c.in.HasValue("mounts"), c.name)
+		assert.Empty(t, c.replaceOnChanges, c.name)
+		assert.False(t, c.deleteBeforeReplace, c.name)
+		assert.NotContains(t, []string{"w:1", "p:1", "d:1"}, imageInput(c), c.name)
+	}
 }

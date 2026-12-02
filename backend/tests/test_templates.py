@@ -30,7 +30,10 @@ def test_nginx_php_db_shares_site_and_sql():
     meta, files = template_service.instantiate("nginx-php-db", "x", "X")
     assert {"shared/app/index.php", "shared/db/init.sql", "services/db/Dockerfile"} <= set(files)
     assert "services/php/index.php" not in files
-    assert all(s.shared and s.image is None for s in meta.services)
+    by = {s.name: s for s in meta.services}
+    assert by["web"].mount == "php:/app" and by["web"].shared is False
+    assert by["php"].shared is True and by["db"].shared is True
+    assert b"shared/" not in files["services/web/Dockerfile"]
 
 
 def test_unknown_template():

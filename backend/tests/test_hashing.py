@@ -58,6 +58,11 @@ def test_content_hash_unchanged_for_existing_challenges():
     assert hash_util.content_hash(META, {"services/app/index.php": b"<?php"}) == "cfb329adb0fcc72476f70dd31af53b575aa3573860c340f2cda0739e47ffa18f"
 
 
+def test_content_hash_changes_with_mount():
+    mounted = META.model_copy(update={"services": [META.services[0].model_copy(update={"mount": "php:/app"})]})
+    assert hash_util.content_hash(mounted, {}) != hash_util.content_hash(META, {})
+
+
 def test_content_hash_changes_with_shared():
     shared = META.model_copy(update={"services": [META.services[0].model_copy(update={"shared": True})]})
     assert hash_util.content_hash(shared, {}) != hash_util.content_hash(META, {})
