@@ -28,11 +28,20 @@ type rec struct {
 	name string
 	in   resource.PropertyMap
 	deps []string
+	// from the registration request: what makes a changed input a replacement, and the replace order
+	replaceOnChanges    []string
+	deleteBeforeReplace bool
 }
 
 func (m *mocks) NewResource(a pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
 	m.mu.Lock()
-	m.recs = append(m.recs, rec{a.TypeToken, a.Name, a.Inputs, a.RegisterRPC.GetDependencies()})
+	r := rec{typ: a.TypeToken, name: a.Name, in: a.Inputs}
+	if a.RegisterRPC != nil {
+		r.deps = a.RegisterRPC.GetDependencies()
+		r.replaceOnChanges = a.RegisterRPC.GetReplaceOnChanges()
+		r.deleteBeforeReplace = a.RegisterRPC.GetDeleteBeforeReplace()
+	}
+	m.recs = append(m.recs, r)
 	m.mu.Unlock()
 	out := a.Inputs.Copy()
 	if a.TypeToken == "docker:index/container:Container" {
@@ -247,6 +256,16 @@ func TestMultiMountSharesOneVolume(t *testing.T) {
 		assert.True(t, dependsOn(c, "container-php"), svc)
 	}
 	assert.False(t, container(m, "db").in.HasValue("volumes"))
+	// Docker cannot change a container's mounts, so a new volume must re-create the containers using it
+	for _, svc := range []string{"web", "cache", "php"} {
+		c := container(m, svc)
+		assert.Contains(t, c.replaceOnChanges, "mounts", svc)
+		assert.Contains(t, c.replaceOnChanges, "volumes", svc)
+		assert.True(t, c.deleteBeforeReplace, svc)
+	}
+	db := container(m, "db")
+	assert.Empty(t, db.replaceOnChanges)
+	assert.False(t, db.deleteBeforeReplace)
 }
 
 func TestMultiVolumeFollowsSourceImage(t *testing.T) {
@@ -283,5 +302,7 @@ func TestMultiNoMountNoVolume(t *testing.T) {
 	for _, c := range containers(m) {
 		assert.False(t, c.in.HasValue("volumes"), c.name)
 		assert.False(t, c.in.HasValue("mounts"), c.name)
+		assert.Empty(t, c.replaceOnChanges, c.name)
+		assert.False(t, c.deleteBeforeReplace, c.name)
 	}
 }

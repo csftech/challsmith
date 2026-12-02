@@ -108,6 +108,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 					VolumeOptions: &docker.ContainerMountVolumeOptionsArgs{NoCopy: pulumi.Bool(true)},
 				}}
 				copts = append(slices.Clone(opts), pulumi.DependsOn([]pulumi.Resource{byName[m.From]}))
+				copts = append(copts, replaceOnMountChange()...)
 			} else if paths := slices.Sorted(maps.Keys(vols[s.Name])); len(paths) > 0 {
 				var vs docker.ContainerVolumeArray
 				for _, p := range paths {
@@ -117,6 +118,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 					})
 				}
 				args.Volumes = vs
+				copts = append(slices.Clone(opts), replaceOnMountChange()...)
 			}
 			c, err := docker.NewContainer(req.Ctx, "container-"+s.Name, args, copts...)
 			if err != nil {
@@ -137,4 +139,13 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 	}).(pulumi.StringOutput)
 	resp.Flags = pulumi.ToStringArray([]string{flag}).ToStringArrayOutput()
 	return nil
+}
+
+// Docker cannot change a container's mounts, so a new volume must re-create the containers using it.
+// The container names are fixed, hence delete first: create first would collide on the name.
+func replaceOnMountChange() []pulumi.ResourceOption {
+	return []pulumi.ResourceOption{
+		pulumi.ReplaceOnChanges([]string{"mounts", "volumes"}),
+		pulumi.DeleteBeforeReplace(true),
+	}
 }
