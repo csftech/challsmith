@@ -53,16 +53,19 @@ def test_multi_template_publish(web, admin, new_challenge, register_user):
     assert submit(user, cid, flag_of(url)) == "correct"
     get_until(url + "/s.css", "body{}")
     # dave's running instance sees the new content too. php's new image names a new volume, so the update
-    # re-creates web on a new port: re-read dave's address on every try
-    deadline = time.time() + INSTANCE_TIMEOUT
+    # re-creates web on a new port: re-read dave's address on every try (none while the update runs)
+    deadline, seen = time.time() + INSTANCE_TIMEOUT, []
     while True:
-        now = instance_url(dave, cid)
-        try:
-            if now and "body{}" in requests.get(now + "/s.css", timeout=40).text:
-                break
-        except requests.RequestException:
-            pass
-        assert time.time() < deadline, f"dave's instance never served the new s.css, last address {now}"
+        now = instance_url(dave, cid, seen.append)
+        if now:
+            try:
+                r = requests.get(now + "/s.css", timeout=40)
+                if "body{}" in r.text:
+                    break
+                seen.append(f"{now}/s.css -> {r.status_code}")
+            except requests.RequestException as e:
+                seen.append(f"{now}/s.css -> {e}")
+        assert time.time() < deadline, f"dave's instance never served the new s.css, last saw {seen[-1]}"
         time.sleep(3)
     css = requests.get(url + "/s.css", timeout=30)
     assert css.status_code == 200 and "text/css" in css.headers["Content-Type"]
