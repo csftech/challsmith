@@ -63,7 +63,9 @@ def remove_challenge(
 
 @router.get("/challenges/{slug}/files/{path:path}")
 def get_file(slug: str, path: str, db: Session = Depends(get_session)):
-    return Response(challenge_service.read_file(db, slug, path), media_type="application/octet-stream")
+    data = challenge_service.read_file(db, slug, path)
+    db.rollback()  # don't hold the connection while a slow client reads the body
+    return Response(data, media_type="application/octet-stream")
 
 
 @router.put("/challenges/{slug}/files/{path:path}")
@@ -110,4 +112,5 @@ def delete_files(slug: str, body: PathsBody, db: Session = Depends(get_session))
 @router.post("/challenges/{slug}/files-archive")
 def archive_files(slug: str, body: PathsBody, db: Session = Depends(get_session)):
     data = file_service.archive(db, slug, body.paths)
+    db.rollback()  # don't hold the connection while a slow client reads the body
     return Response(content=data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{slug}.zip"'})

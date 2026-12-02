@@ -11,6 +11,11 @@ class DockerError(Exception):
     pass
 
 
+def _build_env(proxy_env: dict[str, str] | None) -> dict[str, str]:
+    # buildx otherwise runs git in the build context, and a challenge can plant a malicious .git there
+    return {**(proxy_env or {}), "BUILDX_GIT_INFO": "0", "BUILDX_GIT_LABELS": "0"}
+
+
 class DockerOps:
     def _run(self, cmd: list[str], log: Log, shown: str | None = None, quiet: bool = False,
              env: dict[str, str] | None = None) -> list[str]:
@@ -38,14 +43,15 @@ class DockerOps:
         flags = [a for sid, p in (secrets or {}).items() for a in ("--secret", f"id={sid},src={p}")]
         # BuildKit asks the CLI for registry tokens (Docker Hub's anonymous one too), so the CLI needs the
         # company proxy; the daemon pulls with its own. RUN steps never see the CLI's environment.
-        self._run(["docker", "build", "--progress=plain", "-t", tag, *flags, str(context_dir)], log, env=proxy_env)
+        self._run(["docker", "build", "--progress=plain", "-t", tag, *flags, str(context_dir)], log,
+                  env=_build_env(proxy_env))
 
     def build_output(self, context_dir: Path, dest: Path, log: Log, secrets: dict[str, Path] | None = None,
                      proxy_env: dict[str, str] | None = None) -> None:
         """Build and export the final stage's files to dest instead of making an image."""
         flags = [a for sid, p in (secrets or {}).items() for a in ("--secret", f"id={sid},src={p}")]
         self._run(["docker", "build", "--progress=plain", "--output", f"type=local,dest={dest}", *flags,
-                   str(context_dir)], log, env=proxy_env)
+                   str(context_dir)], log, env=_build_env(proxy_env))
 
     def push(self, tag: str, log: Log) -> None:
         self._run(["docker", "push", "--", tag], log)
