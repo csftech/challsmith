@@ -503,7 +503,7 @@ def test_preview_rejects_file_folder_clash_per_slug(api, db):
 # ---- export without a work tree; paths git cannot store are skipped ----
 
 LEGACY = {"shared/a": b"1", "shared/a/b": b"2", "shared/c\rd": b"3",  # a clash and a control character
-          "git~1/x": b"4", ".GIT./x": b"5", ".git /x": b"6"}  # NTFS/HFS aliases of .git
+          "git~1/x": b"4", ".GIT./x": b"5", ".git /x": b"6", ".git:x/y": b"7"}  # NTFS/HFS aliases of .git
 
 
 def git_in(cwd, *args):

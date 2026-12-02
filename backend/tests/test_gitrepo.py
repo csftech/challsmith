@@ -200,3 +200,21 @@ def test_read_tree_caps_count_and_size(tmp_path, remote, monkeypatch):
     monkeypatch.setattr(archive_util, "MAX_MEMBERS", 1)
     with pytest.raises(GitError, match="too many files"):
         repo.read_tree()
+
+
+def test_read_tree_missing_blob_is_a_git_error(tmp_path, remote):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push(folders(), "m", push=True)
+    work = tmp_path / "work"
+
+    def mktree(line):
+        return subprocess.run(["git", "mktree", "--missing"], cwd=work, input=line, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    tree = mktree(f"100644 blob {'1' * 40}\tx\n")  # ls-tree -l prints BAD as its size
+    for name in ("c1", "challenges"):
+        tree = mktree(f"040000 tree {tree}\t{name}\n")
+    commit = git("-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", tree, "-m", "m", cwd=work).strip()
+    git("update-ref", "refs/remotes/origin/main", commit, cwd=work)
+    with pytest.raises(GitError, match="cannot read"):
+        repo.read_tree()

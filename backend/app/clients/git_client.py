@@ -11,8 +11,8 @@ TIMEOUT = 120
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 _PUSH_HINT = "push failed; use the backup archive (GET /backup) to move the challenges instead."
 _SCRATCH = "refs/challsmith/export"  # fast-import needs a ref; only a changed tree moves the branch
-# a .git segment, its NTFS/HFS aliases (any case, trailing dots or spaces), or a control character
-_UNSTORABLE = re.compile(r"(^|/)(\.git|git~1)[. ]*(/|$)|[\x00-\x1f\x7f]", re.IGNORECASE)
+# a .git segment, its NTFS/HFS aliases (any case, trailing dots or spaces, an NTFS ':' stream), or a control character
+_UNSTORABLE = re.compile(r"(^|/)(\.git|git~1)[. ]*([/:]|$)|[\x00-\x1f\x7f]", re.IGNORECASE)
 _ASKPASS = '#!/bin/sh\ncase "$1" in\n  Username*) printf "%s\\n" "$CS_GIT_USERNAME" ;;\n  *) printf "%s\\n" "$CS_GIT_TOKEN" ;;\nesac\n'
 
 
@@ -130,8 +130,10 @@ class GitRepo:
                 if len(parts) != 2:
                     continue  # a file directly under dir, not a challenge folder
                 mode, _, sha, size = meta.split()
-                if mode not in ("100644", "100755"):
+                if mode not in ("100644", "100755"):  # a gitlink's size is "-": rejected here first
                     self.invalid[parts[0]] = f"unsupported entry (symlink or submodule): {path}"
+                elif not size.isdigit():  # "BAD": the blob is missing
+                    raise GitError(f"unusable repository content: cannot read {path}")
                 else:
                     blobs.append((parts[0], parts[1], sha, int(size)))
             blobs = [b for b in blobs if b[0] not in self.invalid]
