@@ -44,8 +44,6 @@ Ubuntu 26.04 VM
 
 預設不限制 mana：`CM_MANA_TOTAL=0` 時 CTFd plugin 會忽略 mana，新人可以同時開任意數量題目的 instance。web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 設為正整數時才有作用，此時同一位使用者所有執行中 instance 的 mana 總和不能超過它。既有的安裝是從舊範例複製了 `CM_MANA_TOTAL=5`，請在 `challsmith.env` 改成 `0` 並重新執行 `sudo ./install.sh` 來解除限制。
 
-舊版 `challsmith.env` 裡的 `BURP_VERSION`、`BURP_DOWNLOAD_URL` 與 `BURP_SHA256` 已不再使用，可以刪除。
-
 如果在 CTFd 裡改了管理者密碼，要把 `/opt/challsmith/challsmith.env` 的 `CTFD_ADMIN_PASSWORD` 一併改掉，再重新執行 `sudo ./install.sh`，否則 web app 會連不上 CTFd。在 web app 推出之前安裝的環境，會留下過時的 `/opt/challsmith/api` 目錄，安裝程式不會刪除它，可以自行手動移除。
 
 ### 解除安裝
@@ -58,11 +56,11 @@ Ubuntu 26.04 VM
 
 | 設定 | 用途 |
 |---|---|
-| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
+| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、Burp Suite 的下載、CTFd plugin 的 `git clone`，以及 web app 的 Git 同步。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
 
 由 api build scenario 時使用 `NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB`（見下文），沒有設定時使用官方的 Go proxy。使用 Nexus 時，build scenario 的過程不需要連到 `storage.googleapis.com`（公開的 proxy 會把部分 module 轉址到那裡，Nexus 不會）。build 以 `CGO_ENABLED=0`、`GOOS=linux` 與 `GOTOOLCHAIN=local` 執行，Go 不會下載 toolchain，所以 `go.mod` 比 `golang:1.27-alpine` image 新時，build 會直接失敗。只有在開發用 VM 上（不屬於安裝流程），本機的 `go` 若比 `go.mod` 舊，執行 `go test` 會下載 toolchain，這個下載同樣會連到 `storage.googleapis.com`，請改用下方的 golang 容器。
 
-舊版的 `GOPROXY`、`GOSUMDB`、`DOCKER_REGISTRY_MIRROR`、`ORAS_TARBALL` 與 `ORAS_CHECKSUMS` 已不再讀取，仍有設定時安裝程式會提出警告。以前用 `DOCKER_REGISTRY_MIRROR` 安裝過的環境，`/etc/docker/daemon.json` 裡會留著 `registry-mirrors`（原始檔案在 `daemon.json.bak`），mirror 已經不存在時請自行移除。
+舊版的 `GOPROXY`、`GOSUMDB`、`DOCKER_REGISTRY_MIRROR`、`ORAS_TARBALL`、`ORAS_CHECKSUMS`、`BURP_VERSION`、`BURP_DOWNLOAD_URL` 與 `BURP_SHA256` 已不再讀取，仍有設定時安裝程式會提出警告。以前用 `DOCKER_REGISTRY_MIRROR` 安裝過的環境，`/etc/docker/daemon.json` 裡會留著 `registry-mirrors`（原始檔案在 `daemon.json.bak`），mirror 已經不存在時請自行移除。
 
 proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有 proxy 變數設為空值，scenario 也對題目容器做同樣的事），因此題目 instance 無法連到公司 proxy，也不會被導向 proxy。
 

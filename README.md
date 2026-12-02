@@ -44,8 +44,6 @@ You need an Ubuntu 26.04 Desktop VM with internet access, directly or through th
 
 Mana is unlimited by default: with `CM_MANA_TOTAL=0` the CTFd plugin ignores mana, and a trainee can run instances of any number of challenges at once. The per-challenge `mana` field in the web app (default 0) only matters when you set `CM_MANA_TOTAL` to a positive number, which then caps the sum of the mana of one user's running instances. Existing installs copied `CM_MANA_TOTAL=5` from the old example: change it to `0` in `challsmith.env` and rerun `sudo ./install.sh` to lift the limit.
 
-The `BURP_VERSION`, `BURP_DOWNLOAD_URL` and `BURP_SHA256` settings of older `challsmith.env` files are no longer used and can be removed.
-
 If you change the CTFd admin password in CTFd, change `CTFD_ADMIN_PASSWORD` in `/opt/challsmith/challsmith.env` too and rerun `sudo ./install.sh`, otherwise the web app can no longer reach CTFd. Installs from before the web app left a stale `/opt/challsmith/api` directory; the installer does not delete it, so you can remove it by hand.
 
 ### Uninstall
@@ -58,11 +56,11 @@ On the host, apt and the GitHub release downloads go through the company proxy, 
 
 | Key | Purpose |
 |---|---|
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release download of the Pulumi plugin, the `git clone` of the CTFd plugin and the web app's Git sync. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release download of the Pulumi plugin, the Burp Suite download, the `git clone` of the CTFd plugin and the web app's Git sync. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
 
 The api builds the scenarios with `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` (see below) or the official Go proxy. With Nexus, nothing in the scenario build needs `storage.googleapis.com` (the public proxy redirects some modules there, a mirror does not). The build runs with `CGO_ENABLED=0`, `GOOS=linux` and `GOTOOLCHAIN=local`, so Go never downloads a toolchain: a `go.mod` newer than the `golang:1.27-alpine` image fails the build instead. On the dev VM only (not part of the install), a native `go` older than `go.mod` downloads a toolchain for `go test`, which also goes to `storage.googleapis.com`; use the golang container shown below instead.
 
-The keys `GOPROXY`, `GOSUMDB`, `DOCKER_REGISTRY_MIRROR`, `ORAS_TARBALL` and `ORAS_CHECKSUMS` of older versions are no longer read, and the installer warns when they are still set. An earlier install with `DOCKER_REGISTRY_MIRROR` left `registry-mirrors` in `/etc/docker/daemon.json` (the original is in `daemon.json.bak`); remove it by hand if the mirror is gone.
+The keys `GOPROXY`, `GOSUMDB`, `DOCKER_REGISTRY_MIRROR`, `ORAS_TARBALL`, `ORAS_CHECKSUMS`, `BURP_VERSION`, `BURP_DOWNLOAD_URL` and `BURP_SHA256` of older versions are no longer read, and the installer warns when they are still set. An earlier install with `DOCKER_REGISTRY_MIRROR` left `registry-mirrors` in `/etc/docker/daemon.json` (the original is in `daemon.json.bak`); remove it by hand if the mirror is gone.
 
 The proxy is never passed to the stack's service containers or to challenge containers (compose sets every proxy variable to empty, and the scenarios do the same for challenge containers), so a challenge instance cannot reach or be steered through the company proxy.
 

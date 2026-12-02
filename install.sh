@@ -18,6 +18,7 @@ set -a; . "$SRC/challsmith.env"; set +a
 [ -z "${GOPROXY:-}${GOSUMDB:-}" ] || echo "WARNING: GOPROXY and GOSUMDB in challsmith.env are no longer used; set NEXUS_GOPROXY and NEXUS_GOSUMDB instead." >&2
 [ -z "${ORAS_TARBALL:-}${ORAS_CHECKSUMS:-}" ] || echo "WARNING: ORAS_TARBALL and ORAS_CHECKSUMS in challsmith.env are no longer used: the api builds and pushes the scenarios." >&2
 [ -z "${DOCKER_REGISTRY_MIRROR:-}" ] || echo "WARNING: DOCKER_REGISTRY_MIRROR in challsmith.env is no longer used: images are pulled through HTTP_PROXY. An earlier install may have left registry-mirrors in /etc/docker/daemon.json (the original is daemon.json.bak)." >&2
+[ -z "${BURP_VERSION:-}${BURP_DOWNLOAD_URL:-}${BURP_SHA256:-}" ] || echo "WARNING: BURP_VERSION, BURP_DOWNLOAD_URL and BURP_SHA256 in challsmith.env are no longer used: the installer always installs the latest Burp Suite Desktop from PortSwigger." >&2
 : "${HTTP_PROXY:=}" "${HTTPS_PROXY:=}" "${NO_PROXY:=}"
 NO_PROXY_ALL="localhost,127.0.0.1,registry${NO_PROXY:+,$NO_PROXY}"
 [ -z "$HTTP_PROXY$HTTPS_PROXY" ] || export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" no_proxy="$NO_PROXY_ALL"
@@ -236,19 +237,30 @@ dc exec -T api python -u -m app.cli.scenarios \
 # PortSwigger sends no checksum with the download, so the installer cannot be verified.
 BURP=/opt/BurpSuite
 BURP_URL="https://portswigger.net/burp/releases/download?product=desktop&type=Linux"
-burp_headers=$(curl -fsSI --retry 3 "$BURP_URL" || true)   # without headers we simply download again
-# e.g. "content-disposition: attachment; filename=burpsuite_linux_v2026_11_3.sh; filename*=UTF-8''..."
-burp_installer=$(printf '%s\n' "$burp_headers" | tr -d '\r"' \
-  | sed -n 's/^content-disposition:.*filename=\([^;]*\).*/\1/Ip')
-if [ -n "$burp_installer" ] && [ "$(cat "$BURP/.challsmith-version" 2>/dev/null)" = "$burp_installer" ]; then
-  echo "Burp Suite is up to date ($burp_installer), skipping."
+# Reads HTTP headers on stdin and prints the installer name, e.g. burpsuite_linux_v2026_11_3.sh from
+# "Content-Disposition: attachment; filename=burpsuite_linux_v2026_11_3.sh; filename*=UTF-8''...".
+# Header lines end in CRLF, the header name's case varies and the name may be quoted: hence tr and sed's I flag.
+burp_installer_name() {
+  tr -d '\r"' | sed -n 's/^content-disposition:.*filename=\([^;]*\).*/\1/Ip' | tail -n 1
+}
+# A failed probe only means we download again.
+burp_latest=$(curl -fsSI --retry 3 "$BURP_URL" | burp_installer_name || true)
+if [ -n "$burp_latest" ] && [ "$(cat "$BURP/.challsmith-version" 2>/dev/null)" = "$burp_latest" ]; then
+  echo "Burp Suite is up to date ($burp_latest), skipping."
 else
-  curl -fsSL --retry 3 -o "$tmp/burp.sh" "$BURP_URL"
+  curl -fsSL --retry 3 -D "$tmp/burp.headers" -o "$tmp/burp.sh" "$BURP_URL"
+  # A proxy's block page can come back with status 200: keep the working install unless this is the installer script.
+  if [ "$(head -c 2 "$tmp/burp.sh")" != '#!' ]; then
+    echo "The Burp Suite download is not the installer script, aborting." >&2
+    exit 1
+  fi
+  # Record what was actually downloaded: a CDN may answer HEAD and GET from different cache entries.
+  burp_installed=$(burp_installer_name < "$tmp/burp.headers")
   chmod +x "$tmp/burp.sh"
   rm -rf "$BURP"
   "$tmp/burp.sh" -q -dir "$BURP"
-  echo "$burp_installer" > "$BURP/.challsmith-version"
-  echo "Burp Suite installed (${burp_installer:-latest release})."
+  echo "$burp_installed" > "$BURP/.challsmith-version"
+  echo "Burp Suite installed (${burp_installed:-latest release})."
 fi
 cat > /usr/share/applications/burpsuite.desktop <<DESK
 [Desktop Entry]
