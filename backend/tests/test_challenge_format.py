@@ -166,6 +166,10 @@ def test_mount_rejects_bad_format(m):
         challenge_schema.ServiceSpec(name="web", mount=m)
 
 
+def test_mount_accepts_dot_segments():
+    assert challenge_schema.ServiceSpec(name="web", mount="php:/app/.well-known").mount == "php:/app/.well-known"
+
+
 @pytest.mark.parametrize("case", ["missing source", "self", "chain", "single"])
 def test_mount_rejects_bad_source(case):
     meta = challenge_schema.parse_challenge_yml(MULTI).model_dump(mode="json")

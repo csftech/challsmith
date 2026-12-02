@@ -12,7 +12,7 @@ SERVICE_RE = re.compile(r"^[a-z0-9-]+$")
 IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 RESERVED_SLUGS = {"order"}  # would collide with PUT /challenges/order
 MEMORY_RE = re.compile(r"^\d+[mg]$")
-MOUNT_PATH_RE = re.compile(r"^(?!.*\.\.)(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$")
+MOUNT_PATH_RE = re.compile(r"^(/[A-Za-z0-9._-]+)+$")
 MAX_PATH_BYTES = 1024
 MAX_SEGMENT_BYTES = 255
 MAX_DEPTH = 32
@@ -53,7 +53,8 @@ class ServiceSpec(BaseModel):
     def _mount(cls, v: str | None) -> str | None:
         if v is not None:
             source, _, path = v.partition(":")
-            if not SERVICE_RE.fullmatch(source) or not MOUNT_PATH_RE.fullmatch(path):
+            if (not SERVICE_RE.fullmatch(source) or not MOUNT_PATH_RE.fullmatch(path)
+                    or posixpath.normpath(path) != path or ".." in v):
                 raise ValueError(f"mount {v!r} must be <service>:<absolute path>, e.g. php:/app")
         return v
 
