@@ -59,8 +59,8 @@ def get_git_settings(db: Session) -> dict:
 def put_git_settings(db: Session, values: dict) -> dict:
     if not values["remote_url"].startswith(_URL_PREFIXES):
         raise BadRequest("remote_url must start with https://, http:// or file:// (or be an absolute path)", code="invalid_remote_url")
-    for key in ("branch", "dir"):
-        if not git_client.valid_ref(values[key]):
+    for key, ok in (("branch", git_client.valid_ref), ("dir", git_client.valid_dir)):
+        if not ok(values[key]):
             raise BadRequest(f"invalid {key}", code="invalid_field")
     if "@" in urlsplit(values["remote_url"]).netloc:
         raise BadRequest("remote_url must not contain credentials; use the username and token fields", code="remote_credentials")

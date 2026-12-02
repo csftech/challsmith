@@ -218,3 +218,57 @@ def test_read_tree_missing_blob_is_a_git_error(tmp_path, remote):
     git("update-ref", "refs/remotes/origin/main", commit, cwd=work)
     with pytest.raises(GitError, match="cannot read"):
         repo.read_tree()
+
+
+
+def mktree(work, lines):
+    return subprocess.run(["git", "mktree"], cwd=work, input=lines, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_read_tree_stops_at_too_many_entries_while_listing(tmp_path, remote, monkeypatch):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push(folders(), "m", push=True)
+    assert repo.fetch() is True
+    monkeypatch.setattr(archive_util, "MAX_MEMBERS", 1)
+    # entries read_tree would skip (files directly under dir) still count toward the cap
+    work = tmp_path / "work"
+    inner = git("rev-parse", "refs/remotes/origin/main:challenges", cwd=work).strip()
+    blob = git("rev-parse", "refs/remotes/origin/main:challenges/c1/challenge.yml", cwd=work).strip()
+    tree = mktree(work, f"040000 tree {inner}\tc1\n" + "".join(f"100644 blob {blob}\tf{i}\n" for i in range(5)))
+    top = mktree(work, f"040000 tree {tree}\tchallenges\n")
+    commit = git("-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", top, "-m", "m", cwd=work).strip()
+    git("update-ref", "refs/remotes/origin/main", commit, cwd=work)
+    with pytest.raises(GitError, match="too many files"):
+        repo.read_tree()
+
+
+def test_export_skips_hfs_ignorable_git_aliases(tmp_path, remote):
+    f = {"c1": {"challenge.yml": b"slug: c1\n", ".g\u200cit/config": b"x", "a/.\ufeffgit/b": b"y", "ok.txt": b"z"}}
+    r = repo_for(tmp_path, remote).commit_and_push(f, "m", push=True)
+    assert r["error"] is None and r["skipped"] == ["c1/.g\u200cit/config", "c1/a/.\ufeffgit/b"]
+
+
+@pytest.mark.parametrize("bad", ["a/.git", "a//b", "challenges\n", "a/./b", "../x", "a/..", "/a", "a/.GIT./b"])
+def test_dir_with_unstorable_segments_is_rejected(tmp_path, remote, bad):
+    with pytest.raises(GitError, match="invalid git dir"):
+        repo_for(tmp_path, remote, dir=bad)
+
+
+def test_init_removes_an_old_checkout(tmp_path, remote):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push(folders(), "m", push=True)
+    work = tmp_path / "work"
+    (work / "challenges/c1/.git").mkdir(parents=True)
+    (work / "stray.txt").write_text("x")
+    repo.fetch()
+    assert [p.name for p in work.iterdir()] == [".git"]
+
+
+def test_failed_export_removes_fast_import_crash_reports(tmp_path, remote):
+    repo = repo_for(tmp_path, remote)
+    repo.commit_and_push(folders(), "m", push=True)
+    crash = tmp_path / "work/.git/fast_import_crash_123"
+    crash.write_text("x")
+    repo.s["author_name"] = ""  # an empty ident name makes `git var` fail
+    assert repo.commit_and_push(folders(b"b"), "m3", push=True)["error"]
+    assert not crash.exists()

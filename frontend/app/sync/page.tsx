@@ -175,8 +175,8 @@ export default function Sync() {
                 {t("result", { commit: exp.commit ?? t("noChanges"), push: exp.pushed ? t("pushed") : t("notPushed") })}
               </p>
               {exp.skipped.length > 0 && (
-                <>
-                  <p>{t("skipped", { n: exp.skipped.length })}</p>
+                <details>
+                  <summary>{t("skipped", { n: exp.skipped.length })}</summary>
                   <ul>
                     {exp.skipped.map((p) => (
                       <li key={p}>
@@ -184,7 +184,7 @@ export default function Sync() {
                       </li>
                     ))}
                   </ul>
-                </>
+                </details>
               )}
               {exp.error && (
                 <div className="error">

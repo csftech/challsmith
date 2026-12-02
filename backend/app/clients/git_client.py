@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -13,6 +14,8 @@ _PUSH_HINT = "push failed; use the backup archive (GET /backup) to move the chal
 _SCRATCH = "refs/challsmith/export"  # fast-import needs a ref; only a changed tree moves the branch
 # a .git segment, its NTFS/HFS aliases (any case, trailing dots or spaces, an NTFS ':' stream), or a control character
 _UNSTORABLE = re.compile(r"(^|/)(\.git|git~1)[. ]*([/:]|$)|[\x00-\x1f\x7f]", re.IGNORECASE)
+# zero-width, bidi and BOM characters that HFS+ ignores, so ".g<ZWNJ>it" is a .git alias there
+_HFS_IGNORABLE = re.compile("[‌-‏‪-‮⁪-⁯﻿]")
 _ASKPASS = '#!/bin/sh\ncase "$1" in\n  Username*) printf "%s\\n" "$CS_GIT_USERNAME" ;;\n  *) printf "%s\\n" "$CS_GIT_TOKEN" ;;\nesac\n'
 
 
@@ -21,14 +24,22 @@ class GitError(Exception):
 
 
 def valid_ref(value: str) -> bool:
-    return bool(_NAME.match(value)) and ".." not in value and not value.endswith(("/", ".lock"))
+    return bool(_NAME.fullmatch(value)) and ".." not in value and not value.endswith(("/", ".lock"))
+
+
+def valid_dir(value: str) -> bool:
+    return valid_ref(value) and not any(s in ("", ".", "..") or _unstorable(s) for s in value.split("/"))
+
+
+def _unstorable(path: str) -> bool:
+    return bool(_UNSTORABLE.search(path) or _UNSTORABLE.search(_HFS_IGNORABLE.sub("", path)))
 
 
 def _storable(folders: dict[str, dict[str, bytes]]) -> tuple[dict[str, dict[str, bytes]], list[str]]:
     """Drop the paths git cannot or must not store; returns the rest and the sorted `<slug>/<path>` dropped."""
     kept, skipped = {}, []
     for slug, folder in folders.items():
-        ok = [p for p in folder if not _UNSTORABLE.search(p)]
+        ok = [p for p in folder if not _unstorable(p)]
         clash = challenge_schema.path_clashes(ok)
         # a file that is also a folder goes with everything under it; the generated challenge.yml always stays
         ok = [p for p in ok if p == "challenge.yml" or not any(p == c or p.startswith(c + "/") for c in clash)]
@@ -47,8 +58,8 @@ class GitRepo:
         self.home = self.workdir.with_name(self.workdir.name + "-home")
         self.proxy_env = proxy_env
         self.invalid: dict[str, str] = {}  # slug -> why read_tree skipped it
-        for key in ("branch", "dir"):
-            if not valid_ref(settings[key]):
+        for key, ok in (("branch", valid_ref), ("dir", valid_dir)):
+            if not ok(settings[key]):
                 raise GitError(f"invalid git {key}: {settings[key]!r}")
 
     @property
@@ -98,6 +109,10 @@ class GitRepo:
             self._run("init", "-q")
         # an old install's checkout left an index, maybe with gitlinks of challenge .git folders; nothing needs it now
         (self.workdir / ".git/index").unlink(missing_ok=True)
+        # ... and a work tree, maybe with embedded .git folders; rmtree does not follow symlinks
+        for entry in self.workdir.iterdir():
+            if entry.name != ".git":
+                shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
         self._run("symbolic-ref", "HEAD", f"refs/heads/{self.branch}")
         if self._run("remote", "get-url", "origin", check=False).returncode == 0:
             self._run("remote", "set-url", "origin", self.s["remote_url"])
@@ -116,16 +131,39 @@ class GitRepo:
                       f"+refs/heads/{self.branch}:refs/remotes/origin/{self.branch}")
             return True
 
+    def _ls_tree(self, ref: str, d: str):
+        """Yield the NUL-delimited records of `ls-tree -r -l` as they arrive, so a tree bomb never sits in memory."""
+        p = subprocess.Popen(["git", "ls-tree", "-r", "-z", "-l", ref, "--", f"{d}/"], cwd=self.workdir,
+                             env=self._env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            buf = b""
+            while chunk := p.stdout.read(65536):
+                *done, buf = (buf + chunk).split(b"\0")
+                yield from done
+            if buf:
+                yield buf
+        finally:
+            p.kill()  # a no-op once it has exited; stops it when a cap was hit
+            p.wait()
+            p.stdout.close()
+
     def read_tree(self) -> dict[str, dict[str, bytes]]:
         with self.lock:
             ref, d = f"refs/remotes/origin/{self.branch}", self.s["dir"]
             if self._run("rev-parse", "--verify", "-q", ref, check=False).returncode != 0:
                 return {}
             self.invalid = {}
-            listing = self._run("ls-tree", "-r", "-z", "-l", ref, "--", f"{d}/").stdout
             blobs = []  # (slug, relpath, sha, size)
-            for entry in filter(None, listing.split(b"\0")):
+            count = total = 0
+            for entry in self._ls_tree(ref, d):
                 meta, _, path = entry.decode(errors="replace").partition("\t")
+                count += 1
+                if count > archive_util.MAX_MEMBERS:
+                    raise GitError("unusable repository content: too many files")
+                if meta.split()[-1].isdigit():
+                    total += int(meta.split()[-1])
+                    if total > archive_util.MAX_TOTAL:
+                        raise GitError("unusable repository content: too large")
                 parts = path.removeprefix(d + "/").split("/", 1)
                 if len(parts) != 2:
                     continue  # a file directly under dir, not a challenge folder
@@ -166,6 +204,8 @@ class GitRepo:
             try:
                 return self._commit_and_push(folders, message, push, remove)
             except GitError as e:
+                for crash in self.workdir.glob(".git/fast_import_crash_*"):
+                    crash.unlink(missing_ok=True)
                 return {"commit": None, "pushed": False, "error": str(e), "skipped": []}
 
     def _commit_and_push(self, folders, message, push, remove) -> dict:
