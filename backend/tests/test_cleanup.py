@@ -58,6 +58,10 @@ class FakeDocker:
         self.calls.append(("networks", prefix))
         return 1
 
+    def remove_volumes(self, prefix, log):
+        self.calls.append(("volumes", prefix))
+        return 4
+
     def list_images(self, log):
         return [("sha256:a", "localhost:5000/challsmith/live-app:1", 5), ("sha256:b", "localhost:5000/challsmith/old-app:1", 7)]
 
@@ -106,6 +110,7 @@ class FakeRegistry:
         pass
 
 
+RESET_STEP = [("containers", "challenge-"), ("volumes", "challenge-"), ("networks", "challenge-")]  # volumes after their containers
 IMAGE_STEP = [("rm", "localhost:5000/challsmith/old-app:1"), ("prune",), ("stop", "cid"), ("gc",), ("start", "cid")]
 
 
@@ -118,7 +123,7 @@ def test_run_cleanup(db):
     assert out == {"instances": 3, "containers": 2, "networks": 1, "users": 2, "sessions": 1,
                    "images": 1, "registry_tags": 1, "reclaimed_bytes": 7, "nexus_credentials": "absent"}
     assert len(cm.deleted) == 3 and ctfd.deleted == [2, 3]
-    assert docker.calls == [("containers", "challenge-"), ("networks", "challenge-"), *IMAGE_STEP]
+    assert docker.calls == [*RESET_STEP, *IMAGE_STEP]
     assert registry.deleted == ["challsmith/old-app"]
     assert db.scalar(select(func.count()).select_from(WebSession)) == 0
     assert db.scalar(select(func.count()).select_from(Challenge)) == 1
@@ -176,10 +181,11 @@ def test_cli_dry_run_keeps_credentials(monkeypatch, capsys, secrets):
 
 
 def test_reset_instances_only_touches_instances(db):
-    cm, docker = FakeCm(), FakeDocker()
-    assert cleanup_service.reset_instances(cm, docker, lambda _: None) == (3, 2, 1)
+    cm, docker, lines = FakeCm(), FakeDocker(), []
+    assert cleanup_service.reset_instances(cm, docker, lines.append) == (3, 2, 1, 4)
     assert len(cm.deleted) == 3
-    assert docker.calls == [("containers", "challenge-"), ("networks", "challenge-")]
+    assert docker.calls == RESET_STEP
+    assert "removed 2 containers, 1 networks, 4 volumes" in lines
 
 
 def test_cli_instances_only_never_touches_ctfd_or_sessions(monkeypatch, capsys):
@@ -203,7 +209,7 @@ def test_cli_instances_only_never_touches_ctfd_or_sessions(monkeypatch, capsys):
     monkeypatch.setattr(cli.docker_client, "DockerOps", lambda *a: docker)
     monkeypatch.setattr(cli, "get_engine", lambda: (_ for _ in ()).throw(AssertionError("no db")))
     assert cli.main(["--instances-only", "--yes"]) == 0
-    assert len(cm.deleted) == 3 and docker.calls == [("containers", "challenge-"), ("networks", "challenge-")]
+    assert len(cm.deleted) == 3 and docker.calls == RESET_STEP
 
 
 def test_run_cleanup_never_deletes_when_user_lookup_fails(db):
@@ -254,7 +260,7 @@ def test_cleanup_route_ok(api):
     r = api.post("/cleanup", json={"confirm": "CLEANUP"})
     assert r.status_code == 200 and r.json()["users"] == 2 and r.json()["sessions"] == 1
     assert r.json()["images"] == 1 and r.json()["registry_tags"] == 1 and r.json()["reclaimed_bytes"] == 7
-    assert docker.calls[2:] == IMAGE_STEP and registry.deleted == ["challsmith/old-app"]
+    assert docker.calls == [*RESET_STEP, *IMAGE_STEP] and registry.deleted == ["challsmith/old-app"]
     assert api.get("/auth/me").status_code == 401
 
 
@@ -371,6 +377,6 @@ def test_ctfd_read_failure_deletes_nothing(db):
     docker, registry = FakeDocker(), FakeRegistry()
     with pytest.raises(BadGateway, match="no additional"):
         cleanup_service.run_cleanup(db, FakeCm(), BadCtfd(), docker, registry, lambda _: None)
-    assert docker.calls == [("containers", "challenge-"), ("networks", "challenge-")]  # no rm, prune or gc
+    assert docker.calls == RESET_STEP  # no rm, prune or gc
     assert registry.deleted == []
     assert setting_repository.get(db, cleanup_service.MARK) is None

@@ -176,7 +176,7 @@ Both are on the Sync page of the web app.
 
 Before exporting the VM for trainees, open the Cleanup page of the web app and type `CLEANUP`, or run `sudo ./cleanup.sh` as `aps` (or root), which asks for the same confirmation. It deletes:
 
-- every chall-manager instance, and leftover `challenge-*` containers and networks;
+- every chall-manager instance, and leftover `challenge-*` containers, networks and volumes;
 - every CTFd user that is not an admin;
 - every web app session, so you are logged out;
 - every Docker image and local-registry tag that nothing needs, then the build cache and unused anonymous volumes (named volumes stay). The registry is garbage-collected afterwards so the space is really freed; it is stopped for a moment while that runs.
@@ -266,7 +266,7 @@ sudo tests/ops-isolation.sh
 
 ## Known limitations
 
-1. Instances do not survive a VM reboot or a Docker restart, on purpose. Docker may give a restarted container a new host port, which would leave CTFd showing a dead connection URL. So instance containers are created with restart policy `no`, and at boot and whenever Docker (re)starts, `challsmith-boot-reset.service` (installed and enabled by `install.sh`, script `infra/boot/reset-instances.sh`) waits up to five minutes for the api and chall-manager, then runs `cleanup.sh --instances-only --yes`: every chall-manager instance and leftover `challenge-*` container and network is deleted, while CTFd users and web sessions are kept. A trainee opens a new instance afterwards, and its flag changes. Right after boot, wait until the reset has finished (`systemctl status challsmith-boot-reset`) before opening instances, because one started during the reset may be deleted. A failure of the unit is logged in the journal (`journalctl -u challsmith-boot-reset`) and does not stop other services.
+1. Instances do not survive a VM reboot or a Docker restart, on purpose. Docker may give a restarted container a new host port, which would leave CTFd showing a dead connection URL. So instance containers are created with restart policy `no`, and at boot and whenever Docker (re)starts, `challsmith-boot-reset.service` (installed and enabled by `install.sh`, script `infra/boot/reset-instances.sh`) waits up to five minutes for the api and chall-manager, then runs `cleanup.sh --instances-only --yes`: every chall-manager instance and leftover `challenge-*` container, network and volume is deleted, while CTFd users and web sessions are kept. A trainee opens a new instance afterwards, and its flag changes. Right after boot, wait until the reset has finished (`systemctl status challsmith-boot-reset`) before opening instances, because one started during the reset may be deleted. A failure of the unit is logged in the journal (`journalctl -u challsmith-boot-reset`) and does not stop other services.
 2. php single-container challenges use `php -S`, which is single-threaded. That is fine for one trainee per VM.
 3. Anyone with the vmdk can get root. Dynamic flags only stop trainees from copying each other's flags. The writeup and the oral check are the real control.
 4. An import preview is kept in the api's memory for 30 minutes, so after the api restarts you must run the preview again.

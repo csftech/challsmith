@@ -267,7 +267,7 @@
     "rebuildSucceeded": "Rebuilt",
     "rebuildFailed": "Rebuild failed",
     "intro": "This does the following and cannot be undone:",
-    "step1": "Stops all instances and removes leftover containers and networks",
+    "step1": "Stops all instances and removes leftover containers, networks and volumes",
     "step2": "Deletes every non-admin user in CTFd and their records",
     "step3": "Clears web app login sessions",
     "step4": "Removes the unused images and registry tags listed below, clears the build cache and anonymous volumes, and compacts the registry (it restarts briefly)",

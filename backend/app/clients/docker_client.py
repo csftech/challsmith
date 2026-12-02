@@ -74,6 +74,12 @@ class DockerOps:
             self._run(["docker", "network", "rm", *ids], log)
         return len(ids)
 
+    def remove_volumes(self, name_prefix: str, log: Log) -> int:
+        ids = self._run(["docker", "volume", "ls", "-q", "--filter", f"name=^{name_prefix}"], log, quiet=True)
+        if ids:
+            self._run(["docker", "volume", "rm", *ids], log)
+        return len(ids)
+
     def list_images(self, log: Log) -> list[tuple[str, str, int]]:
         """(image id, "repo:tag" or "" when untagged, size in bytes), one row per tag."""
         out = self._run(["docker", "images", "--no-trunc", "--format", "{{.ID}}\t{{.Repository}}\t{{.Tag}}"], log, quiet=True)

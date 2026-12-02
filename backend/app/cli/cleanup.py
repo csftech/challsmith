@@ -12,7 +12,7 @@ from app.core.db import get_engine
 from app.services import cleanup_service, image_cleanup_service
 
 PLAN = """This will delete:
-  - every chall-manager instance and leftover challenge-* container and network
+  - every chall-manager instance and leftover challenge-* container, network and volume
   - every CTFd user that is not an admin
   - every web app session (you will be logged out)
   - the unused images and registry tags below, then the build cache and anonymous volumes;
@@ -21,7 +21,7 @@ PLAN = """This will delete:
 Challenges, kept images and other data are kept. The image list is computed again after the
 instances are gone, so it can only grow by images those instances used."""
 
-PLAN_INSTANCES = """This will delete every chall-manager instance and leftover challenge-* container and network.
+PLAN_INSTANCES = """This will delete every chall-manager instance and leftover challenge-* container, network and volume.
 CTFd users, web sessions, challenges and images are kept."""
 
 
@@ -44,7 +44,7 @@ def format_plan(p: image_cleanup_service.CleanupPlan) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m app.cli.cleanup")
     ap.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
-    ap.add_argument("--instances-only", action="store_true", help="only delete instances and their containers and networks (used at boot)")
+    ap.add_argument("--instances-only", action="store_true", help="only delete instances and their containers, networks and volumes (used at boot)")
     ap.add_argument("--dry-run", action="store_true", help="print the images and registry tags the cleanup would remove, change nothing")
     args = ap.parse_args(argv)
     if args.dry_run and args.instances_only:

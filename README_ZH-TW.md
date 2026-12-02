@@ -176,7 +176,7 @@ PHP 題目如果需要 PECL extension（redis、mongodb、apcu、imagick）或�
 
 要把 VM 匯出給新人之前，請開啟 web app 的清理頁面並輸入 `CLEANUP`，或以 `aps`（或 root）執行 `sudo ./cleanup.sh`，它會要求相同的確認。清理會刪除：
 
-- 所有 chall-manager 的 instance，以及殘留的 `challenge-*` container 與網路。
+- 所有 chall-manager 的 instance，以及殘留的 `challenge-*` container、網路與 volume。
 - 所有不是管理者的 CTFd 使用者。
 - 所有 web app 的 session，所以你也會被登出。
 - 沒有任何東西需要的 Docker image 與本機 registry tag，接著清掉 build cache 與沒在用的匿名 volume，具名 volume 會保留。之後會對 registry 做 garbage collection，空間才會真的釋放，執行期間 registry 會短暫停止。
@@ -266,7 +266,7 @@ sudo tests/ops-isolation.sh
 
 ## 已知限制
 
-1. instance 不會在 VM 重開機或 Docker 重新啟動後保留，這是刻意的設計。Docker 可能替重新啟動的 container 分配新的對外 port，CTFd 就會顯示失效的連線網址。因此 instance 的 container 以重啟策略 `no` 建立，開機以及每次 Docker 啟動時，由 `challsmith-boot-reset.service`（`install.sh` 會安裝並啟用，腳本是 `infra/boot/reset-instances.sh`）最多等五分鐘，等 api 與 chall-manager 就緒後執行 `cleanup.sh --instances-only --yes`，刪除所有 chall-manager instance 與殘留的 `challenge-*` container 和 network，CTFd 使用者與 web 登入狀態則保留。新人事後重新開一個 instance 即可，flag 也會跟著改變。剛開機時請先等重設完成（用 `systemctl status challsmith-boot-reset` 確認）再開 instance，因為重設期間開的 instance 可能被刪掉。這個 unit 失敗時會記錄在 journal（`journalctl -u challsmith-boot-reset`），不會影響其他服務。
+1. instance 不會在 VM 重開機或 Docker 重新啟動後保留，這是刻意的設計。Docker 可能替重新啟動的 container 分配新的對外 port，CTFd 就會顯示失效的連線網址。因此 instance 的 container 以重啟策略 `no` 建立，開機以及每次 Docker 啟動時，由 `challsmith-boot-reset.service`（`install.sh` 會安裝並啟用，腳本是 `infra/boot/reset-instances.sh`）最多等五分鐘，等 api 與 chall-manager 就緒後執行 `cleanup.sh --instances-only --yes`，刪除所有 chall-manager instance 與殘留的 `challenge-*` container、network 和 volume，CTFd 使用者與 web 登入狀態則保留。新人事後重新開一個 instance 即可，flag 也會跟著改變。剛開機時請先等重設完成（用 `systemctl status challsmith-boot-reset` 確認）再開 instance，因為重設期間開的 instance 可能被刪掉。這個 unit 失敗時會記錄在 journal（`journalctl -u challsmith-boot-reset`），不會影響其他服務。
 2. php 單一 container 的題目使用 `php -S`，它是單執行緒，一台 VM 只有一位新人使用時沒有問題。
 3. 拿到 vmdk 的人都能取得 root，動態 flag 只能防止新人互相抄 flag，真正的管控方式是 writeup 與口頭確認。
 4. 匯入預覽存在 api 的記憶體中，保留 30 分鐘，所以 api 重新啟動後，必須重新預覽。
