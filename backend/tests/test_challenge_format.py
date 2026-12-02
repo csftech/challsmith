@@ -162,7 +162,7 @@ def test_dump_omits_mount_none():
 @pytest.mark.parametrize("m", ["php:app", "php:/", "php:/a/../b", "php:/a/./b", "php:/app/", "php:/app:ro",
                                "php:/a b", "php", "PHP:/app", ":/app", "php:/a..b", "php://app"])
 def test_mount_rejects_bad_format(m):
-    with pytest.raises(ValidationError, match="mount"):
+    with pytest.raises(ValidationError, match="mount .*clean absolute path"):
         challenge_schema.ServiceSpec(name="web", mount=m)
 
 

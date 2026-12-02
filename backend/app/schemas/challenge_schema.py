@@ -55,7 +55,8 @@ class ServiceSpec(BaseModel):
             source, _, path = v.partition(":")
             if (not SERVICE_RE.fullmatch(source) or not MOUNT_PATH_RE.fullmatch(path)
                     or posixpath.normpath(path) != path or ".." in v):
-                raise ValueError(f"mount {v!r} must be <service>:<absolute path>, e.g. php:/app")
+                raise ValueError(f"mount {v!r} must be <service>:<clean absolute path>, e.g. php:/app"
+                                 " (letters, digits, . _ - and /, no trailing /, no . segments, no ..)")
         return v
 
 
