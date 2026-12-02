@@ -62,7 +62,7 @@ function toMeta(f: Form): Meta {
       entry: s.entry,
       image: s.useImage ? s.image.trim() : null,
       shared: !s.useImage && s.shared,
-      mount: joinMount(s.mountFrom, s.mountPath, f.svcs.filter((x, j) => j !== i && x.name).map((x) => x.name)),
+      mount: f.meta.scenario === "multi" ? joinMount(s.mountFrom, s.mountPath, f.svcs.filter((x, j) => j !== i && x.name).map((x) => x.name)) : null,
       env: Object.fromEntries(
         s.env.split("\n").filter((l) => l.includes("=")).map((l) => {
           const i = l.indexOf("=");
