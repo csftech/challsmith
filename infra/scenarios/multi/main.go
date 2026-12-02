@@ -98,6 +98,8 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 				}}
 			}
 			copts := opts
+			// Mount containers start from the image tag: the image id in the state goes stale
+			// when a republish re-tags the image and Docker collects the old one.
 			if m := s.Mount; m != nil {
 				// NoCopy: only the source fills the volume; Docker copying this image into it would race the running source.
 				args.Mounts = docker.ContainerMountArray{&docker.ContainerMountArgs{
@@ -109,6 +111,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 				}}
 				copts = append(slices.Clone(opts), pulumi.DependsOn([]pulumi.Resource{byName[m.From]}))
 				copts = append(copts, replaceOnMountChange()...)
+				args.Image = img.Name
 			} else if paths := slices.Sorted(maps.Keys(vols[s.Name])); len(paths) > 0 {
 				var vs docker.ContainerVolumeArray
 				for _, p := range paths {
@@ -119,6 +122,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 				}
 				args.Volumes = vs
 				copts = append(slices.Clone(opts), replaceOnMountChange()...)
+				args.Image = img.Name
 			}
 			c, err := docker.NewContainer(req.Ctx, "container-"+s.Name, args, copts...)
 			if err != nil {

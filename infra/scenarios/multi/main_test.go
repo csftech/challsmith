@@ -212,6 +212,15 @@ func container(m *mocks, svc string) rec {
 	return rec{}
 }
 
+// imageInput is the container's image input as text, empty when it is not a plain string.
+func imageInput(r rec) string {
+	image := r.in["image"]
+	if !image.IsString() {
+		return ""
+	}
+	return image.StringValue()
+}
+
 func dependsOn(r rec, name string) bool {
 	return slices.ContainsFunc(r.deps, func(urn string) bool { return strings.HasSuffix(urn, "::"+name) })
 }
@@ -266,6 +275,12 @@ func TestMultiMountSharesOneVolume(t *testing.T) {
 	db := container(m, "db")
 	assert.Empty(t, db.replaceOnChanges)
 	assert.False(t, db.deleteBeforeReplace)
+	// the image id in the state goes stale when Docker collects the old image, the tag does not
+	tags := map[string]string{"web": "w:1", "cache": "c:1", "php": "p:1"}
+	for svc, tag := range tags {
+		assert.Equal(t, tag, container(m, svc).in["image"].StringValue(), svc)
+	}
+	assert.NotEqual(t, "d:1", imageInput(db))
 }
 
 func TestMultiVolumeFollowsSourceImage(t *testing.T) {
@@ -304,5 +319,6 @@ func TestMultiNoMountNoVolume(t *testing.T) {
 		assert.False(t, c.in.HasValue("mounts"), c.name)
 		assert.Empty(t, c.replaceOnChanges, c.name)
 		assert.False(t, c.deleteBeforeReplace, c.name)
+		assert.NotContains(t, []string{"w:1", "p:1", "d:1"}, imageInput(c), c.name)
 	}
 }
