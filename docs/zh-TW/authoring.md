@@ -79,6 +79,8 @@
 - VM 開機時會偵測自己的 IP（取第一張非 Docker 的網卡）並提供給 chall-manager，監聽位址是 `0.0.0.0` 時 CTFd 就會顯示 `VM-IP:<port>`。沒有偵測到 IP 時，CTFd 會顯示 `VM-IP` 這個佔位字樣，新人要自行代換。
 - IP 改變之後（DHCP、換了網路），請重新開機，或執行 `sudo systemctl restart challsmith-boot-reset`，這也會刪除執行中的 instance。
 
+第二個面板「題目預設值」可以設定 flag prefix（預設 `CTF`），之後從範本建立的題目都會用它開頭。已經建立的題目維持原本的 prefix，要在各題的編輯頁個別修改。沒有 `flag_prefix` 的 `challenge.yml` 一律視為 `CTF`，要保留舊的 flag，就在檔案裡加上 `flag_prefix: APS`，這只會影響經由 Git 或備份匯入的手寫檔案，challsmith 匯出的檔案一定有 `flag_prefix`。新人首頁寫了 flag 的格式，所以改了預設 prefix 時，也要修改 `infra/ctfd/index.md` 裡的 flag 格式（見 [CTFd 首頁](install.md#ctfd-首頁)）。
+
 ## 題目列表
 
 ![題目列表](../images/zh-TW/challenge-list.png)

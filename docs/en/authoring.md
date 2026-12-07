@@ -79,6 +79,8 @@ The page previews what CTFd will show and warns about a specific address (not `0
 - At boot the VM's own IP is detected (the first interface that is not a Docker one) and shared with chall-manager, which is how CTFd shows `VM-IP:<port>` for `0.0.0.0`. If no IP was detected, CTFd shows the placeholder `VM-IP` and players must replace it.
 - After the IP changes (DHCP, another network), reboot or run `sudo systemctl restart challsmith-boot-reset`. This also deletes running instances.
 
+The second panel, "Challenge defaults", sets the "Flag prefix" (default `CTF`) that challenges created from a template from now on start with. Challenges that already exist keep their prefix; change it one by one on each challenge's edit page. A `challenge.yml` without `flag_prefix` means `CTF`, so add `flag_prefix: APS` to such a file to keep its old flags (this concerns hand-written files imported through Git or a backup; files exported by challsmith always contain `flag_prefix`). The trainee page tells players the flag format, so when you change the default prefix, also change the flag format in `infra/ctfd/index.md` (see [The CTFd home page](install.md#the-ctfd-home-page)).
+
 ## The challenge list
 
 ![The challenge list](../images/en/challenge-list.png)

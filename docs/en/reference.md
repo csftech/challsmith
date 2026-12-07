@@ -15,7 +15,7 @@ This page is for authors who create a challenge by hand in the CTFd admin UI ins
 
 ## How the image reads the flag
 
-Every container gets the environment variable `FLAG`, for example `APS{php_strcmp_array_3f9a1c07e2b84d65}`: the template body, an underscore and the instance identity (chall-manager's 64-bit random value).
+Every container gets the environment variable `FLAG`, for example `CTF{php_strcmp_array_3f9a1c07e2b84d65}`: the template body, an underscore and the instance identity (chall-manager's 64-bit random value).
 
 - Two instances practically never get the same flag, however short the template is.
 - The flag stays the same while the instance lives, and an admin can tell from a submitted flag which instance it belongs to.
@@ -31,7 +31,7 @@ Every container gets the environment variable `FLAG`, for example `APS{php_strcm
 | `flag` | Flag template body, for example `php_strcmp_array` | required |
 | `port` | Service port inside the container (1-65535) | `80` |
 | `protocol` | `http` gives `http://<host>:<port>`, `tcp` gives `nc <host> <port>`. `<host>` is the VM IP for the default listen address `0.0.0.0` (the placeholder `VM-IP` if none was detected), `localhost` only for `127.0.0.1`, and the address itself otherwise | `http` |
-| `flag_prefix` | Outer flag format, giving `APS{...}` | `APS` |
+| `flag_prefix` | Outer flag format, giving `CTF{...}` | `CTF` |
 | `memory` | Memory limit, an integer with suffix `m` or `g`, for example `256m`, `1g` | `256m` |
 | `cpus` | CPU limit, a number greater than 0 | `0.5` |
 
