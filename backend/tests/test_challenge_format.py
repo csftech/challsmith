@@ -87,10 +87,11 @@ def test_folder_roundtrip_and_missing_yml():
         challenge_schema.from_folder({"a": b""})
 
 
-def test_mana_defaults_to_zero_and_zero_is_valid():
+def test_instance_defaults_and_zero_mana_is_valid():
     meta = challenge_schema.ChallengeMeta.model_validate({"slug": "a", "name": "A", "category": "w", "value": 100, "scenario": "single",
                                                           "flag": "f", "services": [{"name": "app", "port": 80, "entry": True}]})
     assert meta.instance.mana == 0
+    assert meta.instance.timeout == 600
     assert challenge_schema.InstanceSpec(mana=0).mana == 0
 
 
