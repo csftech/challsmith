@@ -1,5 +1,7 @@
 English | [繁體中文](../zh-TW/authoring.md)
 
+# Authoring challenges
+
 This page is for challenge authors: how to create, edit and publish a challenge in the web app, and how the templates, the challenge list and the build secrets work.
 
 ## Create, edit and publish
@@ -26,7 +28,9 @@ A challenge is `draft` (never published), `modified` (changed since the last pub
 
 ## Editing files
 
-Files live under `services/<service>/`, and a service without an `image` is built from its `Dockerfile`. You can edit a file in the browser, or upload a file or a `.zip` into a service folder. A file with mixed or lone-CR line endings, or one that is not UTF-8, is read-only in the editor; edit it by uploading a replacement.
+Files live under `services/<service>/`, and a service without an `image` is built from its `Dockerfile`. You can edit a file in the browser, or upload a file or a `.zip` into a service folder.
+
+A file with mixed or lone-CR line endings, or one that is not UTF-8, is read-only in the editor; edit it by uploading a replacement.
 
 The file list is a tree:
 
@@ -38,7 +42,9 @@ The file list is a tree:
 
 ### The shared folder
 
-Files that several services need go in `shared/`. Tick "shared folder" on each service that needs them, and its build gets the whole `shared/` folder (for example `COPY shared/app/ /app/`). Only a service built from its own `Dockerfile` can tick it. You can upload into a service folder or into the shared folder.
+Files that several services need go in `shared/`. Tick "shared folder" on each service that needs them, and its build gets the whole `shared/` folder (for example `COPY shared/app/ /app/`).
+
+Only a service built from its own `Dockerfile` can tick it. You can upload into a service folder or into the shared folder.
 
 ### Mounting another service's folder
 
@@ -50,7 +56,9 @@ A service can also mount another service's folder at run time. Set "Mount" in th
 - If the source image has nothing at that path, the mounted folder starts empty.
 - Unlike the shared folder, which gives each service its own copy at build time, a mount is one live folder shared at run time.
 
-Files the source writes at run time (for example PHP uploads) are visible to the mounting service too, once the source's Dockerfile makes the folder it writes to owned by the user it runs as. Make only that folder writable, not the whole mounted folder, for example `RUN mkdir -p /app/uploads && chown www-data /app/uploads`.
+Files the source writes at run time (for example PHP uploads) are visible to the mounting service too, once the source's Dockerfile makes the folder it writes to owned by the user it runs as.
+
+Make only that folder writable, not the whole mounted folder, for example `RUN mkdir -p /app/uploads && chown www-data /app/uploads`.
 
 In `nginx-php-db`, nginx passes every `.php` file it can see to PHP, so a `.php` file uploaded there would run. If uploads must not run, deny `.php` there in the web service's `default.conf`, for example `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`.
 
@@ -104,7 +112,8 @@ Notes on `nginx-php-db`:
 
 ## Using Nexus in your own Dockerfile
 
-Publishing passes five BuildKit secrets to every service build: `nexus_apk`, `pip_conf`, `npmrc`, `goproxy` and `gosumdb`. They are empty when Nexus is not configured, so the same `Dockerfile` also builds with the official sources. How to configure Nexus is in [Nexus package sources](install.md#nexus-package-sources).
+Publishing passes five BuildKit secrets to every service build: `nexus_apk`, `pip_conf`, `npmrc`, `goproxy` and `gosumdb`.
+They are empty when Nexus is not configured, so the same `Dockerfile` also builds with the official sources. How to configure Nexus is in [Nexus package sources](install.md#nexus-package-sources).
 
 A secret exists only while its `RUN` executes, so the login never reaches a layer, `docker history` or the publish log. To use it in your own install step, mount the secret on that `RUN` and point the tool at it on the same line, as the templates do:
 
@@ -128,7 +137,9 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
       apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
 ```
 
-Keep `required=false` on every secret mount so the build runs when no secret is given. On a file mount also keep `mode=0444`, which lets any `USER` read it (an `env=` mount, like the Go example, has no mode). A step that does not mount a secret goes to the official sources and fails inside the company network.
+Keep `required=false` on every secret mount so the build runs when no secret is given.
+
+On a file mount also keep `mode=0444`, which lets any `USER` read it (an `env=` mount, like the Go example, has no mode). A step that does not mount a secret goes to the official sources and fails inside the company network.
 
 ## PHP challenges with PECL extensions
 

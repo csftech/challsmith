@@ -10,7 +10,7 @@ LANGUAGES = ("en", "zh-TW")
 TOP_LEVEL_FILES = ("README.md", "README_ZH-TW.md", "SECURITY.md")
 # Matches "](target)" so that [![alt](img)](target) yields both targets.
 LINK_PATTERN = re.compile(r"\]\(([^)\s]+|<[^>]+>)(?:\s+[^)]*)?\)")
-HEADING_PATTERN = re.compile(r"^#+ ")
+HEADING_PATTERN = re.compile(r"^(#+) ")
 FENCE_PATTERN = re.compile(r"^\s*(```|~~~)")
 SKIPPED_PREFIXES = ("http://", "https://", "mailto:", "#")
 
@@ -26,7 +26,14 @@ def lines_outside_code_blocks(path):
 
 
 def count_headings(path):
-    return sum(1 for line in lines_outside_code_blocks(path) if HEADING_PATTERN.match(line))
+    """Return {level: number of headings of that level}."""
+    counts = {}
+    for line in lines_outside_code_blocks(path):
+        match = HEADING_PATTERN.match(line)
+        if match:
+            level = len(match.group(1))
+            counts[level] = counts.get(level, 0) + 1
+    return counts
 
 
 def markdown_names(folder):
@@ -62,10 +69,17 @@ def check_heading_counts(root):
     zh_dir = root / "docs" / "zh-TW"
     problems = []
     for name in sorted(markdown_names(en_dir) & markdown_names(zh_dir)):
-        en_count = count_headings(en_dir / name)
-        zh_count = count_headings(zh_dir / name)
-        if en_count != zh_count:
-            problems.append(f"{name}: {en_count} headings in en, {zh_count} in zh-TW")
+        en_counts = count_headings(en_dir / name)
+        zh_counts = count_headings(zh_dir / name)
+        for level in sorted(set(en_counts) | set(zh_counts)):
+            en_count = en_counts.get(level, 0)
+            zh_count = zh_counts.get(level, 0)
+            if en_count != zh_count:
+                marks = "#" * level
+                problems.append(
+                    f"{show(root, zh_dir / name)}: {zh_count} '{marks}' headings, "
+                    f"{show(root, en_dir / name)} has {en_count}"
+                )
     return problems
 
 

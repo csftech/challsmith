@@ -1,5 +1,7 @@
 English | [繁體中文](../zh-TW/security.md)
 
+# Security
+
 This page is for whoever reviews or operates the VM and needs to know what the security model covers: which ports are exposed, how `ops` is confined, and what the VM does not protect against.
 
 ## Trust model
@@ -7,7 +9,6 @@ This page is for whoever reviews or operates the VM and needs to know what the s
 - `ops` is not in the docker group. `/opt/challsmith` is mode 750 and `challsmith.env` is 600.
 - chall-manager mounts `docker.sock`, which is root-equivalent on the VM. The VM is meant for throwaway training use only.
 - `api` mounts `docker.sock`, so a login to the web app is root-equivalent on the VM. The firewall therefore blocks `ops` from port 3000 as well, and if the firewall fails to load, the `ops` account stays expired.
-- Before exporting the VM, run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanup CLI in the `api` container and asks for confirmation.
 
 ## Exposed ports
 
@@ -50,6 +51,10 @@ One account from `challsmith.env`, checked in constant time.
 Stored only in `/etc/challsmith/secrets/nexus.credentials` (root, `0600`), never in `challsmith.env`, `/opt/challsmith`, an image layer, a build argument or the publish log.
 
 The cleanup deletes the file, so a later build needs the file back and `sudo ./install.sh`. The compose build secrets default to empty files, so a manual `docker compose up --build` builds from the official sources: run `sudo ./install.sh` to apply Nexus.
+
+## Before exporting the VM
+
+Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanup CLI in the `api` container and asks for confirmation.
 
 ## Known limits
 

@@ -1,10 +1,13 @@
 English | [繁體中文](../zh-TW/reference.md)
 
+# Reference
+
 This page is for authors who create a challenge by hand in the CTFd admin UI instead of the web app, and for anyone who needs the exact `additional` keys and how the flag reaches the container. For the normal workflow see [Authoring challenges](authoring.md).
 
 ## Create a challenge manually
 
-1. Build the challenge image and push it to the local registry, for example `docker build -t localhost:5000/challsmith/my-chall:v1 .` and `docker push localhost:5000/challsmith/my-chall:v1`. Run these as `aps` (or another docker group user). The `tests/e2e/fixtures/` directory has working challenges.
+1. Build the challenge image and push it to the local registry, for example `docker build -t localhost:5000/challsmith/my-chall:v1 .` and `docker push localhost:5000/challsmith/my-chall:v1`.
+   Run these as `aps` (or another docker group user). The `tests/e2e/fixtures/` directory has working challenges.
 2. In CTFd, go to Admin, then Challenges, then create a challenge of type `dynamic_iac`. Fill in name, category, description and points as usual.
 3. Set the scenario to `registry:5000/challsmith/scenarios/single:v1` or `registry:5000/challsmith/scenarios/multi:v1`.
 4. Add the `additional` keys from the tables below. The image in `image` or `services` is the one pushed in step 1, referenced as `localhost:5000/...`.

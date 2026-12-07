@@ -1,5 +1,7 @@
 English | [繁體中文](../zh-TW/sync.md)
 
+# Git and backup
+
 This page is for challenge authors and maintainers who keep the challenges in a git repository or take backups. Both are on the Sync page of the web app.
 
 ## Settings
@@ -40,4 +42,6 @@ Run a preview first, from the git repository or from an uploaded backup archive.
 
 A backup is a `.tar.gz` of all challenges. It does not move the comparison base, because the file may never be imported anywhere.
 
-Importing a backup does not move the base either: the base follows git only (git export and git import). A backup can carry content older than the base, and moving the base to it would let a later git import overwrite newer content without asking. Applying a backup writes the content you chose and leaves the base as it was.
+Importing a backup does not move the base either: the base follows git only (git export and git import).
+
+A backup can carry content older than the base, and moving the base to it would let a later git import overwrite newer content without asking. Applying a backup writes the content you chose and leaves the base as it was.

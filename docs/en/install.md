@@ -1,5 +1,7 @@
 English | [繁體中文](../zh-TW/install.md)
 
+# Install
+
 This page is for whoever sets up the VM: install, reinstall, uninstall, and the settings for a company network with a proxy and Nexus.
 
 ## Requirements
@@ -56,10 +58,11 @@ Edits made to the home page in the CTFd admin UI are overwritten at the next ins
 
 What it keeps:
 
-- The Docker volumes (challenges, CTFd users and solves, the registry with the scenarios and challenge images), together with `/opt/challsmith/challsmith.env`, whose generated passwords match them. A later `sudo ./install.sh` comes back with the same data (put `nexus.credentials` back first if you use Nexus).
+- The Docker volumes (challenges, CTFd users and solves, the registry with the scenarios and challenge images), together with `/opt/challsmith/challsmith.env`, whose generated passwords match them.
+  A later `sudo ./install.sh` comes back with the same data (put `nexus.credentials` back first if you use Nexus).
 - Docker itself, the proxy settings, Burp Suite and the users `aps` and `ops`. The script lists everything it kept at the end.
 
-`--volumes` removes the volumes as well, which cannot be undone.
+`--volumes` removes every Docker volume and that `challsmith.env` as well, which cannot be undone.
 
 ## Company network
 
@@ -67,11 +70,13 @@ What it keeps:
 
 On the host, apt and the GitHub release downloads go through the company proxy, and the Docker daemon pulls images through it.
 
-The docker client that starts an image build (compose during the install, the web app when publishing) gets the proxy as well. BuildKit fetches the registry login token, Docker Hub's anonymous one included, through the client rather than the daemon. The build's `RUN` steps never see it.
+The docker client that starts an image build (compose during the install, the web app when publishing) gets the proxy as well, because BuildKit fetches the registry login token, Docker Hub's anonymous one included, through the client rather than the daemon.
+The build's `RUN` steps never see it.
 
 Beyond that the proxy is used only for the `git clone` of the CTFd plugin (`CLONE_*` build args, `GIT_SSL_NO_VERIFY`) and the web app's Git sync (`UPSTREAM_*`).
 
-The packages that image builds install (apk, pip, npm, Go modules) never go through the proxy. They come from Nexus when it is configured (see [Nexus package sources](#nexus-package-sources)), otherwise they need direct internet access, so inside the company network configure Nexus. Set these in `challsmith.env`:
+The packages that image builds install (apk, pip, npm, Go modules) never go through the proxy.
+They come from Nexus when it is configured (see [Nexus package sources](#nexus-package-sources)), otherwise they need direct internet access, so inside the company network configure Nexus. Set these in `challsmith.env`:
 
 | Key | Purpose |
 |---|---|
@@ -89,7 +94,9 @@ On the dev VM only (not part of the install), a native `go` older than `go.mod` 
 
 ### The Pulumi docker plugin
 
-The installer downloads the Pulumi docker provider plugin from the GitHub releases (installed into the Pulumi home of chall-manager, volume `cm-pulumi`) and verifies it against the checksum file published next to it (pulumi-docker publishes SHA-1). With the proxy variables set, this download needs no further configuration.
+The installer downloads the Pulumi docker provider plugin from the GitHub releases (installed into the Pulumi home of chall-manager, volume `cm-pulumi`) and verifies it against the checksum file published next to it (pulumi-docker publishes SHA-1).
+
+With the proxy variables set, this download needs no further configuration.
 
 To override the download, set `PULUMI_DOCKER_PLUGIN` to a different URL or to an absolute local file path.
 

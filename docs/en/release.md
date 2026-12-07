@@ -1,5 +1,7 @@
 English | [繁體中文](../zh-TW/release.md)
 
+# Cleanup before release
+
 This page is for whoever hands the VM to trainees: what the cleanup deletes and keeps before you export the VM.
 
 ## Run the cleanup
@@ -19,6 +21,8 @@ Before exporting the VM for trainees, open the Cleanup page of the web app and t
 It keeps the challenges, the git settings and the CTFd admin account.
 
 ## Images that are always kept
+
+These images and registry tags are always kept:
 
 - images used by any container, running or stopped (all challsmith services);
 - images that a CTFd challenge runs, read from each `dynamic_iac` challenge's `additional` (single `image`, multi `services[].image`);

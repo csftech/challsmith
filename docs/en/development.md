@@ -1,5 +1,7 @@
 English | [繁體中文](../zh-TW/development.md)
 
+# Development
+
 This page is for maintainers and contributors: how the services fit together, how the scenarios are built, and how to run the tests and the documentation check. The architecture diagram is in the [README](../../README.md#architecture).
 
 ## How the services fit together
@@ -13,7 +15,7 @@ Challenge images are pushed to `localhost:5000`, and the api pushes the scenario
 
 ## Scenarios
 
-The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0). The api builds them (BuildKit) and pushes them to the registry as OCI artifacts, in two places: `install.sh` and the rebuild button on the cleanup page.
+The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0). The api builds them (BuildKit) and pushes them to the registry as OCI artifacts, by `install.sh` and by the rebuild button on the cleanup page.
 
 The button rebuilds the scenario sources that are inside the api image, so after editing `infra/scenarios` rerun `sudo ./install.sh`.
 
@@ -70,6 +72,8 @@ The docs exist in two languages, `docs/en` and `docs/zh-TW`. Two scripts keep th
 - `docs/en` and `docs/zh-TW` have the same file names;
 - files of the same name have the same number of headings at each level;
 - every relative link and image in `README.md`, `README_ZH-TW.md`, `SECURITY.md` and both docs folders points to an existing file.
+
+It does not check `#anchor` links, only the files they point to.
 
 It prints `docs check: OK`, or one problem per line and exits with 1. It takes an optional root directory: `python tests/docs-check.py [ROOT]`.
 

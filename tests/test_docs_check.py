@@ -54,7 +54,16 @@ class DocsCheckTest(unittest.TestCase):
             write(root, "docs/zh-TW/a.md", "# A\n")
             result = run_check(root)
             self.assertEqual(result.returncode, 1)
-            self.assertIn("a.md: 2 headings in en, 1 in zh-TW", result.stdout)
+            self.assertIn("docs/zh-TW/a.md: 0 '##' headings, docs/en/a.md has 1", result.stdout)
+
+    def test_same_total_different_levels(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.make_repo(root)
+            write(root, "docs/zh-TW/a.md", "# A\n\n### Part\n")
+            result = run_check(root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("docs/zh-TW/a.md: 0 '##' headings, docs/en/a.md has 1", result.stdout)
+            self.assertIn("docs/zh-TW/a.md: 1 '###' headings, docs/en/a.md has 0", result.stdout)
 
     def test_no_docs_folders(self):
         with tempfile.TemporaryDirectory() as root:

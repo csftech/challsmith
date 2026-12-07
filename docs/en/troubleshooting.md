@@ -1,5 +1,7 @@
 English | [繁體中文](../zh-TW/troubleshooting.md)
 
+# Troubleshooting
+
 This page is for maintainers and authors when something fails: how to find the real error behind an instance that does not start, and the limits that are known and on purpose.
 
 ## Instance creation fails
@@ -28,4 +30,5 @@ The Pulumi logs are in the `cm-pulumi` volume, mounted at `/var/lib/pulumi` in c
 4. An import preview is kept in the api's memory for 30 minutes, so after the api restarts you must run the preview again.
 5. The web app answers only to the Host names in `WEB_ALLOWED_HOSTS` (default `localhost:3000,127.0.0.1:3000`), which stops DNS rebinding. If you reach the VM by another name, add it in `challsmith.env` (comma separated); any other Host gets 421.
 6. The web app has one account, and it signs in to CTFd with the CTFd admin account, so the two passwords must be kept in step.
-7. When a challenge has an instance that failed to start (for example a listen address that is not on the VM, or an image that cannot be pulled), deleting the challenge can leave its other running instances behind (chall-manager v0.6.7). The cleanup page's instance step, a reboot, or `sudo ./cleanup.sh --instances-only` removes them.
+7. When a challenge has an instance that failed to start (for example a listen address that is not on the VM, or an image that cannot be pulled), deleting the challenge can leave its other running instances behind (chall-manager v0.6.7).
+   The cleanup page's instance step, a reboot, or `sudo ./cleanup.sh --instances-only` removes them.

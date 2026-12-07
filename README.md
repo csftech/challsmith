@@ -15,7 +15,7 @@ CTFd runs with the ctfd-chall-manager plugin, and every challenge instance is st
 - A dynamic flag for every instance, so trainees cannot copy each other's flags.
 - Git sync, backup and import of all challenges.
 - Optional company proxy and Nexus package sources for builds inside a company network.
-- A firewall that keeps the trainee account away from the platform services and the other containers.
+- A firewall that keeps the trainee account `ops` away from the containers, the registry and the web app, while `ops` can still reach CTFd and the instance ports.
 - One cleanup before the VM is exported to trainees.
 
 ## What trainees see
@@ -50,7 +50,7 @@ More about how the services fit together is in [development.md](docs/en/developm
 
 On an Ubuntu 26.04 Desktop VM with internet access:
 
-1. Copy the repository to the VM, then `cp challsmith.env.example challsmith.env` and edit it.
+1. Copy the repository to the VM, then `cp challsmith.env.example challsmith.env` and edit it. The CTFd admin name and email are required.
 2. Run `sudo ./install.sh`. It is safe to re-run.
 3. Set the passwords: `sudo passwd aps` and `sudo passwd ops`.
 4. Open `http://127.0.0.1:8000` (CTFd) and `http://127.0.0.1:3000` (the web app) and log in with the admin accounts.
