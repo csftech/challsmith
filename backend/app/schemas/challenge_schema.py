@@ -149,14 +149,14 @@ def dump_challenge_yml(meta: ChallengeMeta) -> bytes:
     return yaml.safe_dump(d, sort_keys=False, allow_unicode=True, default_flow_style=False).encode()
 
 
-def parse_challenge_yml(data: bytes) -> ChallengeMeta:
+def parse_challenge_yml(data: bytes, *, stored: bool = False) -> ChallengeMeta:
     try:
         raw = yaml.safe_load(data)
     except yaml.YAMLError as e:
         raise ValueError(f"challenge.yml: invalid YAML: {e}") from e
     if not isinstance(raw, dict):
         raise ValueError("challenge.yml: top level must be a mapping")
-    return ChallengeMeta.model_validate(raw)
+    return ChallengeMeta.model_validate(raw, context={"stored": stored})
 
 
 def safe_relpath(path: str, *, limits: bool = True) -> str:
@@ -198,10 +198,12 @@ def to_folder(meta: ChallengeMeta, files: dict[str, bytes]) -> dict[str, bytes]:
     return folder
 
 
-def from_folder(folder: dict[str, bytes], *, limits: bool = True) -> tuple[ChallengeMeta, dict[str, bytes]]:
+def from_folder(
+    folder: dict[str, bytes], *, limits: bool = True, stored: bool = False
+) -> tuple[ChallengeMeta, dict[str, bytes]]:
     if "challenge.yml" not in folder:
         raise ValueError("challenge.yml is missing")
-    meta = parse_challenge_yml(folder["challenge.yml"])
+    meta = parse_challenge_yml(folder["challenge.yml"], stored=stored)
     files = {safe_relpath(p, limits=limits): b for p, b in folder.items() if p != "challenge.yml"}
     if limits and (clashes := path_clashes(files)):
         raise ValueError(f"{clashes[0]!r} is both a file and a folder")
