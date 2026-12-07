@@ -74,6 +74,23 @@ check "missing directory created" "192.168.56.20" "$(cat "$work/fresh/net/host-i
 check "created directory mode" "755" "$(stat -c %a "$work/fresh/net")"
 check "no temp files left" "host-ip" "$(ls "$work/fresh/net")"
 
+# a failing write (fake mv) keeps the old file, leaves no temp file, prints nothing on stdout and still exits 0
+mkdir "$work/failbin" "$work/failnet"
+printf '#!/bin/sh
+exit 1
+' > "$work/failbin/mv"
+chmod +x "$work/failbin/mv"
+echo 10.9.9.9 > "$work/failnet/host-ip"
+{
+  addr_line 2 ens33 192.168.56.20/24
+} > "$work/ip-output"
+fail_stdout=$(PATH="$work/failbin:$work/bin:$PATH" HOST_IP_DIR="$work/failnet" HOST_IP_WAIT=1 sh "$script" 2>/dev/null)
+fail_code=$?
+check "write failure exit code" "0" "$fail_code"
+check "write failure stdout" "" "$fail_stdout"
+check "write failure keeps old file" "10.9.9.9" "$(cat "$work/failnet/host-ip")"
+check "write failure leaves no temp file" "host-ip" "$(ls "$work/failnet")"
+
 if [ "$failed" -eq 0 ]; then
   echo "host-ip test: PASS"
 else

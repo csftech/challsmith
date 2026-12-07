@@ -20,7 +20,8 @@ table inet challsmith_ops {
     # by the br-* rule above, and tcp dport would already be the container port: it would block instances whose container
     # port is 3000 (node-nextjs) or 5000 (python-flask). ct original proto-dst is the port as dialed.
     meta skuid "ops" oifname "lo" meta l4proto tcp ct original proto-dst { 3000, 5000 } reject with tcp reset
-    # loopback is open: CTFd on 127.0.0.1:8000, instance ports (127.0.0.1 goes through Docker's userland proxy, the VM's own address through DNAT), Burp's listener, the DNS stub
+    # loopback is open: CTFd on 127.0.0.1:8000, instance ports (127.0.0.1 goes through Docker's userland proxy,
+    # the VM's own address through DNAT), Burp's listener, the DNS stub
     meta skuid "ops" oifname "lo" accept
     # default deny, rejected so connections fail fast instead of hanging
     meta skuid "ops" meta l4proto tcp reject with tcp reset

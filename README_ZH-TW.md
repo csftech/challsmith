@@ -18,10 +18,10 @@ Ubuntu 26.04 VM
       ├─ ctfd                  CTFd 3.8.9 + ctfd-chall-manager plugin v0.10.1，127.0.0.1:8000
       ├─ ctfd-db / ctfd-redis  mariadb 11 / redis 8-alpine
       ├─ ctfd-setup            一次性，建立 CTFd 管理者與 plugin 設定
-      ├─ chall-manager         v0.6.7，掛載 /var/run/docker.sock，不對外發布 port
+      ├─ chall-manager         v0.6.7，掛載 /var/run/docker.sock，不對外發佈 port
       ├─ chall-manager-janitor 每分鐘回收逾時的 instance
       ├─ web                   出題用的 web app（Next.js 16），127.0.0.1:3000，是通往 api 的唯一入口
-      ├─ api                   FastAPI 後端，掛載 /var/run/docker.sock，不對外發布 port
+      ├─ api                   FastAPI 後端，掛載 /var/run/docker.sock，不對外發佈 port
       ├─ app-db                postgres 19-alpine，存放 web app 的題目、session 與設定
       └─ registry              registry 3.1，127.0.0.1:5000，存題目 image 與 scenario
 ```
@@ -52,7 +52,7 @@ Ubuntu 26.04 VM
 
 ### 公司網路
 
-主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它拉取 image。啟動 image build 的 docker client（安裝時的 compose、發布題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟則看不到它。除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy，有設定 Nexus 時從 Nexus 取得（見下文），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
+主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它拉取 image。啟動 image build 的 docker client（安裝時的 compose、發佈題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟則看不到它。除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy，有設定 Nexus 時從 Nexus 取得（見下文），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
 
 | 設定 | 用途 |
 |---|---|
@@ -97,7 +97,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
    發佈時 build context 裡的檔案權限是 `0644`、資料夾是 `0755`，所以腳本要用 `sh script` 執行，或在 `Dockerfile` 裡 `chmod +x`。
 4. 查看發佈 log，裡面有 docker 的輸出。build 或 push 失敗時，發佈會停在那一步，不會動到 CTFd，已發佈的版本維持原樣。
 
-設定頁（導覽列的「設定」）可以設定 instance 對外 port 的監聽位址：`0.0.0.0`（預設，從其他機器例如 Kali 也連得到）、`127.0.0.1`（只有這台 VM 連得到），或這台 VM 某張網卡的 IPv4 位址。頁面會預覽 CTFd 顯示的內容。修改只對新的 instance 生效，執行中的 instance 要重新啟動，或題目重新發佈後才會套用。填入特定 IP 的話，VM 匯出後 IP 會改變，每個 instance 都會無法啟動，所以要交給新人的 VM 請用 `0.0.0.0`。頁面也會提醒這個位址不是偵測到的 VM IP。VM 開機時會偵測自己的 IP（取第一張非 Docker 的網卡）並提供給 chall-manager，監聽位址是 `0.0.0.0` 時 CTFd 就會顯示 `VM-IP:<port>`。沒有偵測到 IP 時，CTFd 會顯示 `VM-IP` 這個佔位字樣，新人要自行代換。IP 改變之後（DHCP、換了網路），請重新開機，或執行 `sudo systemctl restart challsmith-boot-reset`，這也會刪除執行中的 instance。
+設定頁（導覽列的「設定」）可以設定 instance 對外 port 的監聽位址：`0.0.0.0`（預設，從其他機器例如 Kali 也連得到）、`127.0.0.1`（只有這台 VM 連得到），或這台 VM 某張網卡的 IPv4 位址。頁面會預覽 CTFd 顯示的內容。修改只對新的 instance 生效，執行中的 instance 要重新啟動，或題目重新發佈後才會套用。填入特定 IP 的話，VM 匯出後 IP 會改變，每個 instance 都會無法啟動，所以要交給新人的 VM 請用 `0.0.0.0`。填入的是特定位址（不是 `0.0.0.0` 或 `127.x`）而且不是偵測到的 VM IP 時，頁面也會提醒。VM 開機時會偵測自己的 IP（取第一張非 Docker 的網卡）並提供給 chall-manager，監聽位址是 `0.0.0.0` 時 CTFd 就會顯示 `VM-IP:<port>`。沒有偵測到 IP 時，CTFd 會顯示 `VM-IP` 這個佔位字樣，新人要自行代換。IP 改變之後（DHCP、換了網路），請重新開機，或執行 `sudo systemctl restart challsmith-boot-reset`，這也會刪除執行中的 instance。
 
 題目的狀態有 `draft`（從未發佈）、`modified`（上次發佈後有修改）與 `published`。可以在編輯頁修改 slug。改名後題目會顯示為「有未發佈的修改」，重新發佈時會更新 CTFd 上的同一個題目，並改用新的 image 名稱，舊的 image 由清理移除。刪除題目時，它在 CTFd 的題目與 instance 也會一併刪除，而如果 CTFd 上的題目被手動刪掉，再發佈時會建立新的題目。每個 instance 的 flag 都放在環境變數 `FLAG`，見「題目 image 怎麼讀 flag」。
 
@@ -259,7 +259,7 @@ tests/e2e/run.sh
 
 測試程式會把一份 `pip_conf` build secret 掛進跑 pip 的容器，產生方式與發佈時相同：沒有設定 `NEXUS_PYPI_URL`（環境變數或 `challsmith.env`）時是空檔案，帳密只會從 `NEXUS_CREDENTIALS` 指定的檔案讀取。
 
-`ops` 隔離檢查以 root 執行。只要 `ops` 連得到任何服務或 instance 的 container、chall-manager 或 registry，或是連得到 127.0.0.1:3000 的 web app，或是 `aps` 連不到 web app，或是暫時的 `challenge-isocheck` 網路上的 container 連得到任何平台服務，或是 `ops` 連不到 CTFd 與 instance 的對外 port，檢查就會失敗。綁在 `0.0.0.0` 的 instance 會分別用 127.0.0.1 與 VM IP 檢查，綁在其他位址的就用它自己的位址檢查。另外還會啟動兩個暫時的一般 container（不是 chall-manager 的 instance），container port 分別是 3000 與 5000，確認 `ops` 經由 VM IP 連得到，而 container IP 仍然連不到。VM 沒有全域 IPv4 位址時，會略過 VM IP 的檢查：
+`ops` 隔離檢查以 root 執行。只要 `ops` 連得到任何服務的 container、有對外 port 的 instance 的 container（防火牆的 `br-*` 規則涵蓋所有 container 網路，但腳本只檢查有對外 port 的 container）、chall-manager 或 registry，或是連得到 127.0.0.1:3000 的 web app，或是 `aps` 連不到 web app，或是暫時的 `challenge-isocheck` 網路上的 container 連得到任何平台服務，或是 `ops` 連不到 CTFd 與 instance 的對外 port，檢查就會失敗。綁在 `0.0.0.0` 的 instance 會分別用 127.0.0.1 與 VM IP 檢查，綁在其他位址的就用它自己的位址檢查。另外還會啟動兩個暫時的一般 container（不是 chall-manager 的 instance），container port 分別是 3000 與 5000，確認 `ops` 經由 VM IP 連得到，而 container IP 仍然連不到。VM 沒有全域 IPv4 位址時，會略過 VM IP 的檢查：
 
 ```
 sudo tests/ops-isolation.sh
@@ -273,6 +273,7 @@ sudo tests/ops-isolation.sh
 4. 匯入預覽存在 api 的記憶體中，保留 30 分鐘，所以 api 重新啟動後，必須重新預覽。
 5. web app 只回應 `WEB_ALLOWED_HOSTS` 列出的 Host 名稱（預設為 `localhost:3000,127.0.0.1:3000`），目的是防止 DNS rebinding。如果要用別的名稱連到這台 VM，請在 `challsmith.env` 加上該名稱（以逗號分隔），其他 Host 會收到 421。
 6. web app 只有一個帳號，而且它以 CTFd 的管理者帳號登入 CTFd，所以兩邊的密碼必須同步。
+7. 題目有 instance 啟動失敗時（例如監聽位址不在這台 VM 上，或是 image 拉不下來），刪除該題目可能會留下它其他執行中的 instance（chall-manager v0.6.7）。清理頁的 instance 步驟、重新開機，或 `sudo ./cleanup.sh --instances-only` 都可以移除它們。
 
 ## 疑難排解
 

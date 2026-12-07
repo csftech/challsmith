@@ -32,7 +32,7 @@ tmp=$(mktemp "$dir/host-ip.XXXXXX") &&
   mv -f "$tmp" "$dir/host-ip"
 if [ $? -ne 0 ]; then
   [ -n "$tmp" ] && rm -f "$tmp"
-  echo "could not write $dir/host-ip; CTFd will show VM-IP unless the old file is still right" >&2
+  echo "could not write $dir/host-ip; the old file, if any, stays (CTFd shows VM-IP without one)" >&2
   exit 0
 fi
 echo "$address"

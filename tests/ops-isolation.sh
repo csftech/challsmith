@@ -60,8 +60,14 @@ trap lis_clean EXIT
 if [ -n "$hip" ]; then
   for p in 3000 5000; do
     # taken = a listener on $hip or on a wildcard address
-    if ss -ltnH "sport = :$p" | awk -v h="$hip" '$4 ~ "^(" h "|0[.]0[.]0[.]0|[*]|[[]::[]]):" {f=1} END{exit !f}'; then
-      expect closed "$hip" "$p" "host-address (defense in depth)"
+    # the local address field is compared exactly, so the dots in $hip are not regex wildcards
+    if ss -ltnH "sport = :$p" | awk -v a="$hip:$p" -v w="0.0.0.0:$p" -v s="*:$p" -v v6="[::]:$p"         '$4 == a || $4 == w || $4 == s || $4 == v6 { found = 1 } END { exit !found }'; then
+      if open_as root "$hip" "$p"; then
+        expect closed "$hip" "$p" "host-address (defense in depth)"
+      else
+        echo "FAIL root cannot reach $hip:$p, cannot test"
+        fail=1
+      fi
       continue
     fi
     python3 -m http.server "$p" --bind "$hip" --directory "$hdir" >/dev/null 2>&1 &
@@ -105,7 +111,7 @@ iso_clean
 trap 'iso_clean; lis_clean' EXIT
 IMG=${ISOCHECK_IMAGE:-alpine:3.24}
 iso_ok=1
-if ! docker network create challenge-isocheck >/dev/null   || ! docker run -d --name challenge-isocheck-srv --network challenge-isocheck "$IMG" sh -c 'while :; do nc -l -p 9999; done' >/dev/null   || ! docker run -d --name challenge-isocheck-c --network challenge-isocheck "$IMG" sleep infinity >/dev/null; then
+if ! docker network create challenge-isocheck >/dev/null   || ! docker run -d --name challenge-isocheck-srv --network challenge-isocheck "$IMG"     sh -c 'while :; do nc -l -p 9999; done' >/dev/null   || ! docker run -d --name challenge-isocheck-c --network challenge-isocheck "$IMG" sleep infinity >/dev/null; then
   echo "FAIL cannot start the challenge-isocheck containers"
   fail=1
   iso_ok=0
