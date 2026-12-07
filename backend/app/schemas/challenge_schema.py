@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 SERVICE_RE = re.compile(r"^[a-z0-9-]+$")
@@ -101,7 +101,9 @@ class ChallengeMeta(BaseModel):
 
     @field_validator("flag_prefix")
     @classmethod
-    def _flag_prefix(cls, v: str) -> str:
+    def _flag_prefix(cls, v: str, info: ValidationInfo) -> str:
+        if info.context and info.context.get("stored"):
+            return v  # stored challenges predate the rule; the editor can still open and repair them
         if not FLAG_PREFIX_RE.fullmatch(v):
             raise ValueError(f"flag_prefix {v!r} must match {FLAG_PREFIX_RE.pattern}")
         return v

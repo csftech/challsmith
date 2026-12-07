@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 def meta_of(ch: Challenge) -> challenge_schema.ChallengeMeta:
-    return challenge_schema.ChallengeMeta.model_validate(ch.meta)
+    return challenge_schema.ChallengeMeta.model_validate(ch.meta, context={"stored": True})
 
 
 def _files(db: Session, ch: Challenge) -> dict[str, bytes]:

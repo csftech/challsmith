@@ -1,6 +1,8 @@
 import pytest
+from sqlalchemy import select
 from pydantic import ValidationError
 
+from app.models import Challenge
 from app.schemas.challenge_schema import ChallengeMeta
 from test_auth import admin_env  # noqa: F401  (fixture reused)
 from test_challenges import api, make  # noqa: F401  (fixtures reused)
@@ -55,3 +57,25 @@ def test_meta_rejects_bad_prefix():
 
 def test_requires_session(client, db):
     assert client.get(URL).status_code == 401
+
+
+def test_stored_challenge_with_bad_prefix_still_loads_and_can_be_repaired(api, db):
+    make(api, "c1")
+    ch = db.scalar(select(Challenge))
+    ch.meta = {**ch.meta, "flag_prefix": ""}  # saved before the rule existed
+    db.commit()
+
+    assert [row["slug"] for row in api.get("/challenges").json()["items"]] == ["c1"]
+    detail = api.get("/challenges/c1")
+    assert detail.status_code == 200
+    meta = detail.json()["meta"]
+    assert api.put("/challenges/c1", json={**meta, "flag_prefix": "LAB"}).status_code == 200
+    assert prefix_of(api, "c1") == "LAB"
+
+
+def test_editor_put_rejects_bad_prefix(api):
+    make(api, "c1")
+    meta = api.get("/challenges/c1").json()["meta"]
+    r = api.put("/challenges/c1", json={**meta, "flag_prefix": "A B"})
+    assert r.status_code == 422
+    assert "flag_prefix" in r.text
