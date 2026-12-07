@@ -36,7 +36,7 @@ def list_templates() -> list[TemplateInfo]:
     ]
 
 
-def instantiate(name: str, slug: str, title: str) -> tuple[challenge_schema.ChallengeMeta, dict[str, bytes]]:
+def instantiate(name: str, slug: str, title: str, flag_prefix: str) -> tuple[challenge_schema.ChallengeMeta, dict[str, bytes]]:
     path = _dir(name)
     spec = _spec(path)
     meta = challenge_schema.ChallengeMeta(
@@ -47,7 +47,7 @@ def instantiate(name: str, slug: str, title: str) -> tuple[challenge_schema.Chal
         template=name,
         scenario=spec["scenario"],
         flag=slug.replace("-", "_"),
-        flag_prefix=spec.get("flag_prefix", "APS"),
+        flag_prefix=flag_prefix,
         protocol=spec.get("protocol", "http"),
         instance=challenge_schema.InstanceSpec(**spec.get("instance", {})),
         services=[challenge_schema.ServiceSpec(**s) for s in spec["services"]],

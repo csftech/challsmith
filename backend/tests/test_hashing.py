@@ -55,7 +55,8 @@ def test_service_hash_is_blake3():
 
 
 def test_content_hash_unchanged_for_existing_challenges():
-    assert hash_util.content_hash(META, {"services/app/index.php": b"<?php"}) == "cfb329adb0fcc72476f70dd31af53b575aa3573860c340f2cda0739e47ffa18f"
+    stored = META.model_copy(update={"flag_prefix": "APS"})  # an existing challenge stores its own prefix
+    assert hash_util.content_hash(stored, {"services/app/index.php": b"<?php"}) == "cfb329adb0fcc72476f70dd31af53b575aa3573860c340f2cda0739e47ffa18f"
 
 
 def test_content_hash_changes_with_mount():

@@ -11,6 +11,7 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 SERVICE_RE = re.compile(r"^[a-z0-9-]+$")
 IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 RESERVED_SLUGS = {"order"}  # would collide with PUT /challenges/order
+FLAG_PREFIX_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 MEMORY_RE = re.compile(r"^\d+[mg]$")
 MOUNT_PATH_RE = re.compile(r"^(/[A-Za-z0-9._-]+)+$")
 MAX_PATH_BYTES = 1024
@@ -85,7 +86,7 @@ class ChallengeMeta(BaseModel):
     template: str | None = None
     scenario: Literal["single", "multi"]
     flag: str
-    flag_prefix: str = "APS"
+    flag_prefix: str = "CTF"
     protocol: Literal["http", "tcp"] = "http"
     instance: InstanceSpec = InstanceSpec()
     services: list[ServiceSpec]
@@ -96,6 +97,13 @@ class ChallengeMeta(BaseModel):
     def _slug(cls, v: str) -> str:
         if not SLUG_RE.fullmatch(v):
             raise ValueError(f"slug {v!r} must match {SLUG_RE.pattern}")
+        return v
+
+    @field_validator("flag_prefix")
+    @classmethod
+    def _flag_prefix(cls, v: str) -> str:
+        if not FLAG_PREFIX_RE.fullmatch(v):
+            raise ValueError(f"flag_prefix {v!r} must match {FLAG_PREFIX_RE.pattern}")
         return v
 
     @model_validator(mode="after")
