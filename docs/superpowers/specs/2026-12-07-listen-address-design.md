@@ -31,7 +31,7 @@ VM IP 怎麼取得，使用者已選定開機時偵測並寫成檔案。另外�
 - `host-ip`：一行 IPv4 位址，由開機腳本寫入。
 - `listen`：一行 IPv4 位址，由 api 寫入。檔案不存在或內容空白時視為 `0.0.0.0`，所以升級後不必另外初始化。
 
-chall-manager 以 `/etc/challsmith/net:/etc/challsmith-net:ro` 掛載，api 以可寫方式掛在 `/run/challsmith-net`，方式與現有的 `/etc/challsmith/secrets` 相同，不增加 api 的權限（它本來就有 Docker socket）。掛整個目錄而不是單一檔案，因為兩邊都以「寫暫存檔再 rename」的方式更新，單檔掛載在檔案被置換後會繼續看到舊內容。
+chall-manager 以唯讀方式、api 以可寫方式掛載這個目錄，container 裡的路徑同樣是 `/etc/challsmith/net`，主機與兩個 container 都用同一個路徑。api 可寫的掛載方式與現有的 `/etc/challsmith/secrets` 相同，不增加 api 的權限（它本來就有 Docker socket）。掛整個目錄而不是單一檔案，因為兩邊都以「寫暫存檔再 rename」的方式更新，單檔掛載在檔案被置換後會繼續看到舊內容。
 
 ### 偵測 VM IP
 
@@ -52,13 +52,13 @@ chall-manager 以 `/etc/challsmith/net:/etc/challsmith-net:ro` 掛載，api 以�
 - 監聽位址：讀 `listen`，檔案不存在或空白時為 `0.0.0.0`。內容不是 IPv4 時回傳錯誤，api 會先驗證，只有手動改檔案才會發生。
 - 顯示的主機：監聽位址是 loopback 時為 `localhost`，是 `0.0.0.0` 時為 `host-ip` 的內容（檔案不存在或內容不是 IPv4 時為 `<VM IP>`），其他情況就是監聽位址本身。
 - single 與 multi 的 `Ip` 改用監聽位址，`ConnectionInfo` 多收主機名稱參數，取代寫死的 `localhost`。
-- 目錄路徑為常數 `/etc/challsmith-net`，測試改傳暫存目錄。
+- 目錄路徑為常數 `/etc/challsmith/net`，測試改傳暫存目錄。
 
 ### api
 
 - `GET /settings/network` 回傳 `{"listen": "0.0.0.0", "host_ip": "192.168.56.20"}`，沒有偵測到 IP 時 `host_ip` 為 `null`。
 - `PUT /settings/network` 接收 `{"listen": "..."}`，去掉前後空白後以 `ipaddress.IPv4Address` 驗證並正規化。IPv6 或其他字串回 400，通過時以暫存檔加 rename 寫入 `listen`，回傳內容與 GET 相同。
-- 目錄位置由設定 `NETWORK_DIR` 決定，預設 `/run/challsmith-net`，測試改用暫存目錄。
+- 目錄位置由設定 `NETWORK_DIR` 決定，預設 `/etc/challsmith/net`，測試改用暫存目錄。
 - 發佈或清理進行中也可以修改，因為設定只影響之後建立的 instance。
 
 ### web app

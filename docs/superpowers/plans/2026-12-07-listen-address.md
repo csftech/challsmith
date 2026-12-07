@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - 主機目錄 `/etc/challsmith/net/`，目錄 755、檔案 644，檔名固定為 `listen` 與 `host-ip`，內容是一行 IPv4 位址加換行。兩邊都以「同目錄寫暫存檔、設權限、rename」更新。
-- 掛載：chall-manager `/etc/challsmith/net:/etc/challsmith-net:ro`，api `/etc/challsmith/net:/run/challsmith-net`（可寫）。Go 常數 `scenario.NetworkDir = "/etc/challsmith-net"`，api 設定 `network_dir`（環境變數 `NETWORK_DIR`，預設 `/run/challsmith-net`）。
+- 主機與 container 用同一個路徑：chall-manager `/etc/challsmith/net:/etc/challsmith/net:ro`，api `/etc/challsmith/net:/etc/challsmith/net`（可寫）。Go 常數 `scenario.NetworkDir = "/etc/challsmith/net"`，api 設定 `network_dir`（環境變數 `NETWORK_DIR`，預設 `/etc/challsmith/net`）。
 - 只支援 IPv4，拒絕 IPv6、IPv4-mapped IPv6、前導零（`010.0.0.1`）與任何其他字串。`listen` 不存在或空白時視為 `0.0.0.0`。
 - 顯示的主機名稱：監聽位址是 loopback（`127.0.0.0/8`）時為 `localhost`；是 `0.0.0.0` 時為 `host-ip` 的內容，檔案不存在、內容不是 IPv4、或內容是 loopback／`0.0.0.0` 時為 `<VM IP>`；其他情況為監聽位址本身。Go、後端（`host_ip` 欄位）與前端預覽用同一套規則。
 - API：`GET /settings/network` 回 `{"listen": str, "host_ip": str | null}`；`PUT /settings/network` 收 `{"listen": str}`，錯誤時回 400、`code` 為 `invalid_listen`。
@@ -45,7 +45,7 @@
 - Produces（Go，package `scenario`）：
 
 ```go
-const NetworkDir = "/etc/challsmith-net"
+const NetworkDir = "/etc/challsmith/net"
 
 // Network says where the entry port listens and which host the connection info shows.
 type Network struct {
@@ -204,7 +204,7 @@ en 用對應的英文，`{unknown}` 帶入 `UNKNOWN_HOST`。
 
 - [ ] **Step 4: install.sh**：在 5c 段 `install -d -m 755 /etc/challsmith/net`，並執行一次 `"$SRC/infra/boot/host-ip.sh"`（在 `dc up` 之前，所以掛載來源已存在）。
 
-- [ ] **Step 5: compose**：chall-manager 的 volumes 加 `- /etc/challsmith/net:/etc/challsmith-net:ro`，api 的 volumes 加 `- /etc/challsmith/net:/run/challsmith-net`，各附一行說明用途的註解（scenario 讀監聽位址與 VM IP；設定頁寫入監聽位址）。
+- [ ] **Step 5: compose**：chall-manager 的 volumes 加 `- /etc/challsmith/net:/etc/challsmith/net:ro`，api 的 volumes 加 `- /etc/challsmith/net:/etc/challsmith/net`，各附一行說明用途的註解（scenario 讀監聽位址與 VM IP；設定頁寫入監聽位址）。
 
 - [ ] **Step 6: 防火牆**：把 `ops-firewall.nft` 的 `tcp dport { 3000, 5000 }` 那一行換成 Global Constraints 裡的規則全文，並更新上方註解，說明原因：Docker 會在這個 hook 之前把連往本機 IP 的 published port DNAT 成 container 的 port，用 `tcp dport` 會把 container port 是 3000（`node-nextjs`）或 5000（`python-flask`）的 instance 擋掉，所以比對撥出的 port。
 
