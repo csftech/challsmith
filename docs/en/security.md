@@ -1,0 +1,63 @@
+English | [繁體中文](../zh-TW/security.md)
+
+# Security
+
+This page is for whoever reviews or operates the VM and needs to know what the security model covers: which ports are exposed, how `ops` is confined, and what the VM does not protect against.
+
+## Trust model
+
+- `ops` is not in the docker group. `/opt/challsmith` is mode 750 and `challsmith.env` is 600.
+- chall-manager mounts `docker.sock`, which is root-equivalent on the VM. The VM is meant for throwaway training use only.
+- `api` mounts `docker.sock`, so a login to the web app is root-equivalent on the VM. The firewall therefore blocks `ops` from port 3000 as well, and if the firewall fails to load, the `ops` account stays expired.
+
+## Exposed ports
+
+The platform services (CTFd, the web app, the registry) bind only to 127.0.0.1.
+
+Instance ports bind to `0.0.0.0` by default, so any machine on the same network can reach them.
+
+Change the listen address on the settings page (see [The settings page](authoring.md#the-settings-page)), for example to `127.0.0.1` for local-only access. Instances are deliberately vulnerable, so on an untrusted network set the listen address to `127.0.0.1` or use a host-only network.
+
+## The ops firewall
+
+The VM itself can reach the container networks, so `ops` is confined by an nftables table `inet challsmith_ops` (`/etc/challsmith/ops-firewall.nft`, loaded at boot by `challsmith-ops-firewall.service`).
+
+- Egress is default-deny for `ops` (only sockets owned by `ops`; other users are unaffected) except loopback.
+- It rejects all `ops` traffic into the Docker bridges (`docker0`, `br-*`, including the per-instance networks) and to the registry port 5000 and the web app port 3000 on every local address, then allows the rest of loopback and rejects everything else.
+- The 3000/5000 rule matches the port `ops` dialed (`ct original proto-dst`), not the translated one, so an instance whose container port is 3000 or 5000 stays reachable on its published port, while a direct connection to 3000 or 5000 is still rejected.
+- Docker translates a connection to the VM's own address and a published port before this filter runs, but the filter still sees it as loopback traffic, so the `br-*` rules do not match it and the rule must use the port as dialed.
+- `ops` still reaches CTFd on 127.0.0.1:8000, the instance ports (127.0.0.1 through Docker's root-owned port proxy, the VM's own address through Docker's address translation), and local listeners such as Burp's proxy.
+- Without this, `ops` could call the unauthenticated chall-manager API and read every instance flag, read the CTFd sessions in redis, or push a scenario to the registry that chall-manager would run with `docker.sock`.
+- The default deny also stops software telemetry and update checks (Burp, Firefox). DNS lookups still resolve through the local stub (127.0.0.53, run by another user), so `ops` can resolve names but not connect.
+- Consequence: `ops` has no internet access from the VM (no web browsing, no Burp BApp Store or updates, no Firefox add-ons), and the company intranet is unreachable too.
+
+The firewall fails closed: `challsmith-ops-firewall.service` expires the `ops` account before loading the rules and unlocks it only after they loaded, so `ops` cannot log in if the load fails (`aps` is not affected).
+
+Docker keeps the per-instance `challenge-*` networks apart from the compose network; `tests/ops-isolation.sh` verifies it (see [Tests](development.md#tests)).
+
+The firewall relies on Docker's userland proxy (the default). With `"userland-proxy": false` in `daemon.json`, loopback traffic to published ports is routed into the bridges and `ops` loses CTFd too, so keep the default.
+
+## Web app login
+
+One account from `challsmith.env`, checked in constant time.
+
+- A session is a random token in an `HttpOnly`, `SameSite=Strict` cookie that lasts 12 hours, and only its BLAKE3 hash is stored, so the database cannot be used to log in.
+- The browser talks only to `web`, which calls `api` for it, and `api` checks the session on every endpoint except login, so `web` is not the only guard.
+- Writes need an `Origin` whose host equals the request's `Host`, and that `Host` must be in `WEB_ALLOWED_HOSTS` (a request with any other `Host` is refused).
+- The `/api/auth/*` routes cannot be reached from the browser.
+
+## Nexus login
+
+Stored only in `/etc/challsmith/secrets/nexus.credentials` (root, `0600`), never in `challsmith.env`, `/opt/challsmith`, an image layer, a build argument or the publish log.
+
+The cleanup deletes the file, so a later build needs the file back and `sudo ./install.sh`. The compose build secrets default to empty files, so a manual `docker compose up --build` builds from the official sources: run `sudo ./install.sh` to apply Nexus.
+
+## Before exporting the VM
+
+Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanup CLI in the `api` container and asks for confirmation.
+
+## Known limits
+
+Limits such as "anyone with the vmdk can get root" are listed in [Known limitations](troubleshooting.md#known-limitations).
+
+The supply-chain caveats are described in [Install](install.md): the Burp Suite installer is not verified ([Install](install.md#install-1)), the Pulumi plugin checksum detects corruption but not a compromised download host ([The Pulumi docker plugin](install.md#the-pulumi-docker-plugin)), and `GIT_SSL_NO_VERIFY` skips the TLS check for the CTFd plugin clone while a plain-http Nexus sends its login unencrypted ([Nexus package sources](install.md#nexus-package-sources)).

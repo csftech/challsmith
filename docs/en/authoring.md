@@ -1,0 +1,151 @@
+English | [繁體中文](../zh-TW/authoring.md)
+
+# Authoring challenges
+
+This page is for challenge authors: how to create, edit and publish a challenge in the web app, and how the templates, the challenge list and the build secrets work.
+
+## Create, edit and publish
+
+Open `http://127.0.0.1:3000` in the VM's browser and log in with `WEB_ADMIN_USER` and `WEB_ADMIN_PASSWORD`.
+
+1. Create: choose a slug (lowercase letters, digits and `-`, at most 48 characters), a name and a template. The app creates the challenge with the template's files.
+2. Edit: change the settings (category, tags, description, points, flag, protocol, resource limits, services) and the files. See [Editing files](#editing-files).
+3. Publish: the app builds the service images, pushes them to `localhost:5000` and creates the CTFd challenge, or updates the same one if it was published before.
+   - A service that uses an official image (for example `mariadb:11`) is copied to `localhost:5000/challsmith/mirror/<name>:<tag>`.
+   - Publishing writes the build-context files as `0644` and directories as `0755`, so run scripts with `sh script` or `chmod +x` them in the `Dockerfile`.
+4. Read the publish log, which shows the docker output. If a build or push fails, publishing stops there, CTFd is not touched and the published version stays as it was.
+
+![The challenge editor: file tree and service settings](../images/en/editor.png)
+
+![A publish run with its log](../images/en/publish.png)
+
+A challenge is `draft` (never published), `modified` (changed since the last publish) or `published`.
+
+- The slug can be changed in the editor. After a rename the challenge shows as having unpublished changes. Republishing updates the same CTFd challenge, which then uses the new image name, and cleanup removes the old image.
+- Deleting a challenge also deletes its CTFd challenge and instances.
+- Publishing a challenge whose CTFd challenge was deleted by hand creates a new one.
+- Every instance gets its flag in the `FLAG` environment variable, see [How the image reads the flag](reference.md#how-the-image-reads-the-flag).
+
+## Editing files
+
+Files live under `services/<service>/`, and a service without an `image` is built from its `Dockerfile`. You can edit a file in the browser, or upload a file or a `.zip` into a service folder.
+
+A file with mixed or lone-CR line endings, or one that is not UTF-8, is read-only in the editor; edit it by uploading a replacement.
+
+The file list is a tree:
+
+- Click a folder to expand or collapse it and select it at the same time.
+- Tick the checkboxes to pick several items, and type in the filter box to narrow the list.
+- The toolbar renames or moves, moves to a folder, copies, downloads (a file as itself, anything else as a `.zip`) and deletes the ticked items, or the selected row when nothing is ticked.
+- You can also drag items onto a folder to move them, and drag files from your desktop onto a folder to upload them.
+- When a move or copy target already exists, the app asks before it overwrites.
+
+### The shared folder
+
+Files that several services need go in `shared/`. Tick "shared folder" on each service that needs them, and its build gets the whole `shared/` folder (for example `COPY shared/app/ /app/`).
+
+Only a service built from its own `Dockerfile` can tick it. You can upload into a service folder or into the shared folder.
+
+### Mounting another service's folder
+
+A service can also mount another service's folder at run time. Set "Mount" in the editor, or write `mount: php:/app` in `challenge.yml` (source service, a colon, an absolute path).
+
+- The content then lives only in the source service's image, and the mounting service sees it at that path read-only.
+- Only multi-container challenges can use it, a service mounts one source, and a source cannot itself mount another service (no chains).
+- Every instance gets its own copy, deleted together with the instance.
+- If the source image has nothing at that path, the mounted folder starts empty.
+- Unlike the shared folder, which gives each service its own copy at build time, a mount is one live folder shared at run time.
+
+Files the source writes at run time (for example PHP uploads) are visible to the mounting service too, once the source's Dockerfile makes the folder it writes to owned by the user it runs as.
+
+Make only that folder writable, not the whole mounted folder, for example `RUN mkdir -p /app/uploads && chown www-data /app/uploads`.
+
+In `nginx-php-db`, nginx passes every `.php` file it can see to PHP, so a `.php` file uploaded there would run. If uploads must not run, deny `.php` there in the web service's `default.conf`, for example `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`.
+
+Challenges made from an older `nginx-php-db` template keep copying the site into both images. To switch one to the mount, set "Mount" on web to `php:/app`, untick "shared folder" on web and remove `COPY shared/app/ /app/` from web's Dockerfile.
+
+## The settings page
+
+The settings page ("Settings" in the navigation) sets the listen address of instance ports:
+
+- `0.0.0.0` (the default, reachable from other machines such as Kali);
+- `127.0.0.1` (this VM only);
+- the IPv4 address of one of the VM's interfaces.
+
+The page previews what CTFd will show and warns about a specific address (not `0.0.0.0` or `127.x`) that is not the detected VM IP.
+
+- A change applies to new instances only. Running instances keep their address until they are restarted or the challenge is republished.
+- A specific IP stops working once the VM is exported (the IP changes, so every instance fails to start), so a VM you hand to players should use `0.0.0.0`.
+- At boot the VM's own IP is detected (the first interface that is not a Docker one) and shared with chall-manager, which is how CTFd shows `VM-IP:<port>` for `0.0.0.0`. If no IP was detected, CTFd shows the placeholder `VM-IP` and players must replace it.
+- After the IP changes (DHCP, another network), reboot or run `sudo systemctl restart challsmith-boot-reset`. This also deletes running instances.
+
+## The challenge list
+
+![The challenge list](../images/en/challenge-list.png)
+
+- Appearance: the top bar switches the language (`zh-TW` or `en`) and the theme (`signal`, `zinc`, `midnight`, `canvas` or `frost`). Both choices are remembered in cookies.
+- The list shows challenges grouped by category, as a table or as cards (the toggle is in the toolbar). You can filter by category and status, and search by name or slug with `/`.
+- Order: drag the grip of a challenge to move it within its category, or drag a category header to move the whole group.
+  - With the keyboard, focus a grip, press Space to pick it up, move with the arrow keys and press Space to drop.
+  - The new order is saved at once and written to the `position` of each published challenge in CTFd, so trainees see the same order.
+  - Dragging is off while a search or filter is active.
+  - To change the category of a challenge, edit it; it then goes to the end of the new category.
+  - If saving fails, or the list changed in another tab, the app shows an error and reloads the order from CTFd.
+- A new challenge goes to the end of the list. `order` is reserved and cannot be used as a slug.
+
+## Templates
+
+| Template | Scenario | Contents |
+|---|---|---|
+| `php` | single | PHP 8.6 built-in web server, one container |
+| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers. See the notes below the table. |
+| `python-flask` | single | Python 3.15 and Flask web app, one container |
+| `node-nextjs` | single | Next.js 16 App Router app on Node.js 26, one container |
+| `tcp` | single | TCP service served by socat, one container, category Pwn |
+
+Notes on `nginx-php-db`:
+
+- The site goes in `shared/app/`, and the SQL that runs when the database first starts goes in `shared/db/`. Keep at least one file in each of the two subfolders, or the build fails.
+- nginx serves every file under `shared/app/` that does not end in `.php` as is, dotfiles such as `.git/` or `.env` included, so remove from the upload whatever players should not see.
+- The site is in the php image only, and nginx mounts `/app` from php read-only at run time.
+- Files that PHP writes at runtime (for example uploads) are served by nginx too, but only once their folder is writable by PHP's user (see [Mounting another service's folder](#mounting-another-services-folder)).
+
+## Using Nexus in your own Dockerfile
+
+Publishing passes five BuildKit secrets to every service build: `nexus_apk`, `pip_conf`, `npmrc`, `goproxy` and `gosumdb`.
+They are empty when Nexus is not configured, so the same `Dockerfile` also builds with the official sources. How to configure Nexus is in [Nexus package sources](install.md#nexus-package-sources).
+
+A secret exists only while its `RUN` executes, so the login never reaches a layer, `docker history` or the publish log. To use it in your own install step, mount the secret on that `RUN` and point the tool at it on the same line, as the templates do:
+
+```dockerfile
+# pip
+RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
+    PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements.txt
+# npm
+RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
+# Go
+RUN --mount=type=secret,id=goproxy,env=GOPROXY,required=false \
+    --mount=type=secret,id=gosumdb,env=GOSUMDB,required=false \
+    CGO_ENABLED=0 GOOS=linux go build ./...
+# apk: NEXUS_APK is the repository root; see backend/templates/tcp/app/Dockerfile for the full RUN
+# --no-logfile keeps the login out of /var/log/apk.log (apk 3, Alpine 3.23 and later; older apk keeps no log, drop the flag there)
+RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
+    set -- socat; \
+    if [ -z "${NEXUS_APK:-}" ]; then apk add --no-cache "$@"; \
+    else v="$(cut -d. -f1,2 /etc/alpine-release)"; \
+      apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
+```
+
+Keep `required=false` on every secret mount so the build runs when no secret is given.
+
+On a file mount also keep `mode=0444`, which lets any `USER` read it (an `env=` mount, like the Go example, has no mode). A step that does not mount a secret goes to the official sources and fails inside the company network.
+
+## PHP challenges with PECL extensions
+
+A PHP challenge that needs PECL extensions (redis, mongodb, apcu, imagick) or many bundled ones, or that simply wants to skip install steps, can use `FROM csftech/php-ext:8.3-fpm-alpine`.
+
+Use a fixed tag such as `csftech/php-ext:8.3.37-fpm-alpine3.24` to pin a patch version. The images are built in [challsmith-base-images](https://github.com/csftech/challsmith-base-images) and pulled through the company proxy.
+
+- php-fpm is not configured for you. If PHP reads `FLAG`, add `clear_env = no` yourself, as the `nginx-php-db` template does.
+- The 8.6 image currently has no redis, apcu or imagick, because they do not compile on PHP 8.6 yet.
