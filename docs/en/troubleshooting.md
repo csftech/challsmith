@@ -1,0 +1,31 @@
+English | [繁體中文](../zh-TW/troubleshooting.md)
+
+This page is for maintainers and authors when something fails: how to find the real error behind an instance that does not start, and the limits that are known and on purpose.
+
+## Instance creation fails
+
+When instance creation fails, CTFd shows only "Scenario does not match specification.". The real error is in chall-manager:
+
+```
+cd /opt/challsmith
+docker compose -p challsmith logs chall-manager
+docker compose -p challsmith exec chall-manager ls /var/lib/pulumi/logs
+```
+
+The Pulumi logs are in the `cm-pulumi` volume, mounted at `/var/lib/pulumi` in chall-manager. Typical causes are a wrong `additional` key (the scenario reports which one), an image that was not pushed to `localhost:5000`, and a missing Pulumi docker plugin.
+
+## Known limitations
+
+1. Instances do not survive a VM reboot or a Docker restart, on purpose. Docker may give a restarted container a new host port, which would leave CTFd showing a dead connection URL.
+   - So instance containers are created with restart policy `no`.
+   - At boot and whenever Docker (re)starts, `challsmith-boot-reset.service` (installed and enabled by `install.sh`, script `infra/boot/reset-instances.sh`) waits up to five minutes for the api and chall-manager, then runs `cleanup.sh --instances-only --yes`.
+   - Every chall-manager instance and leftover `challenge-*` container, network and volume is deleted, while CTFd users and web sessions are kept.
+   - A trainee opens a new instance afterwards, and its flag changes.
+   - Right after boot, wait until the reset has finished (`systemctl status challsmith-boot-reset`) before opening instances, because one started during the reset may be deleted.
+   - A failure of the unit is logged in the journal (`journalctl -u challsmith-boot-reset`) and does not stop other services.
+2. php single-container challenges use `php -S`, which is single-threaded. That is fine for one trainee per VM.
+3. Anyone with the vmdk can get root. Dynamic flags only stop trainees from copying each other's flags. The writeup and the oral check are the real control.
+4. An import preview is kept in the api's memory for 30 minutes, so after the api restarts you must run the preview again.
+5. The web app answers only to the Host names in `WEB_ALLOWED_HOSTS` (default `localhost:3000,127.0.0.1:3000`), which stops DNS rebinding. If you reach the VM by another name, add it in `challsmith.env` (comma separated); any other Host gets 421.
+6. The web app has one account, and it signs in to CTFd with the CTFd admin account, so the two passwords must be kept in step.
+7. When a challenge has an instance that failed to start (for example a listen address that is not on the VM, or an image that cannot be pulled), deleting the challenge can leave its other running instances behind (chall-manager v0.6.7). The cleanup page's instance step, a reboot, or `sudo ./cleanup.sh --instances-only` removes them.
