@@ -13,6 +13,7 @@ Stable `code` values (the frontend translates by code; keep in sync with its mes
   sync:        invalid_remote_url invalid_field remote_credentials remote_not_configured
                invalid_sync_request unexpected_archive_path preview_not_found
                decision_required changed_since_preview sync_failed
+  network:     invalid_listen
 """
 
 
