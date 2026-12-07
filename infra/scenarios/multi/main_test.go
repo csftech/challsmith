@@ -3,6 +3,8 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +20,30 @@ import (
 )
 
 const identity = "0123456789abcdef"
+
+// TestMain points the scenario at an empty directory, so no test reads the real /etc path.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "challsmith-net")
+	if err != nil {
+		panic(err)
+	}
+	networkDir = dir
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// useNetwork gives the test a network directory holding the given files.
+func useNetwork(t *testing.T, files map[string]string) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+	}
+	previous := networkDir
+	networkDir = dir
+	t.Cleanup(func() { networkDir = previous })
+}
 
 type mocks struct {
 	mu   sync.Mutex
@@ -133,7 +159,7 @@ func TestMultiOnlyEntryPublishes(t *testing.T) {
 		}
 		if c.in["name"].StringValue() == "challenge-"+identity+"-web" {
 			require.Len(t, ports, 1)
-			assert.Equal(t, "127.0.0.1", ports[0].ObjectValue()["ip"].StringValue())
+			assert.Equal(t, "0.0.0.0", ports[0].ObjectValue()["ip"].StringValue())
 			assert.Equal(t, 80.0, ports[0].ObjectValue()["internal"].NumberValue())
 		} else {
 			assert.Empty(t, ports)
@@ -165,9 +191,10 @@ func TestMultiServiceEnvCannotOverrideFlag(t *testing.T) {
 }
 
 func TestMultiOutputs(t *testing.T) {
+	useNetwork(t, map[string]string{"host-ip": "192.168.56.20"})
 	_, conn, flags, err := run(t, base())
 	require.NoError(t, err)
-	assert.Equal(t, "http://localhost:32768", conn)
+	assert.Equal(t, "http://192.168.56.20:32768", conn)
 	cfg, _ := scenario.ParseMulti(base())
 	assert.Equal(t, []string{scenario.BuildFlag(identity, cfg.Common)}, flags)
 }
@@ -322,4 +349,36 @@ func TestMultiNoMountNoVolume(t *testing.T) {
 		// every container starts from its image tag, mount or not
 		assert.Equal(t, tags[c.name], imageInput(c), c.name)
 	}
+}
+
+func TestMultiTCPUsesVMIP(t *testing.T) {
+	useNetwork(t, map[string]string{"host-ip": "192.168.56.20"})
+	a := base()
+	a["protocol"] = "tcp"
+	_, conn, _, err := run(t, a)
+	require.NoError(t, err)
+	assert.Equal(t, "nc 192.168.56.20 32768", conn)
+}
+
+func TestMultiListenLoopback(t *testing.T) {
+	useNetwork(t, map[string]string{"listen": "127.0.0.1"})
+	m, conn, _, err := run(t, base())
+	require.NoError(t, err)
+	for _, c := range containers(m) {
+		if c.in["name"].StringValue() != "challenge-"+identity+"-web" {
+			assert.False(t, c.in["ports"].IsArray())
+			continue
+		}
+		port := c.in["ports"].ArrayValue()[0].ObjectValue()
+		assert.Equal(t, "127.0.0.1", port["ip"].StringValue())
+	}
+	assert.Equal(t, "http://localhost:32768", conn)
+}
+
+func TestMultiBadListenFails(t *testing.T) {
+	useNetwork(t, map[string]string{"listen": "::1"})
+	m, _, _, err := run(t, base())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "listen")
+	assert.Empty(t, m.recs)
 }
