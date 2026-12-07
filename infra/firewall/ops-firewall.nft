@@ -15,7 +15,10 @@ table inet challsmith_ops {
     # the registry has no auth (a push could replace a scenario that chall-manager runs with docker.sock) and trainees
     # never need the web app (blocking it also stops password guessing against its login page). Matched on the
     # interface, not the address, so every local address of the host (LAN, bridge, fe80, ::1) is covered, both families.
-    meta skuid "ops" oifname "lo" tcp dport { 3000, 5000 } reject with tcp reset
+    # Docker DNATs a connection to the host's own IP and a published port to the container's port before this hook,
+    # so tcp dport would also block instances whose container port is 3000 (node-nextjs) or 5000 (python-flask).
+    # ct original proto-dst is the port as dialed.
+    meta skuid "ops" oifname "lo" meta l4proto tcp ct original proto-dst { 3000, 5000 } reject with tcp reset
     # loopback is open: CTFd on 127.0.0.1:8000, instance ports (Docker's userland proxy), Burp's listener, the DNS stub
     meta skuid "ops" oifname "lo" accept
     # default deny, rejected so connections fail fast instead of hanging

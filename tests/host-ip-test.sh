@@ -1,0 +1,72 @@
+#!/bin/sh
+# Tests infra/boot/host-ip.sh against a fake `ip` command. No root needed.
+script="$(dirname "$0")/../infra/boot/host-ip.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/bin" "$work/net"
+failed=0
+
+# The fake ip ignores its arguments and prints the lines of $work/ip-output.
+cat > "$work/bin/ip" <<'FAKE'
+#!/bin/sh
+cat "$(dirname "$0")/../ip-output"
+FAKE
+chmod +x "$work/bin/ip"
+
+addr_line() { # $1 = index, $2 = interface, $3 = address/prefix
+  printf '%s: %s    inet %s brd 0.0.0.0 scope global %s\       valid_lft forever preferred_lft forever\n' "$1" "$2" "$3" "$2"
+}
+
+run_script() {
+  PATH="$work/bin:$PATH" HOST_IP_DIR="$work/net" HOST_IP_WAIT=1 sh "$script" >/dev/null 2>&1
+}
+
+check() { # $1 = case name, $2 = expected, $3 = actual
+  if [ "$2" != "$3" ]; then
+    echo "FAIL: $1 (want '$2', got '$3')"
+    failed=1
+  fi
+}
+
+host_ip_content() {
+  if [ -f "$work/net/host-ip" ]; then cat "$work/net/host-ip"; else echo "(missing)"; fi
+}
+
+rm -f "$work/net/host-ip"
+{
+  addr_line 3 docker0 172.17.0.1/16
+  addr_line 4 br-1a2b 172.18.0.1/16
+  addr_line 2 ens33 192.168.56.20/24
+} > "$work/ip-output"
+run_script
+code=$?
+check "virtual interfaces first" "192.168.56.20" "$(host_ip_content)"
+check "exit code of a normal run" "0" "$code"
+
+mode="$(stat -c %a "$work/net/host-ip")"
+check "file mode" "644" "$mode"
+check "one line" "1" "$(wc -l < "$work/net/host-ip" | tr -d ' ')"
+
+rm -f "$work/net/host-ip"
+{
+  addr_line 2 ens33 192.168.56.20/24
+  addr_line 5 ens34 10.1.1.5/24
+} > "$work/ip-output"
+run_script
+check "ens33 before ens34" "192.168.56.20" "$(host_ip_content)"
+
+echo 10.9.9.9 > "$work/net/host-ip"
+{
+  addr_line 3 docker0 172.17.0.1/16
+  addr_line 6 veth9 172.19.0.1/16
+} > "$work/ip-output"
+run_script
+code=$?
+check "stale file removed" "(missing)" "$(host_ip_content)"
+check "exit code with no address" "0" "$code"
+
+if [ "$failed" -eq 0 ]; then
+  echo "host-ip test: PASS"
+else
+  exit 1
+fi

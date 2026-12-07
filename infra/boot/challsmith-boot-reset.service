@@ -7,6 +7,7 @@ PartOf=docker.service
 
 [Service]
 Type=oneshot
+ExecStartPre=-/opt/challsmith/infra/boot/host-ip.sh
 ExecStart=/opt/challsmith/infra/boot/reset-instances.sh
 TimeoutStartSec=900
 
