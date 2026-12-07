@@ -5,7 +5,7 @@ English version below（下方有英文版）
 這台 VM 上的 CTFd 是你解題、送 flag 的地方，攻擊則從另一台 Kali VM 發動。
 
 ## 開始之前
-1. 在這台 VM 的瀏覽器開啟 http://127.0.0.1:8000，也就是這個頁面。
+1. 在這台 VM 的瀏覽器開啟 [http://127.0.0.1:8000](http://127.0.0.1:8000)，也就是這個頁面。
 2. 按右上角的 Register 註冊自己的帳號。每個人的題目環境與 flag 都不同，請不要共用帳號。
 3. 確認 Kali VM 和這台 VM 在同一個虛擬網路裡，Kali 要連得到這台 VM 的 IP。
 
@@ -34,7 +34,7 @@ English version below（下方有英文版）
 CTFd on this VM is where you solve challenges and submit flags. The attacks themselves are launched from a separate Kali VM.
 
 ## Before you start
-1. Open http://127.0.0.1:8000 in the browser on this VM. That is this page.
+1. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in the browser on this VM. That is this page.
 2. Click Register in the top right corner and create your own account. Every trainee gets their own challenge instance and flag, so please do not share accounts.
 3. Make sure the Kali VM and this VM are on the same virtual network, and that Kali can reach the IP address of this VM.
 
