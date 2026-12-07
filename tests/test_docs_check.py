@@ -54,7 +54,39 @@ class DocsCheckTest(unittest.TestCase):
             write(root, "docs/zh-TW/a.md", "# A\n")
             result = run_check(root)
             self.assertEqual(result.returncode, 1)
-            self.assertIn("a.md", result.stdout)
+            self.assertIn("a.md: 2 headings in en, 1 in zh-TW", result.stdout)
+
+    def test_no_docs_folders(self):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, "README.md", "hello\n")
+            result = run_check(root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("docs/en", result.stdout)
+            self.assertIn("docs/zh-TW", result.stdout)
+
+    def test_output_sorted(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.make_repo(root)
+            write(root, "docs/en/b.md", "# B\n")
+            write(root, "README.md", "[x](zzz.md)\n")
+            lines = run_check(root).stdout.splitlines()
+            self.assertGreater(len(lines), 1)
+            self.assertEqual(lines, sorted(lines))
+
+    def test_nested_image_link(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.make_repo(root)
+            write(
+                root,
+                "README.md",
+                "[![s](docs/images/en/shot.png)](missing-outer.md)\n"
+                "[![s](docs/images/en/shot.png)](https://example.com)\n",
+            )
+            result = run_check(root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("missing-outer.md", result.stdout)
+            self.assertNotIn("example.com", result.stdout)
+            self.assertNotIn("shot.png", result.stdout)
 
     def test_broken_links(self):
         with tempfile.TemporaryDirectory() as root:

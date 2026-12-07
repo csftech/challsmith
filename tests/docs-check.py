@@ -8,7 +8,8 @@ from pathlib import Path
 
 LANGUAGES = ("en", "zh-TW")
 TOP_LEVEL_FILES = ("README.md", "README_ZH-TW.md", "SECURITY.md")
-LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^)\s]+|<[^>]+>)(?:\s+[^)]*)?\)")
+# Matches "](target)" so that [![alt](img)](target) yields both targets.
+LINK_PATTERN = re.compile(r"\]\(([^)\s]+|<[^>]+>)(?:\s+[^)]*)?\)")
 HEADING_PATTERN = re.compile(r"^#+ ")
 FENCE_PATTERN = re.compile(r"^\s*(```|~~~)")
 SKIPPED_PREFIXES = ("http://", "https://", "mailto:", "#")
@@ -34,6 +35,15 @@ def markdown_names(folder):
 
 def show(root, path):
     return path.relative_to(root).as_posix()
+
+
+def check_language_folders(root):
+    problems = []
+    for language in LANGUAGES:
+        folder = root / "docs" / language
+        if not markdown_names(folder):
+            problems.append(f"docs/{language} is missing or has no .md files")
+    return problems
 
 
 def check_file_lists(root):
@@ -95,7 +105,11 @@ def main():
         root = Path(sys.argv[1]).resolve()
     else:
         root = Path(__file__).resolve().parent.parent
-    problems = check_file_lists(root) + check_heading_counts(root) + check_links(root)
+    problems = check_language_folders(root)
+    problems += check_file_lists(root)
+    problems += check_heading_counts(root)
+    problems += check_links(root)
+    problems.sort()
     if not problems:
         print("docs check: OK")
         return 0
