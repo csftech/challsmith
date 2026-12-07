@@ -50,7 +50,7 @@ chall-manager 以唯讀方式、api 以可寫方式掛載這個目錄，containe
 `infra/scenarios/internal/scenario` 新增一個函式，從指定目錄讀出監聽位址與 CTFd 要顯示的主機名稱，single 與 multi 共用：
 
 - 監聽位址：讀 `listen`，檔案不存在或空白時為 `0.0.0.0`。內容不是 IPv4 時回傳錯誤，api 會先驗證，只有手動改檔案才會發生。
-- 顯示的主機：監聽位址是 loopback 時為 `localhost`，是 `0.0.0.0` 時為 `host-ip` 的內容（檔案不存在或內容不是 IPv4 時為 `<VM IP>`），其他情況就是監聽位址本身。
+- 顯示的主機：監聽位址是 `127.0.0.1` 時為 `localhost`，是 `0.0.0.0` 時為 `host-ip` 的內容（檔案不存在或內容不是可用的 IPv4 時為佔位字樣 `VM-IP`），其他情況就是監聽位址本身。
 - single 與 multi 的 `Ip` 改用監聽位址，`ConnectionInfo` 多收主機名稱參數，取代寫死的 `localhost`。
 - 目錄路徑為常數 `/etc/challsmith/net`，測試改傳暫存目錄。
 
@@ -76,7 +76,8 @@ chall-manager 以唯讀方式、api 以可寫方式掛載這個目錄，containe
 ```
 
 - 「CTFd 會顯示」依輸入框內容即時更新，規則與 scenario 相同。
-- 儲存成功後提示：執行中的 instance 維持原本的位址，學員重新啟動 instance 後才會套用。
+- 儲存成功後提示：執行中的 instance 維持原本的位址，新人重新啟動 instance 或題目重新發佈後才會套用。
+- 輸入的不是 IPv4 位址時顯示提示。輸入特定 IP 且不等於偵測到的 VM IP 時顯示警告，提醒 instance 可能無法啟動，VM 匯出後 IP 也會改變，要交給新人的 VM 請用 `0.0.0.0`。
 - 新增 `frontend/app/api/settings/network/route.ts` 轉送到 api，寫法比照 `settings/git`，並補上 en 與 zh-TW 的訊息。
 
 ### ops 防火牆
@@ -117,6 +118,14 @@ install.sh 本來就會重建 scenario 並重新啟動 chall-manager，所以升
 ## 文件
 
 README 的英文與中文版都要更新：架構圖、「Security notes」中「所有 port 只綁 127.0.0.1」的敘述（instance 的 port 預設改為對外），以及設定頁的用法。
+
+## 實作後的修正
+
+最終審查後依下列決定修改，以下內容優先於前面的段落：
+
+- CTFd plugin 以 HTML 插入連線資訊，含角括號的佔位字樣會被瀏覽器當成標籤而消失，所以沒偵測到 IP 時的佔位字樣是 `VM-IP`。
+- `localhost` 只會解析成 `127.0.0.1`，所以只有監聽 `127.0.0.1` 時顯示 `localhost`，其他 `127.x` 位址顯示位址本身。
+- 特定 IP 在 VM 匯出後會失效，設定頁與 README 都提醒要交給新人的 VM 使用 `0.0.0.0`，後端仍接受任何 IPv4。
 
 ## 交給實作者決定
 

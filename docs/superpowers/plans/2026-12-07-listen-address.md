@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.27／pulumi-docker v5.3.0（mock 測試）、Python 3／FastAPI／Pydantic 2、Next.js 16／next-intl、POSIX sh、nftables、pytest。
 
-**Spec:** `docs/superpowers/specs/2026-12-07-listen-address-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-07-listen-address-design.md`（執行後的修正見 spec 的「實作後的修正」：佔位字樣改為 `VM-IP`、只有 `127.0.0.1` 顯示 `localhost`、設定頁的 IP 警告）
 
 ## Global Constraints
 
