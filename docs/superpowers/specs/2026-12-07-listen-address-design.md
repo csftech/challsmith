@@ -20,7 +20,7 @@ VM IP 怎麼取得，使用者已選定開機時偵測並寫成檔案。另外�
 ## 已在 VM 上驗證的前提
 
 1. scenario 執行時的程序（`pulumi`、`pulumi-language-go`、`pulumi-resource-docker`）與 chall-manager 位在同一個 mount namespace，所以掛進 chall-manager 的目錄，scenario 讀得到。
-2. VM 上的 Docker 29 使用 iptables 後端並啟用 userland proxy，nat 表的 OUTPUT 鏈會對「目的地是本機、但不是 loopback」的連線做 DNAT，因此 `ops` 在 VM 裡連 `<VM IP>:<port>` 時，封包會被轉進 Docker bridge，被現行防火牆擋下。這一點是依規則推論，實作時要實測。
+2. VM 上的 Docker 29 會把「連往 VM 自己的 IP、非 loopback」的連線 DNAT 到 container 的 IP 與 port。以暫時的 container 實測，ops 防火牆看到的出口介面仍是 `lo`，比對到的卻是改寫後的 port，所以 container port 是 80 的 instance，`ops` 從 VM 連 `<VM IP>:<port>` 是通的，container port 是 3000 或 5000 的 instance（`node-nextjs`、`python-flask` 範本）則被擋 web app 與 registry 的規則擋下。
 
 ## 設計
 
@@ -81,13 +81,24 @@ chall-manager 以 `/etc/challsmith/net:/etc/challsmith-net:ro` 掛載，api 以�
 
 ### ops 防火牆
 
-依前提 2，`ops` 在 VM 裡點 CTFd 上的 `http://<VM IP>:<port>` 會被擋。在 `ops-firewall.nft` 拒絕 Docker bridge 的兩條規則之前加入：
+依前提 2，`ops` 在 VM 裡點 CTFd 上的 `http://<VM IP>:<port>` 時，container port 是 3000 或 5000 的題目會開不了。`ops-firewall.nft` 擋 web app 與 registry 的規則改為比對連線原本的目的 port：
 
 ```
-meta skuid "ops" ct status dnat ct original ip daddr != 127.0.0.0/8 accept
+meta skuid "ops" oifname "lo" meta l4proto tcp ct original proto-dst { 3000, 5000 } reject with tcp reset
 ```
 
-這條規則只放行「原本的目的地是本機非 loopback 位址，再由 Docker DNAT 轉送」的連線，也就是發佈在 `0.0.0.0` 或指定 IP 上的 instance port。平台服務都只綁 `127.0.0.1`，不會被 DNAT，直接連 container IP 也仍然被擋。這是資安相關的改動，由 ops 隔離檢查與最後的完整資安檢測把關。
+規則數量不變，也沒有新增放行規則，意思變成它原本要表達的「`ops` 撥的 port 是 3000 或 5000 就拒絕」。instance 的對外 port 由 Docker 從 32768 以上隨機分配，不會撞到這兩個 port。已在 VM 上以暫時載入的方式實測：
+
+| `ops` 從 VM 連 | 現行規則 | 修改後 |
+|---|---|---|
+| `127.0.0.1:<port>`，container port 80、3000、5000 | 通 | 通 |
+| `<VM IP>:<port>`，container port 80 | 通 | 通 |
+| `<VM IP>:<port>`，container port 3000、5000 | 擋 | 通 |
+| container IP | 擋 | 擋 |
+| `127.0.0.1` 與 `<VM IP>` 的 3000、5000 | 擋 | 擋 |
+| `127.0.0.1:8000` 的 CTFd | 通 | 通 |
+
+`aps` 仍然連得到 `127.0.0.1:3000` 的 web app。這是資安相關的改動，由 ops 隔離檢查與最後的完整資安檢測把關。
 
 ### 升級
 
@@ -100,7 +111,7 @@ install.sh 本來就會重建 scenario 並重新啟動 chall-manager，所以升
 - 前端：「CTFd 會顯示」的預覽規則寫成純函式並加測試，另外跑型別檢查與 build。
 - `host-ip.sh`：在 VM 上確認會排除 Docker 的介面。
 - e2e：`test_instance_ports_bound_to_localhost_only` 改成檢查預設綁在 `0.0.0.0`（只有 IPv4）且連線資訊是 VM IP，接著設成 `127.0.0.1`，確認新的 instance 綁在 `127.0.0.1` 並顯示 `localhost`，測試結束時還原設定。
-- `tests/ops-isolation.sh`：`ops` 連得到 instance 的 `<VM IP>:<port>`，仍然連不到 container IP、registry、web app 與 chall-manager。
+- `tests/ops-isolation.sh`：`ops` 連得到 instance 的 `<VM IP>:<port>`，包括 container port 是 3000 與 5000 的 instance，仍然連不到 container IP、registry、web app 與 chall-manager。
 - 依使用者的規定，全部完成後對整個 codebase 做一次完整資安檢測。
 
 ## 文件
