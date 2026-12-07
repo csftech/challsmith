@@ -79,6 +79,7 @@ services:
       FILE: /ctfd-setup.yaml
     volumes:
       - ./ctfd/setup.yaml:/ctfd-setup.yaml:ro
+      - ./ctfd/index.md:/ctfd-index.md:ro
     depends_on:
       ctfd:
         condition: service_healthy
