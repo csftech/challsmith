@@ -43,7 +43,7 @@ done
 # defense in depth: the host's own non-loopback address must not reach the web app or the registry either.
 # Those ports bind 127.0.0.1, so nothing listens on $hip; where the port is free there, start a temporary root
 # listener so the check can fail: root must connect (positive control), ops must not.
-hip=$(ip -4 -o addr show scope global | awk '{sub("/.*","",$4); print $4; exit}')
+hip=$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker0|br-|veth)/ {sub("/.*","",$4); print $4; exit}')
 hdir=$(mktemp -d); chmod 755 "$hdir"; hpids=
 lis_clean() { [ -z "${lport:-}" ] || pkill -u ops -f "http.server $lport" 2>/dev/null; [ -z "$hpids" ] || kill $hpids 2>/dev/null; rm -rf "${ldir:-}" "$hdir"; }
 trap lis_clean EXIT
@@ -80,7 +80,7 @@ else
 fi
 
 # instance networks: a container on a challenge-* network must not reach any platform service
-iso_clean() { docker rm -f challenge-isocheck-c challenge-isocheck-srv >/dev/null 2>&1; docker network rm challenge-isocheck >/dev/null 2>&1; }
+iso_clean() { docker rm -f challenge-isocheck-c challenge-isocheck-srv challenge-isocheck-p3000 challenge-isocheck-p5000 >/dev/null 2>&1; docker network rm challenge-isocheck >/dev/null 2>&1; }
 iso_clean; trap 'iso_clean; lis_clean' EXIT
 IMG=${ISOCHECK_IMAGE:-alpine:3.24}
 iso_ok=1
@@ -105,14 +105,34 @@ if [ "$iso_ok" = 1 ]; then
   done
 fi
 
+# instances whose container port is 3000 or 5000: the firewall matches the port as dialed (the published one),
+# so ops must reach them through the VM address and loopback, while the container IP stays blocked
+if [ "$iso_ok" = 1 ] && [ -n "$hip" ]; then
+  for p in 3000 5000; do
+    name=challenge-isocheck-p$p
+    if ! docker run -d --name "$name" --network challenge-isocheck -p "0.0.0.0::$p" "$IMG" sh -c "while :; do nc -l -p $p; done" >/dev/null; then
+      echo "FAIL cannot start $name"; fail=1; continue
+    fi
+    sleep 1
+    hport=$(docker port "$name" "$p/tcp" | head -n 1); hport=${hport##*:}
+    if open_as root "$hip" "$hport"; then echo "ok   root $name $hip:$hport open"
+    else echo "FAIL root $name $hip:$hport unreachable, cannot test"; fail=1; continue; fi
+    expect open "$hip" "$hport" "$name"
+    expect open 127.0.0.1 "$hport" "$name"
+    for ip in $(ips "$name"); do blocked "$ip" "$p" "$name"; done
+  done
+elif [ -z "$hip" ]; then echo "note: no global IPv4 address, 3000/5000 instance check skipped"; fi
+
 # challenge instances: containers outside the compose project; published port open, container IP closed
 n=0
 for c in $(docker ps -q); do
   [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")" = challsmith ] && continue
   while read -r cport _ host; do  # "80/tcp -> 127.0.0.1:32781"
-    case $host in 127.0.0.1:*) ;; *) continue ;; esac
+    case $host in 127.0.0.1:*|0.0.0.0:*) ;; *) continue ;; esac
     n=$((n+1))
     expect open 127.0.0.1 "${host#*:}" instance
+    # a wildcard bind is also reachable on the VM address
+    case $host in 0.0.0.0:*) [ -z "$hip" ] || expect open "$hip" "${host#*:}" instance ;; esac
     for ip in $(ips "$c"); do blocked "$ip" "${cport%/tcp}" instance; done
   done < <(docker port "$c")
 done

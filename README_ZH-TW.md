@@ -10,7 +10,7 @@ challsmith 是跑在一台 Ubuntu 26.04 VM 上的 CTFd 訓練環境，安裝一�
 
 ```
 Ubuntu 26.04 VM
-├─ ops（新人）── 瀏覽器 ──> CTFd 127.0.0.1:8000 ──> 題目 instance 127.0.0.1:<隨機 port>
+├─ ops（新人）── 瀏覽器 ──> CTFd 127.0.0.1:8000 ──> 題目 instance <VM IP>:<隨機 port>
 │                      └──> Burp Suite
 └─ aps（docker 群組）
    │  （出題者）瀏覽器 ──> web app 127.0.0.1:3000 ──> api ──> CTFd、registry、docker
@@ -26,7 +26,7 @@ Ubuntu 26.04 VM
       └─ registry              registry 3.1，127.0.0.1:5000，存題目 image 與 scenario
 ```
 
-所有對外的 port 都只綁在 127.0.0.1，另有防火牆擋住 `ops` 連往 container 與 registry（見「安全注意事項」）。題目 image 推到 `localhost:5000`，api 則以 `registry:5000` 把 scenario 推到同一個 registry，chall-manager 以 `registry:5000/...` 拉取兩者。
+平台服務只綁在 127.0.0.1。instance 的 port 預設綁在 0.0.0.0，同一個網段的機器都連得到，可以在設定頁修改監聽位址（見「出題流程」）。另有防火牆擋住 `ops` 連往 container 與 registry（見「安全注意事項」）。題目 image 推到 `localhost:5000`，api 則以 `registry:5000` 把 scenario 推到同一個 registry，chall-manager 以 `registry:5000/...` 拉取兩者。
 
 兩個 scenario 以 Go 撰寫（Go 1.27、pulumi-docker v5.3.0），由 api 以 BuildKit build，並以 OCI artifact 推到 registry，安裝時由 `install.sh` 執行，之後也能按清理頁的重新建置按鈕。按鈕重新建置的是 api image 內的 scenario 原始碼，所以修改 `infra/scenarios` 之後要重新執行 `sudo ./install.sh`：
 
@@ -96,6 +96,8 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 3. 發佈：app 會 build 各服務的 image 並推到 `localhost:5000`，然後建立 CTFd 題目，如果之前發佈過，就更新同一個題目。使用官方 image 的服務（例如 `mariadb:11`）會複製到 `localhost:5000/challsmith/mirror/<名稱>:<tag>`。
    發佈時 build context 裡的檔案權限是 `0644`、資料夾是 `0755`，所以腳本要用 `sh script` 執行，或在 `Dockerfile` 裡 `chmod +x`。
 4. 查看發佈 log，裡面有 docker 的輸出。build 或 push 失敗時，發佈會停在那一步，不會動到 CTFd，已發佈的版本維持原樣。
+
+設定頁（導覽列的「設定」）可以設定 instance 對外 port 的監聽位址：`0.0.0.0`（預設，從其他機器例如 Kali 也連得到）、`127.0.0.1`（只有這台 VM 連得到），或這台 VM 某張網卡的 IPv4 位址。頁面會預覽 CTFd 顯示的內容。修改只對新的 instance 生效，執行中的 instance 要重新啟動才會套用。VM 開機時會偵測自己的 IP 並分享給 chall-manager，監聽位址是 `0.0.0.0` 時 CTFd 就會顯示 `<VM IP>:<port>`。沒有偵測到 IP 時，CTFd 會顯示 `<VM IP>` 這個佔位字樣，學員要自行代換。
 
 題目的狀態有 `draft`（從未發佈）、`modified`（上次發佈後有修改）與 `published`。可以在編輯頁修改 slug。改名後題目會顯示為「有未發佈的修改」，重新發佈時會更新 CTFd 上的同一個題目，並改用新的 image 名稱，舊的 image 由清理移除。刪除題目時，它在 CTFd 的題目與 instance 也會一併刪除，而如果 CTFd 上的題目被手動刪掉，再發佈時會建立新的題目。每個 instance 的 flag 都放在環境變數 `FLAG`，見「題目 image 怎麼讀 flag」。
 
@@ -213,7 +215,7 @@ registry tag 是依 manifest digest 刪除的，所以如果有保留的 tag 指
 | `image` | 完整的 image 位置，例如 `localhost:5000/challsmith/my-chall:v1` | 必填 |
 | `flag` | flag 範本的內文，例如 `php_strcmp_array` | 必填 |
 | `port` | container 內部的服務 port（1-65535） | `80` |
-| `protocol` | `http` 產生 `http://localhost:<port>`，`tcp` 產生 `nc localhost <port>` | `http` |
+| `protocol` | `http` 產生 `http://<host>:<port>`，`tcp` 產生 `nc <host> <port>`。監聽位址是預設的 `0.0.0.0` 時，`<host>` 是 VM 的 IP，是 loopback 位址時為 `localhost`，其他情況就是該位址本身 | `http` |
 | `flag_prefix` | flag 外層的格式，結果為 `APS{...}` | `APS` |
 | `memory` | 記憶體上限，整數加上 `m` 或 `g`，例如 `256m`、`1g` | `256m` |
 | `cpus` | CPU 上限，大於 0 的數字 | `0.5` |
@@ -234,7 +236,7 @@ registry tag 是依 manifest digest 刪除的，所以如果有保留的 tag 指
 |---|---|
 | `name` | 必填，只能用小寫字母、數字與 `-`，不可重複，同時也是其他服務連線用的 network alias。 |
 | `image` | 必填。 |
-| `entry` | 必須剛好有一個服務設為 `true`，只有它會對外發布，port 隨機分配並綁在 127.0.0.1。 |
+| `entry` | 必須剛好有一個服務設為 `true`，只有它會對外發布，port 隨機分配並綁在設定的監聽位址（預設 `0.0.0.0`）。 |
 | `port` | 入口服務必填（1-65535）。 |
 | `env` | 選填，額外的環境變數。 |
 | `mount` | 選填，格式為 `{"from": "<來源服務>", "path": "<絕對路徑>"}`，規則同編輯頁的「掛載」。每個 instance 各有一個 volume，內容來自來源服務的 image 在該路徑的檔案，這個服務以唯讀方式掛載。 |
@@ -257,7 +259,7 @@ tests/e2e/run.sh
 
 測試程式會把一份 `pip_conf` build secret 掛進跑 pip 的容器，產生方式與發佈時相同：沒有設定 `NEXUS_PYPI_URL`（環境變數或 `challsmith.env`）時是空檔案，帳密只會從 `NEXUS_CREDENTIALS` 指定的檔案讀取。
 
-`ops` 隔離檢查以 root 執行。只要 `ops` 連得到任何服務或 instance 的 container、chall-manager 或 registry，或是連得到 127.0.0.1:3000 的 web app，或是 `aps` 連不到 web app，或是暫時的 `challenge-isocheck` 網路上的 container 連得到任何平台服務，或是 `ops` 連不到 CTFd 與 instance 的對外 port，檢查就會失敗：
+`ops` 隔離檢查以 root 執行。只要 `ops` 連得到任何服務或 instance 的 container、chall-manager 或 registry，或是連得到 127.0.0.1:3000 的 web app，或是 `aps` 連不到 web app，或是暫時的 `challenge-isocheck` 網路上的 container 連得到任何平台服務，或是 `ops` 連不到 CTFd 與 instance 的對外 port，檢查就會失敗。instance 的 port 會分別用 127.0.0.1 與 VM IP 檢查，另外還會啟動兩個暫時的 instance，container port 分別是 3000 與 5000，確認 `ops` 經由 VM IP 連得到，而 container IP 仍然連不到：
 
 ```
 sudo tests/ops-isolation.sh
@@ -288,8 +290,8 @@ Pulumi 的 log 放在 `cm-pulumi` volume，也就是 chall-manager 內的 `/var/
 
 - `ops` 不在 docker 群組，`/opt/challsmith` 的權限是 750，`challsmith.env` 是 600。
 - chall-manager 掛載了 `docker.sock`，等同於這台 VM 的 root 權限，所以這台 VM 只適合拿來做用完即丟的訓練。
-- 所有對外的 port 都只綁在 127.0.0.1，從網路連不到服務與 instance。
-- VM 本身連得到 container 的網路，所以用 nftables 的 `inet challsmith_ops` 表限制 `ops`（`/etc/challsmith/ops-firewall.nft`，開機時由 `challsmith-ops-firewall.service` 載入）。`ops` 的對外連線預設全部拒絕，只有 loopback 例外（只比對 `ops` 擁有的 socket，其他使用者不受影響）。規則先拒絕 `ops` 送進 Docker bridge（`docker0`、`br-*`，包含每個 instance 專屬的 network）的所有流量，以及送往本機所有位址上 registry port 5000 與 web app port 3000 的流量，接著放行其餘的 loopback，最後拒絕所有其他流量。`ops` 仍然連得到 127.0.0.1:8000 的 CTFd、instance 的 port（經過 Docker 以 root 執行的 port proxy），以及 Burp proxy 這類本機監聽的服務。少了這道防火牆，`ops` 就能呼叫不需登入的 chall-manager API 讀到每個 instance 的 flag、讀取 redis 裡的 CTFd session，或是推一個 scenario 到 registry，讓 chall-manager 帶著 `docker.sock` 執行。預設拒絕也會擋掉軟體的遙測與更新檢查（Burp、Firefox）。DNS 查詢仍會經由本機的 stub（127.0.0.53，由其他使用者執行）解析，所以 `ops` 查得到名稱卻連不上。代價是 `ops` 在這台 VM 上無法連上網際網路，不能瀏覽網頁，也不能使用 Burp 的 BApp Store 與更新或 Firefox 附加元件，公司內部網路同樣連不到。
+- 平台服務（CTFd、web app、registry）只綁在 127.0.0.1。instance 的 port 預設綁在 `0.0.0.0`，同一個網段的機器都連得到，可以在設定頁修改監聽位址，例如改成 `127.0.0.1` 只允許本機連線。
+- VM 本身連得到 container 的網路，所以用 nftables 的 `inet challsmith_ops` 表限制 `ops`（`/etc/challsmith/ops-firewall.nft`，開機時由 `challsmith-ops-firewall.service` 載入）。`ops` 的對外連線預設全部拒絕，只有 loopback 例外（只比對 `ops` 擁有的 socket，其他使用者不受影響）。規則先拒絕 `ops` 送進 Docker bridge（`docker0`、`br-*`，包含每個 instance 專屬的 network）的所有流量，以及送往本機所有位址上 registry port 5000 與 web app port 3000 的流量，接著放行其餘的 loopback，最後拒絕所有其他流量。比對 3000 與 5000 時看的是 `ops` 實際撥出的 port（`ct original proto-dst`），而不是轉換後的 port，所以 container port 是 3000 或 5000 的 instance 仍然連得到它對外的 port，直接連 3000 或 5000 則依然被拒絕。`ops` 仍然連得到 127.0.0.1:8000 的 CTFd、instance 的 port（經過 Docker 以 root 執行的 port proxy），以及 Burp proxy 這類本機監聽的服務。少了這道防火牆，`ops` 就能呼叫不需登入的 chall-manager API 讀到每個 instance 的 flag、讀取 redis 裡的 CTFd session，或是推一個 scenario 到 registry，讓 chall-manager 帶著 `docker.sock` 執行。預設拒絕也會擋掉軟體的遙測與更新檢查（Burp、Firefox）。DNS 查詢仍會經由本機的 stub（127.0.0.53，由其他使用者執行）解析，所以 `ops` 查得到名稱卻連不上。代價是 `ops` 在這台 VM 上無法連上網際網路，不能瀏覽網頁，也不能使用 Burp 的 BApp Store 與更新或 Firefox 附加元件，公司內部網路同樣連不到。
 - 防火牆採失敗即關閉：`challsmith-ops-firewall.service` 先讓 `ops` 帳號過期，規則載入成功後才解鎖，所以載入失敗時 `ops` 無法登入（`aps` 不受影響）。Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔開，`tests/ops-isolation.sh` 會驗證這點。
 - 匯出 VM 之前，請先執行清理（見「發佈前清理」）。`sudo ./cleanup.sh` 會在 `api` container 內執行清理指令並要求確認。
 - web app 的登入：只有 `challsmith.env` 裡的一個帳號，以固定時間比對。session 是放在 `HttpOnly`、`SameSite=Strict` cookie 裡的隨機 token，效期 12 小時，資料庫只存它的 BLAKE3 雜湊值，所以拿到資料庫也無法登入。瀏覽器只會連到 `web`，由 `web` 代為呼叫 `api`，而 `api` 除了登入以外的每個端點都會自己驗證 session，所以擋住請求的並不是只有 `web`。寫入請求的 `Origin` 其 host 必須與請求的 `Host` 相同，而且這個 `Host` 必須在 `WEB_ALLOWED_HOSTS` 內，`Host` 不在其中的請求會被拒絕，瀏覽器也無法連到 `/api/auth/*` 這些路由。
