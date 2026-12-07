@@ -34,6 +34,8 @@
 | `memory` | 記憶體上限，整數加上 `m` 或 `g`，例如 `256m`、`1g` | `256m` |
 | `cpus` | CPU 上限，大於 0 的數字 | `0.5` |
 
+`flag_prefix` 是空的時候（包含這個版本之前、欄位留空就存檔的舊題目），會改用 scenario 的預設值 `CTF`，所以這類題目重新發佈之後，產生的 flag 是 `CTF{...}`。在 CTFd 手動建立、沒有 `flag_prefix` 的題目也一樣是 `CTF`。
+
 ## multi 的鍵
 
 `flag`、`flag_prefix`、`protocol`、`memory` 與 `cpus` 的意義同 single，資源上限套用在每個 container。`services` 必填，內容是一個放著清單的 JSON 字串：

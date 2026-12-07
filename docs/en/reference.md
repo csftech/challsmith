@@ -35,6 +35,8 @@ Every container gets the environment variable `FLAG`, for example `CTF{php_strcm
 | `memory` | Memory limit, an integer with suffix `m` or `g`, for example `256m`, `1g` | `256m` |
 | `cpus` | CPU limit, a number greater than 0 | `0.5` |
 
+An empty `flag_prefix` (including a stored challenge that was saved with an empty field before this release) falls back to the scenario default `CTF`, so such a challenge produces `CTF{...}` flags after it is republished. A challenge created by hand in CTFd without `flag_prefix` also gets `CTF`.
+
 ## Keys for multi
 
 `flag`, `flag_prefix`, `protocol`, `memory` and `cpus` work as in single, and the limits apply to each container. `services` is required and is a JSON string holding a list:

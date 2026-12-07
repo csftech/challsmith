@@ -15,7 +15,7 @@
    - 發佈時 build context 裡的檔案權限是 `0644`、資料夾是 `0755`，所以腳本要用 `sh script` 執行，或在 `Dockerfile` 裡 `chmod +x`。
 4. 查看發佈 log，裡面有 docker 的輸出。build 或 push 失敗時，發佈會停在那一步，不會動到 CTFd，已發佈的版本維持原樣。
 
-![題目編輯器：檔案樹與服務設定](../images/zh-TW/editor.png)
+![題目編輯器：題目設定表單與檔案樹](../images/zh-TW/editor.png)
 
 ![發佈進度與 log](../images/zh-TW/publish.png)
 
@@ -79,7 +79,7 @@
 - VM 開機時會偵測自己的 IP（取第一張非 Docker 的網卡）並提供給 chall-manager，監聽位址是 `0.0.0.0` 時 CTFd 就會顯示 `VM-IP:<port>`。沒有偵測到 IP 時，CTFd 會顯示 `VM-IP` 這個佔位字樣，新人要自行代換。
 - IP 改變之後（DHCP、換了網路），請重新開機，或執行 `sudo systemctl restart challsmith-boot-reset`，這也會刪除執行中的 instance。
 
-第二個面板「題目預設值」可以設定 flag prefix（預設 `CTF`），之後從範本建立的題目都會用它開頭。已經建立的題目維持原本的 prefix，要在各題的編輯頁個別修改。沒有 `flag_prefix` 的 `challenge.yml` 一律視為 `CTF`，要保留舊的 flag，就在檔案裡加上 `flag_prefix: APS`，這只會影響經由 Git 或備份匯入的手寫檔案，challsmith 匯出的檔案一定有 `flag_prefix`。新人首頁寫了 flag 的格式，所以改了預設 prefix 時，也要修改 `infra/ctfd/index.md` 裡的 flag 格式（見 [CTFd 首頁](install.md#ctfd-首頁)）。
+第二個面板「題目預設值」可以設定 flag prefix（預設 `CTF`），之後從範本建立的題目都會用它開頭。已經建立的題目維持原本的 prefix，要在各題的編輯頁個別修改。沒有 `flag_prefix` 的 `challenge.yml` 一律視為 `CTF`，要保留舊的 flag，就在檔案裡加上 `flag_prefix: APS`。這只會影響經由 Git 或備份匯入的手寫檔案，challsmith 匯出的檔案一定有 `flag_prefix`。也可以先做一次 Git 匯出，challsmith 會把資料庫裡的 prefix（`APS`）寫進每個匯出的 `challenge.yml`。如果題目存著的 prefix 不符合新規則（英文字母、數字、`_` 與 `-`，長度 1 到 32 個字元），匯出仍然正常，但匯入時會被判定為無效，要先在編輯器修正 prefix。新人首頁寫了 flag 的格式，所以改了預設 prefix 時，也要修改 `infra/ctfd/index.md` 裡的 flag 格式（見 [CTFd 首頁](install.md#ctfd-首頁)）。
 
 ## 題目列表
 

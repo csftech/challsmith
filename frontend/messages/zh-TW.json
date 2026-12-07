@@ -171,7 +171,7 @@
     "value": "分數",
     "protocol": "協定",
     "template": "範本",
-    "flagPrefix": "flag 前綴",
+    "flagPrefix": "flag prefix",
     "instance": "執行個體",
     "timeout": "逾時（秒）",
     "memory": "記憶體",
