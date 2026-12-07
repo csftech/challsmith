@@ -32,6 +32,8 @@ class DocsCheckTest(unittest.TestCase):
             "[a](docs/en/a.md) ![s](docs/images/en/shot.png)\n"
             "[w](https://example.com) [t](#top)\n",
         )
+        write(root, "README_ZH-TW.md")
+        write(root, "SECURITY.md")
 
     def test_ok(self):
         with tempfile.TemporaryDirectory() as root:
@@ -111,6 +113,32 @@ class DocsCheckTest(unittest.TestCase):
             self.assertIn("nope.md", result.stdout)
             self.assertIn("nope.png", result.stdout)
             self.assertNotIn("hidden-broken.md", result.stdout)
+
+    def test_wrong_case_link(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.make_repo(root)
+            write(root, "docs/en/install.md", "# I\n")
+            write(root, "docs/zh-TW/install.md", "# I\n")
+            write(root, "docs/zh-TW/a.md", "# A\n\n## Part\n[i](../en/Install.md)\n")
+            result = run_check(root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("docs/zh-TW/a.md: broken link ../en/Install.md", result.stdout)
+
+    def test_missing_top_level_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.make_repo(root)
+            (Path(root) / "SECURITY.md").unlink()
+            result = run_check(root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("SECURITY.md is missing", result.stdout)
+
+    def test_link_with_spaces(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.make_repo(root)
+            write(root, "README.md", "[x](<no such file.md>)\n")
+            result = run_check(root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("broken link no such file.md", result.stdout)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ CTFd runs with the ctfd-chall-manager plugin, and every challenge instance is st
 
 ## What trainees see
 
-Trainees log in to CTFd on `http://127.0.0.1:8000`, open a challenge and start their own instance. CTFd shows the address to attack. The CTFd home page tells them how it works; its text is `infra/ctfd/index.md`.
+Trainees log in to CTFd on `http://127.0.0.1:8000`, open a challenge and start their own instance. CTFd shows the address to attack. The CTFd home page tells them how it works; its text is [`infra/ctfd/index.md`](infra/ctfd/index.md) ([how it is installed](docs/en/install.md#the-ctfd-home-page)).
 
 ![A challenge in CTFd with the connection address of the instance](docs/images/en/ctfd-instance.png)
 

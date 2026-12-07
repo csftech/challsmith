@@ -59,3 +59,5 @@ Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanu
 ## Known limits
 
 Limits such as "anyone with the vmdk can get root" are listed in [Known limitations](troubleshooting.md#known-limitations).
+
+The supply-chain caveats are described in [Install](install.md): the Burp Suite installer is not verified ([Install](install.md#install-1)), the Pulumi plugin checksum detects corruption but not a compromised download host ([The Pulumi docker plugin](install.md#the-pulumi-docker-plugin)), and `GIT_SSL_NO_VERIFY` skips the TLS check for the CTFd plugin clone while a plain-http Nexus sends its login unencrypted ([Nexus package sources](install.md#nexus-package-sources)).

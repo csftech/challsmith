@@ -65,7 +65,7 @@ sudo tests/ops-isolation.sh
 
 ## Documentation check
 
-The docs exist in two languages, `docs/en` and `docs/zh-TW`. Two scripts keep them in step. Both use only the Python standard library, and the project has no CI, so run them by hand before you commit documentation changes.
+The docs exist in two languages, `docs/en` and `docs/zh-TW`. One script checks that they match, and a second script tests that checker. Both use only the Python standard library, and the project has no CI, so run them by hand before you commit documentation changes.
 
 `python tests/docs-check.py` checks that:
 

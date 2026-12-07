@@ -63,7 +63,7 @@ sudo tests/ops-isolation.sh
 
 ## 文件檢查
 
-說明文件有兩種語言，分別在 `docs/en` 與 `docs/zh-TW`，由兩支腳本讓它們保持一致。兩支都只用 Python 標準函式庫，專案沒有 CI，所以修改說明文件後、commit 之前請手動執行。
+說明文件有兩種語言，分別在 `docs/en` 與 `docs/zh-TW`，由一支腳本檢查兩邊是否一致，另一支腳本測試這支檢查腳本。兩支都只用 Python 標準函式庫，專案沒有 CI，所以修改說明文件後、commit 之前請手動執行。
 
 `python tests/docs-check.py` 會檢查：
 

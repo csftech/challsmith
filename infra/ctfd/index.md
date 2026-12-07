@@ -1,4 +1,4 @@
-English version below（下方有英文版）
+[English version below（下方有英文版）](#english)
 
 # 歡迎來到 challsmith 練習環境
 
@@ -28,6 +28,8 @@ English version below（下方有英文版）
 題目環境啟動失敗或連不上時，先按 Destroy 關掉題目環境，再重新啟動，仍然不行請聯絡出題者。
 
 ---
+
+<a id="english"></a>
 
 # Welcome to the challsmith training environment
 

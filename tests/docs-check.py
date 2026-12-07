@@ -2,6 +2,7 @@
 
 Usage: python tests/docs-check.py [ROOT]
 """
+import os
 import re
 import sys
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 LANGUAGES = ("en", "zh-TW")
 TOP_LEVEL_FILES = ("README.md", "README_ZH-TW.md", "SECURITY.md")
 # Matches "](target)" so that [![alt](img)](target) yields both targets.
-LINK_PATTERN = re.compile(r"\]\(([^)\s]+|<[^>]+>)(?:\s+[^)]*)?\)")
+LINK_PATTERN = re.compile(r"\]\((<[^>]+>|[^)\s]+)(?:\s+[^)]*)?\)")
 HEADING_PATTERN = re.compile(r"^(#+) ")
 FENCE_PATTERN = re.compile(r"^\s*(```|~~~)")
 SKIPPED_PREFIXES = ("http://", "https://", "mailto:", "#")
@@ -95,13 +96,28 @@ def check_links_in(root, path):
         if target.startswith(SKIPPED_PREFIXES):
             continue
         file_part = target.split("#", 1)[0]
-        if file_part and not (path.parent / file_part).exists():
+        if file_part and not exists_with_exact_case(path.parent, file_part):
             problems.append(f"{show(root, path)}: broken link {target}")
     return problems
 
 
+def exists_with_exact_case(folder, relative):
+    """Like Path.exists(), but also fails on a wrong-case name on Windows and macOS."""
+    current = Path(os.path.normpath(folder))
+    for part in relative.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            current = current.parent
+            continue
+        if not current.is_dir() or part not in os.listdir(current):
+            return False
+        current = current / part
+    return True
+
+
 def files_with_links(root):
-    files = [root / name for name in TOP_LEVEL_FILES if (root / name).exists()]
+    files = [root / name for name in TOP_LEVEL_FILES]
     for language in LANGUAGES:
         files.extend(sorted((root / "docs" / language).glob("*.md")))
     return files
@@ -110,6 +126,9 @@ def files_with_links(root):
 def check_links(root):
     problems = []
     for path in files_with_links(root):
+        if not path.exists():
+            problems.append(f"{show(root, path)} is missing")
+            continue
         problems.extend(check_links_in(root, path))
     return problems
 

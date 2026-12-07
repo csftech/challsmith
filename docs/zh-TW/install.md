@@ -118,7 +118,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 - 帳密放在 `challsmith.env` 旁邊的 `nexus.credentials`（複製 `nexus.credentials.example`），共兩行：`NEXUS_USER=` 與 `NEXUS_PASSWORD=`。Nexus 不需要登入時，不放這個檔案即可。
 - `sudo ./install.sh` 會把它移到 `/etc/challsmith/secrets/nexus.credentials`（目錄 `0700`、檔案 `0600`、擁有者 root），並刪除 repo 裡的那一份，也不會放進 `/opt/challsmith`。repo 裡沒有新檔案時，沿用已存放的那一份。
 - `GIT_SSL_NO_VERIFY=true` 會讓 CTFd plugin 的 `git clone` 略過 TLS 憑證檢查，適用於 proxy 使用自簽憑證的環境。
-- apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 不會拿到帳密，所以 Nexus 裡的 Go proxy 與 checksum 倉庫要允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前也不支援。
+- apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 不會拿到帳密，所以 Nexus 裡的 Go proxy 與 checksum 倉庫要允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前尚不支援。
 - 公司 proxy 現在只用於拉取 image（daemon，以及 build 的 docker client 取得 registry token）、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`UPSTREAM_*` 變數）。題目 build 的 `RUN` 步驟不再帶 proxy。
 
 需要 Docker Engine 27 以上，因為 build 是用 BuildKit secret 傳遞帳密。`install.sh` 會檢查版本，也會檢查 `docker buildx` 是否可用。
