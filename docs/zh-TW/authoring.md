@@ -1,0 +1,151 @@
+[English](../en/authoring.md) | 繁體中文
+
+# 出題
+
+這一頁寫給出題者，說明如何在 web app 建立、編輯與發佈題目，以及範本、題目列表和 build secret 怎麼使用。
+
+## 建立、編輯與發佈
+
+在 VM 的瀏覽器開啟 `http://127.0.0.1:3000`，以 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD` 登入。
+
+1. 建立：填入 slug（小寫字母、數字與 `-`，最長 48 個字元）、名稱並選一個範本，app 會用範本的檔案建立題目。
+2. 編輯：修改題目的設定（分類、標籤、說明、分數、flag、protocol、資源上限、服務）與檔案，見[編輯檔案](#編輯檔案)。
+3. 發佈：app 會 build 各服務的 image 並推到 `localhost:5000`，然後建立 CTFd 題目，如果之前發佈過，就更新同一個題目。
+   - 使用官方 image 的服務（例如 `mariadb:11`）會複製到 `localhost:5000/challsmith/mirror/<名稱>:<tag>`。
+   - 發佈時 build context 裡的檔案權限是 `0644`、資料夾是 `0755`，所以腳本要用 `sh script` 執行，或在 `Dockerfile` 裡 `chmod +x`。
+4. 查看發佈 log，裡面有 docker 的輸出。build 或 push 失敗時，發佈會停在那一步，不會動到 CTFd，已發佈的版本維持原樣。
+
+![題目編輯器：檔案樹與服務設定](../images/zh-TW/editor.png)
+
+![一次發佈與它的 log](../images/zh-TW/publish.png)
+
+題目的狀態有 `draft`（從未發佈）、`modified`（上次發佈後有修改）與 `published`。
+
+- 可以在編輯頁修改 slug。改名後題目會顯示為「有未發佈的修改」，重新發佈時會更新 CTFd 上的同一個題目，並改用新的 image 名稱，舊的 image 由清理移除。
+- 刪除題目時，它在 CTFd 的題目與 instance 也會一併刪除。
+- 如果 CTFd 上的題目被手動刪掉，再發佈時會建立新的題目。
+- 每個 instance 的 flag 都放在環境變數 `FLAG`，見[題目 image 怎麼讀 flag](reference.md#題目-image-怎麼讀-flag)。
+
+## 編輯檔案
+
+檔案放在 `services/<service>/` 底下，沒有設定 `image` 的服務會用它的 `Dockerfile` build。可以直接在瀏覽器編輯檔案，也可以把檔案或 `.zip` 上傳到服務的資料夾。
+
+換行符號混用或只有 CR 的檔案，以及不是 UTF-8 的檔案，在編輯器裡是唯讀的，請上傳新檔案來取代。
+
+檔案列表是一棵樹：
+
+- 點資料夾會展開或收合它，同時選取它。
+- 勾選方塊可以一次選多個項目，上方的篩選欄可以縮小列表。
+- 工具列會對已勾選的項目（沒有勾選時是選取的那一行）改名或搬移、搬移到資料夾、複製、下載（單一檔案直接下載，其他打包成 `.zip`）與刪除。
+- 也可以把項目拖曳到資料夾來搬移，或把桌面上的檔案拖曳到資料夾來上傳。
+- 搬移或複製的目標已經存在時，系統會先詢問是否覆蓋。
+
+### 共用資料夾
+
+多個服務都需要的檔案放在 `shared/`。在需要的服務勾選「共用資料夾」，build 時就會拿到整份 `shared/`（例如 `COPY shared/app/ /app/`）。
+
+只有用自己的 `Dockerfile` build 的服務能勾選。可以上傳到服務的資料夾，也可以上傳到共用資料夾。
+
+### 掛載另一個服務的資料夾
+
+服務也可以在執行時掛載另一個服務的資料夾。在編輯頁設定「掛載」，或在 `challenge.yml` 寫 `mount: php:/app`（來源服務、冒號、絕對路徑）。
+
+- 內容只放在來源服務的 image，掛載的服務會在該路徑以唯讀方式看到。
+- 只有多容器題目能用，一個服務只能掛一個來源，來源本身不能再掛載其他服務（不能串接）。
+- 每個 instance 各有一份，刪除 instance 時會一併刪除。
+- 來源 image 在該路徑沒有內容時，掛載的資料夾一開始是空的。
+- 共用資料夾是在 build 時讓每個服務各拿一份，掛載則是在執行時共用同一個資料夾，兩者不同。
+
+來源在執行時寫入的檔案（例如 PHP 上傳的檔案），掛載的服務也看得到，前提是來源的 Dockerfile 把要寫入的資料夾擁有者改成執行的使用者。
+
+而且只改這個資料夾，不要改整個掛載的資料夾，例如 `RUN mkdir -p /app/uploads && chown www-data /app/uploads`。
+
+`nginx-php-db` 的 nginx 會把看得到的每個 `.php` 檔都交給 PHP 執行，所以上傳到那裡的 `.php` 檔也會被執行。如果上傳的檔案不該執行，請在 web 服務的 `default.conf` 擋掉那裡的 `.php`，例如 `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`。
+
+用舊版 `nginx-php-db` 範本建立的題目仍會把網站複製進兩個 image。要改用掛載時，請把 web 的「掛載」設成 `php:/app`，取消勾選 web 的「共用資料夾」，再從 web 的 Dockerfile 移除 `COPY shared/app/ /app/`。
+
+## 設定頁
+
+設定頁（導覽列的「設定」）可以設定 instance 對外 port 的監聽位址：
+
+- `0.0.0.0`（預設，從其他機器例如 Kali 也連得到）。
+- `127.0.0.1`（只有這台 VM 連得到）。
+- 這台 VM 某張網卡的 IPv4 位址。
+
+頁面會預覽 CTFd 顯示的內容。填入的是特定位址（不是 `0.0.0.0` 或 `127.x`）而且不是偵測到的 VM IP 時，頁面也會提醒。
+
+- 修改只對新的 instance 生效，執行中的 instance 要重新啟動，或題目重新發佈後才會套用。
+- 填入特定 IP 的話，VM 匯出後 IP 會改變，每個 instance 都會無法啟動，所以要交給新人的 VM 請用 `0.0.0.0`。
+- VM 開機時會偵測自己的 IP（取第一張非 Docker 的網卡）並提供給 chall-manager，監聽位址是 `0.0.0.0` 時 CTFd 就會顯示 `VM-IP:<port>`。沒有偵測到 IP 時，CTFd 會顯示 `VM-IP` 這個佔位字樣，新人要自行代換。
+- IP 改變之後（DHCP、換了網路），請重新開機，或執行 `sudo systemctl restart challsmith-boot-reset`，這也會刪除執行中的 instance。
+
+## 題目列表
+
+![題目列表](../images/zh-TW/challenge-list.png)
+
+- 外觀：頂列可以切換語言（`zh-TW` 或 `en`）與主題（`signal`、`zinc`、`midnight`、`canvas` 或 `frost`），兩項選擇都記在 cookie 裡。
+- 題目依分類分組，可以用表格或資訊卡顯示（切換鈕在工具列）。可以依分類與狀態篩選，也可以按 `/` 以名稱或 slug 搜尋。
+- 順序：拖拉題目的把手，可以在同一個分類內移動，拖拉分類標題則會整組移動。
+  - 用鍵盤時，先聚焦把手，按空白鍵拿起，用方向鍵移動，再按空白鍵放下。
+  - 新順序會立刻儲存，並寫進 CTFd 中每個已發佈題目的 `position`，所以新人看到的順序也相同。
+  - 搜尋或篩選時不能拖拉。
+  - 要換題目的分類，請到編輯器修改，題目會移到新分類的最後面。
+  - 儲存失敗，或是列表在另一個分頁被改過時，app 會顯示錯誤，並從 CTFd 重新載入順序。
+- 新題目排在列表最後面。`order` 是保留字，不能當作 slug。
+
+## 範本
+
+| 範本 | scenario | 內容 |
+|---|---|---|
+| `php` | single | PHP 8.6 內建 web server，單一 container |
+| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container。請看表格下方的說明。 |
+| `python-flask` | single | Python 3.15 與 Flask web app，單一 container |
+| `node-nextjs` | single | Node.js 26 上的 Next.js 16 App Router app，單一 container |
+| `tcp` | single | 以 socat 提供的 TCP 服務，單一 container，分類為 Pwn |
+
+`nginx-php-db` 的說明：
+
+- 網站放在 `shared/app/`，資料庫第一次啟動時執行的 SQL 放在 `shared/db/`。兩個子資料夾都至少要留一個檔案，否則 build 會失敗。
+- nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓玩家看到的內容。
+- 網站只放在 php 的 image，nginx 在執行時以唯讀方式掛載 php 的 `/app`。
+- PHP 在執行時寫入的檔案（例如上傳的檔案）nginx 也能提供，但前提是 PHP 的使用者能寫入那個資料夾（見[掛載另一個服務的資料夾](#掛載另一個服務的資料夾)）。
+
+## 在自己的 Dockerfile 使用 Nexus
+
+發佈時，每個服務的 build 都會收到五個 BuildKit secret：`nexus_apk`、`pip_conf`、`npmrc`、`goproxy` 與 `gosumdb`。
+沒有設定 Nexus 時它們是空的，所以同一份 `Dockerfile` 也能用官方來源 build。如何設定 Nexus 見 [Nexus 套件來源](install.md#nexus-套件來源)。
+
+secret 只在對應的 `RUN` 執行期間存在，帳密不會進入 layer、`docker history` 或發佈記錄。要在自己的安裝步驟使用，請照範本的做法，在該行 `RUN` 掛入 secret，並在同一行讓指令讀它：
+
+```dockerfile
+# pip
+RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
+    PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements.txt
+# npm
+RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
+    NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
+# Go
+RUN --mount=type=secret,id=goproxy,env=GOPROXY,required=false \
+    --mount=type=secret,id=gosumdb,env=GOSUMDB,required=false \
+    CGO_ENABLED=0 GOOS=linux go build ./...
+# apk：NEXUS_APK 是 repository 的根網址，完整的 RUN 見 backend/templates/tcp/app/Dockerfile
+# --no-logfile 讓帳密不寫進 /var/log/apk.log（apk 3，Alpine 3.23 以後；較舊的 apk 沒有這個記錄檔，請拿掉這個參數）
+RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
+    set -- socat; \
+    if [ -z "${NEXUS_APK:-}" ]; then apk add --no-cache "$@"; \
+    else v="$(cut -d. -f1,2 /etc/alpine-release)"; \
+      apk add --no-cache --no-logfile --repositories-file /dev/null -X "$NEXUS_APK/v$v/main" -X "$NEXUS_APK/v$v/community" "$@"; fi
+```
+
+每個 secret 掛載都請保留 `required=false`，讓沒有提供 secret 時 build 照常進行。
+
+檔案形式的掛載另外要保留 `mode=0444`，讓任何 `USER` 都讀得到（像 Go 範例那樣的 `env=` 掛載沒有 mode）。沒有掛入 secret 的步驟會連官方來源，在公司網路內會失敗。
+
+## 需要 PECL extension 的 PHP 題目
+
+PHP 題目如果需要 PECL extension（redis、mongodb、apcu、imagick）或大量內建 extension，或只是想省掉安裝步驟，可以用 `FROM csftech/php-ext:8.3-fpm-alpine`。
+
+要鎖定修補版時，改用固定 tag，例如 `csftech/php-ext:8.3.37-fpm-alpine3.24`。image 由 [challsmith-base-images](https://github.com/csftech/challsmith-base-images) 建置，在公司內透過公司 proxy 拉取。
+
+- php-fpm 不會幫你設定。如果 PHP 要讀 `FLAG`，必須自己加上 `clear_env = no`，做法同 `nginx-php-db` 範本。
+- 8.6 的 image 目前沒有 redis、apcu、imagick，因為它們還無法在 PHP 8.6 上編譯。

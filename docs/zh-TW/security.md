@@ -1,0 +1,61 @@
+[English](../en/security.md) | 繁體中文
+
+# 安全
+
+這一頁寫給審查或維運這台 VM 的人，說明安全模型涵蓋哪些範圍，包括哪些 port 對外開放、`ops` 如何被限制，以及這台 VM 不能防範什麼。
+
+## 信任模型
+
+- `ops` 不在 docker 群組，`/opt/challsmith` 的權限是 750，`challsmith.env` 是 600。
+- chall-manager 掛載了 `docker.sock`，等同於這台 VM 的 root 權限，所以這台 VM 只適合拿來做用完即丟的訓練。
+- `api` 掛載了 `docker.sock`，所以登入 web app 就等於取得這台 VM 的 root 權限。因此防火牆同樣擋住 `ops` 連往 3000 port，而且防火牆載入失敗時，`ops` 帳號會維持過期狀態。
+
+## 對外開放的 port
+
+平台服務（CTFd、web app、registry）只綁在 127.0.0.1。
+
+instance 的 port 預設綁在 `0.0.0.0`，同一個網段的機器都連得到。
+
+可以在設定頁修改監聽位址（見[設定頁](authoring.md#設定頁)），例如改成 `127.0.0.1` 只允許本機連線。instance 刻意留有漏洞，在不受信任的網路上請把監聽位址設為 `127.0.0.1`，或改用 host-only 網路。
+
+## ops 防火牆
+
+VM 本身連得到 container 的網路，所以用 nftables 的 `inet challsmith_ops` 表限制 `ops`（`/etc/challsmith/ops-firewall.nft`，開機時由 `challsmith-ops-firewall.service` 載入）。
+
+- `ops` 的對外連線預設全部拒絕，只有 loopback 例外（只比對 `ops` 擁有的 socket，其他使用者不受影響）。
+- 規則先拒絕 `ops` 送進 Docker bridge（`docker0`、`br-*`，包含每個 instance 專屬的 network）的所有流量，以及送往本機所有位址上 registry port 5000 與 web app port 3000 的流量，接著放行其餘的 loopback，最後拒絕所有其他流量。
+- 比對 3000 與 5000 時看的是 `ops` 實際撥出的 port（`ct original proto-dst`），而不是轉換後的 port，所以 `ops` 仍然連得到 container port 是 3000 或 5000 的 instance 的對外 port，直接連 3000 或 5000 則依然被拒絕。
+- Docker 會在這道過濾之前，把連往 VM 自己位址與對外 port 的連線轉換掉，但過濾時看到的仍然是 loopback 流量，所以 `br-*` 的規則比對不到，規則必須用撥出的 port。
+- `ops` 仍然連得到 127.0.0.1:8000 的 CTFd、instance 的 port（127.0.0.1 經過 Docker 以 root 執行的 port proxy，VM 自己的位址則經過 Docker 的位址轉換），以及 Burp proxy 這類本機監聽的服務。
+- 少了這道防火牆，`ops` 就能呼叫不需登入的 chall-manager API 讀到每個 instance 的 flag、讀取 redis 裡的 CTFd session，或是推一個 scenario 到 registry，讓 chall-manager 帶著 `docker.sock` 執行。
+- 預設拒絕也會擋掉軟體的遙測與更新檢查（Burp、Firefox）。DNS 查詢仍會經由本機的 stub（127.0.0.53，由其他使用者執行）解析，所以 `ops` 查得到名稱卻連不上。
+- 代價是 `ops` 在這台 VM 上無法連上網際網路，不能瀏覽網頁，也不能使用 Burp 的 BApp Store 與更新或 Firefox 附加元件，公司內部網路同樣連不到。
+
+防火牆採失敗即關閉：`challsmith-ops-firewall.service` 先讓 `ops` 帳號過期，規則載入成功後才解鎖，所以載入失敗時 `ops` 無法登入（`aps` 不受影響）。
+
+Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔開，`tests/ops-isolation.sh` 會驗證這點（見[測試](development.md#測試)）。
+
+這道防火牆要靠 Docker 預設的 userland proxy 才能運作。如果在 `daemon.json` 設了 `"userland-proxy": false`，loopback 上連往對外 port 的流量會被轉進 bridge，`ops` 連 CTFd 也會被擋，所以請維持預設值。
+
+## web app 登入
+
+只有 `challsmith.env` 裡的一個帳號，以固定時間比對。
+
+- session 是放在 `HttpOnly`、`SameSite=Strict` cookie 裡的隨機 token，效期 12 小時，資料庫只存它的 BLAKE3 雜湊值，所以拿到資料庫也無法登入。
+- 瀏覽器只會連到 `web`，由 `web` 代為呼叫 `api`，而 `api` 除了登入以外的每個端點都會自己驗證 session，所以擋住請求的並不是只有 `web`。
+- 寫入請求的 `Origin` 其 host 必須與請求的 `Host` 相同，而且這個 `Host` 必須在 `WEB_ALLOWED_HOSTS` 內，`Host` 不在其中的請求會被拒絕。
+- 瀏覽器也無法連到 `/api/auth/*` 這些路由。
+
+## Nexus 帳密
+
+只存放在 `/etc/challsmith/secrets/nexus.credentials`（root、`0600`），不會出現在 `challsmith.env`、`/opt/challsmith`、image layer、build 參數或發佈記錄。
+
+發佈前清理會刪除這個檔案，之後要再 build，需要把檔案放回去並執行 `sudo ./install.sh`。compose 的 build secret 預設是空檔案，所以手動執行 `docker compose up --build` 會從官方來源 build，要套用 Nexus 請執行 `sudo ./install.sh`。
+
+## 匯出 VM 之前
+
+請先執行清理（見[發佈前清理](release.md)）。`sudo ./cleanup.sh` 會在 `api` container 內執行清理指令並要求確認。
+
+## 已知限制
+
+「拿到 vmdk 的人都能取得 root」這類限制，列在[已知限制](troubleshooting.md#已知限制)。
