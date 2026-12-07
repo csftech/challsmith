@@ -102,10 +102,16 @@
     "hostIpNone": "No VM IP was detected. CTFd will show {unknown}; trainees must replace it with this VM's IP.",
     "preview": "CTFd will show: {url}",
     "save": "Save",
-    "saved": "Saved. Running instances keep their current address; trainees get the new one after restarting an instance or after the challenge is republished."
+    "saved": "Saved. Running instances keep their current address; trainees get the new one after restarting an instance or after the challenge is republished.",
+    "defaults": "Challenge defaults",
+    "flagPrefix": "Flag prefix",
+    "flagPrefixHint": "Challenges you create from now on use this prefix, so the flag looks like {example}. Existing challenges are not affected; change them individually on their edit page.",
+    "flagPrefixInvalid": "Use only English letters, digits, _ and -, 1 to 32 characters.",
+    "defaultsSaved": "Saved. Challenges you create from now on use this prefix."
   },
   "errors": {
     "invalid_listen": "The listen address must be an IPv4 address, for example 0.0.0.0.",
+    "invalid_flag_prefix": "The flag prefix may only use English letters, digits, _ and -, 1 to 32 characters.",
     "bad_request": "The request is invalid.",
     "unauthorized": "Your session has expired. Please sign in again.",
     "not_found": "Not found.",

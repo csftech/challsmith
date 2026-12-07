@@ -55,6 +55,7 @@ function toForm(meta: Meta): Form {
 function toMeta(f: Form): Meta {
   return {
     ...f.meta,
+    flag_prefix: f.meta.flag_prefix.trim(),
     tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean),
     services: f.svcs.map((s, i) => ({
       name: s.name,
