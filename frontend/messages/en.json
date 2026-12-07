@@ -15,6 +15,7 @@
     "new": "New challenge",
     "sync": "Git sync",
     "cleanup": "Pre-release cleanup",
+    "settings": "Settings",
     "logout": "Sign out",
     "toggleSidebar": "Toggle sidebar",
     "closeSidebar": "Close sidebar"
@@ -89,7 +90,20 @@
       "cancel": "Moving {id} was cancelled"
     }
   },
+  "settings": {
+    "network": "Challenge connection",
+    "listen": "Listen address",
+    "hintAll": "0.0.0.0: reachable from other machines too (for example Kali)",
+    "hintLocal": "127.0.0.1: reachable only from this VM",
+    "hintIp": "You can also enter one of this VM's IPs",
+    "hostIp": "Detected VM IP: {ip}",
+    "hostIpNone": "No VM IP was detected. CTFd will show {unknown}; players must replace it with this VM's IP.",
+    "preview": "CTFd will show: {url}",
+    "save": "Save",
+    "saved": "Saved. Running instances keep their current address; players get the new one after restarting an instance."
+  },
   "errors": {
+    "invalid_listen": "The listen address must be an IPv4 address, for example 0.0.0.0.",
     "bad_request": "The request is invalid.",
     "unauthorized": "Your session has expired. Please sign in again.",
     "not_found": "Not found.",

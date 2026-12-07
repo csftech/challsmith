@@ -23,6 +23,7 @@ const ICON = {
   edit: <path d="M4 20h4L19 9l-4-4L4 16z" />,
   up: <path d="M12 19V5M5 12l7-7 7 7" />,
   x: <path d="M6 6l12 12M18 6 6 18" />,
+  sliders: <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M14 4v4M8 10v4M18 16v4" />,
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
 };
 export const Icon = ({ name }: { name: keyof typeof ICON }) => (
@@ -63,6 +64,7 @@ export function Shell({ title, search, children }: { title: string; search?: Rea
           <div className="grp">{t("groupSystem")}</div>
           {item("/sync", "git", t("sync"))}
           {item("/cleanup", "broom", t("cleanup"))}
+          {item("/settings", "sliders", t("settings"))}
         </nav>
         <div className="foot">
           <span className="av" aria-hidden="true">{user.slice(0, 1).toUpperCase()}</span>
