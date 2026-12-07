@@ -236,7 +236,7 @@ en 用對應的英文，`{unknown}` 帶入 `UNKNOWN_HOST`。
 
 - [ ] **Step 4: Commit** `test(e2e): check the listen address; docs for the settings page`
 
-### Task 6: VM 驗收與完整資安檢測（controller 執行）
+### Task 6: VM 驗收（controller 執行）
 
 - [ ] **Step 1:** 把分支複製到 VM，`sudo ./install.sh` 就地升級：結束碼 0，沒有重新產生密碼，`/etc/challsmith/net/host-ip` 是 ens33 的位址。
 - [ ] **Step 2:** 完整 e2e（`tests/e2e/run.sh`）全部通過，結束後沒有 `challenge-*` container 與 volume。
@@ -244,4 +244,4 @@ en 用對應的英文，`{unknown}` 帶入 `UNKNOWN_HOST`。
 - [ ] **Step 4:** 從另一台機器（Windows 主機代替 Kali）以 CTFd 顯示的 `http://<VM IP>:<port>` 開啟一個執行中的 instance。
 - [ ] **Step 5:** 以 Playwright 檢查設定頁：顯示偵測到的 IP、預覽隨輸入更新、輸入 `010.0.0.1` 時預覽消失且儲存顯示錯誤、儲存 `127.0.0.1` 顯示成功訊息，最後改回 `0.0.0.0`。
 - [ ] **Step 6:** `sudo systemctl restart challsmith-boot-reset`：`host-ip` 重新寫入，instance 被清除。
-- [ ] **Step 7:** 依使用者的規定，對整個 codebase 做一次完整資安檢測（最強 model、最高 effort），修正發現的問題後再重新做一次完整檢測，直到沒有新的修正。
+- [ ] **Step 7:** （已取消）使用者說明完整資安檢測只適用於 12/3 檢視報告的修正，這個功能由整個分支審查涵蓋資安面向。

@@ -113,7 +113,7 @@ install.sh 本來就會重建 scenario 並重新啟動 chall-manager，所以升
 - `host-ip.sh`：在 VM 上確認會排除 Docker 的介面。
 - e2e：`test_instance_ports_bound_to_localhost_only` 改成檢查預設綁在 `0.0.0.0`（只有 IPv4）且連線資訊是 VM IP，接著設成 `127.0.0.1`，確認新的 instance 綁在 `127.0.0.1` 並顯示 `localhost`，測試結束時還原設定。
 - `tests/ops-isolation.sh`：`ops` 連得到 instance 的 `<VM IP>:<port>`，包括 container port 是 3000 與 5000 的 instance，仍然連不到 container IP、registry、web app 與 chall-manager。
-- 依使用者的規定，全部完成後對整個 codebase 做一次完整資安檢測。
+- 資安面向由逐項審查與最後的整個分支審查涵蓋，並以 VM 上的 ops 隔離檢查驗證。使用者的完整資安檢測規定只適用於 12/3 檢視報告的修正，這個功能不另外做。
 
 ## 文件
 
