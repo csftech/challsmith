@@ -6,14 +6,13 @@
 
 ## 服務如何配合
 
-平台服務只綁在 127.0.0.1。instance 的 port 預設綁在 0.0.0.0，同一個網段的機器都連得到。
-監聽位址可以在設定頁修改，見[設定頁](authoring.md#設定頁)。
+平台服務只綁在 127.0.0.1。instance 的 port 預設綁在 0.0.0.0，同一個網段的機器都連得到。監聽位址可以在設定頁修改，見[設定頁](authoring.md#設定頁)。
 
-另有防火牆擋住 `ops` 連往 container 與 registry（見[安全](security.md)）。
+另有防火牆擋住 `ops` 連往 container 與 registry（見[安全性](security.md)）。
 
 題目 image 推到 `localhost:5000`，api 則以 `registry:5000` 把 scenario 推到同一個 registry，chall-manager 以 `registry:5000/...` 拉取兩者。
 
-## Scenario
+## scenario
 
 兩個 scenario 以 Go 撰寫（Go 1.27、pulumi-docker v5.3.0），由 api 以 BuildKit build，並以 OCI artifact 推到 registry，安裝時由 `install.sh` 執行，之後也能按清理頁的重新建置按鈕。
 
@@ -34,8 +33,7 @@ docker run --rm -v "$PWD/infra/scenarios:/src" -w /src golang:1.27-alpine go tes
 
 ### 端對端測試
 
-端對端測試在已安裝的 VM 上以 `aps` 執行，會先 build 並推送 `tests/e2e/fixtures/` 的 image，透過 CTFd API 建立 instance，並操作 3000 port 的 web app。
-測試範圍包括建立、編輯、發佈、重新發佈、build 失敗、登入與 Origin 檢查、備份與匯入預覽，以及拖拉順序會寫到 CTFd 的 `position` 與新人的題目列表。
+端對端測試在已安裝的 VM 上以 `aps` 執行，會先 build 並推送 `tests/e2e/fixtures/` 的 image，透過 CTFd API 建立 instance，並操作 3000 port 的 web app。測試範圍包括建立、編輯、發佈、重新發佈、build 失敗、登入與 Origin 檢查、備份與匯入預覽，以及拖拉順序會寫到 CTFd 的 `position` 與新人的題目列表。
 
 執行程式會從 `challsmith.env` 讀取 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD`。清理測試會刪除所有新人與 web session，所以最後才以獨立的 pytest 執行，其他測試失敗時也照樣執行，之後執行程式會檢查是否還有 `challenge-*` container 與 volume 殘留：
 
@@ -75,6 +73,6 @@ sudo tests/ops-isolation.sh
 
 它不檢查 `#anchor` 連結，只檢查連結指向的檔案。
 
-通過時印出 `docs check: OK`，否則每個問題印一行並以 1 結束。可以另外指定根目錄：`python tests/docs-check.py [ROOT]`。
+通過時印出 `docs check: OK`，否則每個問題印一行，並以結束代碼 1 結束。可以另外指定根目錄：`python tests/docs-check.py [ROOT]`。
 
 `python tests/test_docs_check.py` 會執行檢查腳本本身的單元測試，修改 `tests/docs-check.py` 之後請執行。

@@ -6,16 +6,15 @@
 
 ## 需求
 
-需要一台 Ubuntu 26.04 Desktop VM，能直接或經由公司 proxy 連上網路。
-另外需要 Docker Engine 27 以上，安裝程式會安裝 Docker，引擎版本較舊或沒有 `docker buildx` 時會停止。
+需要一台 Ubuntu 26.04 Desktop VM，能直接或經由公司 proxy 連上網路。另外需要 Docker Engine 27 以上，安裝程式會安裝 Docker，引擎版本較舊或沒有 `docker buildx` 時會停止。
 
 ## 安裝
 
 1. 把 repo 複製到 VM，執行 `cp challsmith.env.example challsmith.env` 後編輯。
    - CTFd 管理者的名稱與 email 必填。
    - `CTFD_ADMIN_PASSWORD`、`WEB_ADMIN_PASSWORD`（web app 的密碼，`WEB_ADMIN_USER` 是它的帳號，預設為 `admin`）、`CTFD_SECRET_KEY`、`CTFD_DB_PASSWORD` 與 `APP_DB_PASSWORD`（web app 的 PostgreSQL）留空時會自動產生。
-   - 產生管理者密碼的那次安裝會在最後印出一次，之後可以用 `sudo grep ADMIN_PASSWORD /opt/challsmith/challsmith.env` 查詢。
-   - 每次重新執行時，已安裝的值都優先於 repo 裡的 `challsmith.env`，所以要改密碼時，請編輯 `/opt/challsmith/challsmith.env` 再重新執行 `sudo ./install.sh`。
+   - 產生管理者密碼的那次安裝會在最後印出一次，之後可以用 `sudo grep ADMIN_PASSWORD /opt/challsmith/challsmith.env` 讀取這兩個密碼。
+   - 每次重新執行時，已安裝的值都優先於 repo 裡的 `challsmith.env`，所以要改其中一個值時，請編輯 `/opt/challsmith/challsmith.env` 再重新執行 `sudo ./install.sh`。
    - web app 以 CTFd 的管理者帳號登入 CTFd。
    - `CM_MANA_TOTAL` 是每位使用者的 mana 上限，預設為 0，代表不限制（見 [Mana](#mana)）。
 2. 執行 `sudo ./install.sh`，可以重複執行。它會做下列事情：
@@ -44,9 +43,7 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 ### CTFd 首頁
 
-每次執行 `sudo ./install.sh`，都會用 `infra/ctfd/index.md` 設定 CTFd 首頁，也就是新人看到的歡迎頁。
-要修改文字，請編輯 repo 裡的這個檔案，再重新執行 `sudo ./install.sh`。
-在 CTFd 管理介面修改首頁的內容，會在下次安裝時被覆蓋。
+每次執行 `sudo ./install.sh`，都會用 `infra/ctfd/index.md` 設定 CTFd 首頁，也就是新人看到的歡迎頁。要修改文字，請編輯 repo 裡的這個檔案，再重新執行 `sudo ./install.sh`。在 CTFd 管理介面修改首頁的內容，會在下次安裝時被覆蓋。
 
 ## 解除安裝
 
@@ -58,8 +55,7 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 會保留的項目有：
 
-- Docker volume（題目、CTFd 的使用者與解題紀錄、存放 scenario 與題目 image 的 registry），以及 `/opt/challsmith/challsmith.env`，因為裡面自動產生的密碼要跟這些資料對得上。
-  之後再執行 `sudo ./install.sh` 就能接回原本的資料（有使用 Nexus 的話，請先放回 `nexus.credentials`）。
+- Docker volume（題目、CTFd 的使用者與解題紀錄、存放 scenario 與題目 image 的 registry），以及 `/opt/challsmith/challsmith.env`，因為裡面自動產生的密碼要跟這些資料對得上。之後再執行 `sudo ./install.sh` 就能接回原本的資料（有使用 Nexus 的話，請先放回 `nexus.credentials`）。
 - Docker 本身、proxy 設定、Burp Suite 與使用者 `aps`、`ops`。腳本最後會列出所有保留的項目。
 
 加上 `--volumes` 會連所有 Docker volume 與那份 `challsmith.env` 一起刪除，而且無法復原。
@@ -70,13 +66,11 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它拉取 image。
 
-啟動 image build 的 docker client（安裝時的 compose、發佈題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣。
-build 裡的 `RUN` 步驟則看不到它。
+啟動 image build 的 docker client（安裝時的 compose、發佈題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟則看不到它。
 
 除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。
 
-image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy。
-有設定 Nexus 時從 Nexus 取得（見 [Nexus 套件來源](#nexus-套件來源)），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
+image build 時安裝的套件（apk、pip、npm、Go module）一律不經過 proxy，有設定 Nexus 時從 Nexus 取得（見 [Nexus 套件來源](#nexus-套件來源)），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
 
 | 設定 | 用途 |
 |---|---|

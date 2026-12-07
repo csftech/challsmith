@@ -17,7 +17,7 @@
 
 ![題目編輯器：檔案樹與服務設定](../images/zh-TW/editor.png)
 
-![一次發佈與它的 log](../images/zh-TW/publish.png)
+![發佈進度與 log](../images/zh-TW/publish.png)
 
 題目的狀態有 `draft`（從未發佈）、`modified`（上次發佈後有修改）與 `published`。
 
@@ -58,7 +58,7 @@
 
 來源在執行時寫入的檔案（例如 PHP 上傳的檔案），掛載的服務也看得到，前提是來源的 Dockerfile 把要寫入的資料夾擁有者改成執行的使用者。
 
-而且只改這個資料夾，不要改整個掛載的資料夾，例如 `RUN mkdir -p /app/uploads && chown www-data /app/uploads`。
+只改這個資料夾的擁有者，不要改整個掛載的資料夾，例如 `RUN mkdir -p /app/uploads && chown www-data /app/uploads`。
 
 `nginx-php-db` 的 nginx 會把看得到的每個 `.php` 檔都交給 PHP 執行，所以上傳到那裡的 `.php` 檔也會被執行。如果上傳的檔案不該執行，請在 web 服務的 `default.conf` 擋掉那裡的 `.php`，例如 `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`。
 
@@ -106,14 +106,13 @@
 `nginx-php-db` 的說明：
 
 - 網站放在 `shared/app/`，資料庫第一次啟動時執行的 SQL 放在 `shared/db/`。兩個子資料夾都至少要留一個檔案，否則 build 會失敗。
-- nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓玩家看到的內容。
+- nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓新人看到的內容。
 - 網站只放在 php 的 image，nginx 在執行時以唯讀方式掛載 php 的 `/app`。
 - PHP 在執行時寫入的檔案（例如上傳的檔案）nginx 也能提供，但前提是 PHP 的使用者能寫入那個資料夾（見[掛載另一個服務的資料夾](#掛載另一個服務的資料夾)）。
 
 ## 在自己的 Dockerfile 使用 Nexus
 
-發佈時，每個服務的 build 都會收到五個 BuildKit secret：`nexus_apk`、`pip_conf`、`npmrc`、`goproxy` 與 `gosumdb`。
-沒有設定 Nexus 時它們是空的，所以同一份 `Dockerfile` 也能用官方來源 build。如何設定 Nexus 見 [Nexus 套件來源](install.md#nexus-套件來源)。
+發佈時，每個服務的 build 都會收到五個 BuildKit secret：`nexus_apk`、`pip_conf`、`npmrc`、`goproxy` 與 `gosumdb`。沒有設定 Nexus 時它們是空的，所以同一份 `Dockerfile` 也能用官方來源 build。如何設定 Nexus 見 [Nexus 套件來源](install.md#nexus-套件來源)。
 
 secret 只在對應的 `RUN` 執行期間存在，帳密不會進入 layer、`docker history` 或發佈記錄。要在自己的安裝步驟使用，請照範本的做法，在該行 `RUN` 掛入 secret，並在同一行讓指令讀它：
 

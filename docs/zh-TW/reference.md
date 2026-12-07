@@ -2,12 +2,11 @@
 
 # 參考
 
-這一頁寫給不用 web app、改在 CTFd 管理介面手動建立題目的出題者，也給需要確切的 `additional` 鍵，以及想知道 flag 如何傳進 container 的人。一般的流程請看[出題](authoring.md)。
+這一頁寫給不用 web app、改在 CTFd 管理介面手動建立題目的出題者，以及需要查 `additional` 各個鍵、想知道 flag 怎麼傳進 container 的人。一般的流程請看[出題](authoring.md)。
 
 ## 手動建立題目
 
-1. 先 build 題目 image 並推到本機 registry，例如 `docker build -t localhost:5000/challsmith/my-chall:v1 .` 與 `docker push localhost:5000/challsmith/my-chall:v1`。
-   用 `aps`（或其他 docker 群組的使用者）執行。`tests/e2e/fixtures/` 目錄裡有可以直接使用的題目。
+1. 先 build 題目 image 並推到本機 registry，例如 `docker build -t localhost:5000/challsmith/my-chall:v1 .` 與 `docker push localhost:5000/challsmith/my-chall:v1`。用 `aps`（或其他 docker 群組的使用者）執行。`tests/e2e/fixtures/` 目錄裡有可以直接使用的題目。
 2. 在 CTFd 進入 Admin、Challenges，建立類型為 `dynamic_iac` 的題目，名稱、分類、說明與分數照一般題目填寫。
 3. scenario 填 `registry:5000/challsmith/scenarios/single:v1` 或 `registry:5000/challsmith/scenarios/multi:v1`。
 4. 依下面的表格填入 `additional` 的鍵。`image` 或 `services` 裡的 image 就是步驟 1 推送的那個，以 `localhost:5000/...` 表示。
@@ -18,7 +17,7 @@
 每個 container 都會拿到環境變數 `FLAG`，例如 `APS{php_strcmp_array_3f9a1c07e2b84d65}`，格式是 flag 範本、底線，再接上 instance 的 identity（chall-manager 產生的 64 位元亂數）。
 
 - 不論 flag 範本多短，不同 instance 拿到相同 flag 的機率都極低。
-- instance 存在期間 flag 也不會變，管理者還能從提交的 flag 看出它屬於哪個 instance。
+- instance 存在期間 flag 不會變，管理者還能從提交的 flag 看出它屬於哪個 instance。
 - 每個 instance 的 flag 都不同，同一位新人刪掉 instance 再重開，也會拿到新的 flag。
 - image 裡不能包含 flag，由 entrypoint 或程式在啟動時讀取 `FLAG`，例如寫成 `/flag.txt` 或寫進資料庫。
 - multi 題目的每個服務都會拿到 `FLAG`，服務的 `env` 裡若也設了 `FLAG` 會被覆蓋。
