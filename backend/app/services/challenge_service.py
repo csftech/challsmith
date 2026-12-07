@@ -12,7 +12,7 @@ from app.utils import archive_util, hash_util
 from app.schemas import challenge_schema
 from app.models import Challenge
 from app.repositories import challenge_repository, publish_run_repository, setting_repository
-from app.services import image_cleanup_service, order_service, template_service
+from app.services import defaults_service, image_cleanup_service, order_service, template_service
 from app.services.errors import BadGateway, BadRequest, Conflict, NotFound, TooLarge, Unprocessable
 
 MAX_FILE = 20 * 1024 * 1024
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 def meta_of(ch: Challenge) -> challenge_schema.ChallengeMeta:
-    return challenge_schema.ChallengeMeta.model_validate(ch.meta)
+    return challenge_schema.ChallengeMeta.model_validate(ch.meta, context={"stored": True})
 
 
 def _files(db: Session, ch: Challenge) -> dict[str, bytes]:
@@ -211,8 +211,9 @@ def create_challenge(db: Session, slug: str, template: str, name: str) -> None:
         raise Conflict("slug already exists", code="slug_exists")
     if template not in {t.name for t in template_service.list_templates()}:
         raise BadRequest("unknown template", code="unknown_template")
+    flag_prefix = defaults_service.get_challenge_defaults(db)["flag_prefix"]
     try:
-        meta, files = template_service.instantiate(template, slug, name)
+        meta, files = template_service.instantiate(template, slug, name, flag_prefix)
     except ValueError as e:
         raise Unprocessable(str(e), code="invalid_challenge")
     try:

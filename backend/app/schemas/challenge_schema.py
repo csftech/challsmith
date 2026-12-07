@@ -5,12 +5,13 @@ from collections.abc import Iterable
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 SERVICE_RE = re.compile(r"^[a-z0-9-]+$")
 IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 RESERVED_SLUGS = {"order"}  # would collide with PUT /challenges/order
+FLAG_PREFIX_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 MEMORY_RE = re.compile(r"^\d+[mg]$")
 MOUNT_PATH_RE = re.compile(r"^(/[A-Za-z0-9._-]+)+$")
 MAX_PATH_BYTES = 1024
@@ -85,7 +86,7 @@ class ChallengeMeta(BaseModel):
     template: str | None = None
     scenario: Literal["single", "multi"]
     flag: str
-    flag_prefix: str = "APS"
+    flag_prefix: str = "CTF"
     protocol: Literal["http", "tcp"] = "http"
     instance: InstanceSpec = InstanceSpec()
     services: list[ServiceSpec]
@@ -96,6 +97,15 @@ class ChallengeMeta(BaseModel):
     def _slug(cls, v: str) -> str:
         if not SLUG_RE.fullmatch(v):
             raise ValueError(f"slug {v!r} must match {SLUG_RE.pattern}")
+        return v
+
+    @field_validator("flag_prefix")
+    @classmethod
+    def _flag_prefix(cls, v: str, info: ValidationInfo) -> str:
+        if info.context and info.context.get("stored"):
+            return v  # stored challenges predate the rule; the editor can still open and repair them
+        if not FLAG_PREFIX_RE.fullmatch(v):
+            raise ValueError(f"flag_prefix {v!r} must match {FLAG_PREFIX_RE.pattern}")
         return v
 
     @model_validator(mode="after")
@@ -139,14 +149,14 @@ def dump_challenge_yml(meta: ChallengeMeta) -> bytes:
     return yaml.safe_dump(d, sort_keys=False, allow_unicode=True, default_flow_style=False).encode()
 
 
-def parse_challenge_yml(data: bytes) -> ChallengeMeta:
+def parse_challenge_yml(data: bytes, *, stored: bool = False) -> ChallengeMeta:
     try:
         raw = yaml.safe_load(data)
     except yaml.YAMLError as e:
         raise ValueError(f"challenge.yml: invalid YAML: {e}") from e
     if not isinstance(raw, dict):
         raise ValueError("challenge.yml: top level must be a mapping")
-    return ChallengeMeta.model_validate(raw)
+    return ChallengeMeta.model_validate(raw, context={"stored": stored})
 
 
 def safe_relpath(path: str, *, limits: bool = True) -> str:
@@ -188,10 +198,12 @@ def to_folder(meta: ChallengeMeta, files: dict[str, bytes]) -> dict[str, bytes]:
     return folder
 
 
-def from_folder(folder: dict[str, bytes], *, limits: bool = True) -> tuple[ChallengeMeta, dict[str, bytes]]:
+def from_folder(
+    folder: dict[str, bytes], *, limits: bool = True, stored: bool = False
+) -> tuple[ChallengeMeta, dict[str, bytes]]:
     if "challenge.yml" not in folder:
         raise ValueError("challenge.yml is missing")
-    meta = parse_challenge_yml(folder["challenge.yml"])
+    meta = parse_challenge_yml(folder["challenge.yml"], stored=stored)
     files = {safe_relpath(p, limits=limits): b for p, b in folder.items() if p != "challenge.yml"}
     if limits and (clashes := path_clashes(files)):
         raise ValueError(f"{clashes[0]!r} is both a file and a folder")

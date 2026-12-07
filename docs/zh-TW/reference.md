@@ -14,7 +14,7 @@
 
 ## 題目 image 怎麼讀 flag
 
-每個 container 都會拿到環境變數 `FLAG`，例如 `APS{php_strcmp_array_3f9a1c07e2b84d65}`，格式是 flag 範本、底線，再接上 instance 的 identity（chall-manager 產生的 64 位元亂數）。
+每個 container 都會拿到環境變數 `FLAG`，例如 `CTF{php_strcmp_array_3f9a1c07e2b84d65}`，格式是 flag 範本、底線，再接上 instance 的 identity（chall-manager 產生的 64 位元亂數）。
 
 - 不論 flag 範本多短，不同 instance 拿到相同 flag 的機率都極低。
 - instance 存在期間 flag 不會變，管理者還能從提交的 flag 看出它屬於哪個 instance。
@@ -30,9 +30,11 @@
 | `flag` | flag 範本的內文，例如 `php_strcmp_array` | 必填 |
 | `port` | container 內部的服務 port（1-65535） | `80` |
 | `protocol` | `http` 產生 `http://<host>:<port>`，`tcp` 產生 `nc <host> <port>`。監聽位址是預設的 `0.0.0.0` 時，`<host>` 是 VM 的 IP（沒有偵測到時是佔位字樣 `VM-IP`），只有 `127.0.0.1` 會是 `localhost`，其他情況就是該位址本身 | `http` |
-| `flag_prefix` | flag 外層的格式，結果為 `APS{...}` | `APS` |
+| `flag_prefix` | flag 外層的格式，結果為 `CTF{...}` | `CTF` |
 | `memory` | 記憶體上限，整數加上 `m` 或 `g`，例如 `256m`、`1g` | `256m` |
 | `cpus` | CPU 上限，大於 0 的數字 | `0.5` |
+
+`flag_prefix` 是空的時候（包含這個版本之前、欄位留空就存檔的舊題目），會改用 scenario 的預設值 `CTF`，所以這類題目重新發佈之後，產生的 flag 是 `CTF{...}`。在 CTFd 手動建立、沒有 `flag_prefix` 的題目也一樣是 `CTF`。
 
 ## multi 的鍵
 

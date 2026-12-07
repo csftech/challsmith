@@ -13,10 +13,10 @@
 1. 在 Challenges 頁面點開題目，按下 Launch the challenge，建立你自己的題目環境。
 2. 等幾秒後，題目下方會出現連線位址，例如 `http://192.168.56.20:32768` 或 `nc 192.168.56.20 32768`。
 3. 從 Kali 連這個位址解題，這台 VM 的瀏覽器也開得了。
-4. flag 的格式是 `APS{...}`，找到後貼回題目送出。
+4. flag 的格式是 `CTF{...}`，找到後貼回題目送出。
 
 ## 題目環境的規則
-- 題目環境預設約 10 分鐘後自動關閉，實際時間以題目顯示為準。要繼續就再啟動一次，新的環境是全新的，port 也會改變，之前的進度不會保留。
+- 題目環境預設約 10 分鐘後自動關閉，實際時間以題目顯示的倒數為準，時間快到時可以按 Renew 延長。已經關閉的話就再啟動一次，新的環境是全新的，port 也會改變，之前的進度不會保留。
 - 只攻擊題目給的位址與 port，不要掃描或攻擊這台 VM 的其他服務、CTFd 本身或其他人的題目環境。
 - 連線位址如果顯示成 `http://VM-IP:32768`，代表系統沒偵測到這台 VM 的 IP。請在終端機執行 `ip -4 addr` 查出 IP，再自行替換 `VM-IP`。
 
@@ -44,10 +44,10 @@ CTFd on this VM is where you solve challenges and submit flags. The attacks them
 1. Open a challenge on the Challenges page and click Launch the challenge to create your own instance.
 2. After a few seconds the connection address appears below the challenge description, for example `http://192.168.56.20:32768` or `nc 192.168.56.20 32768`.
 3. Connect to that address from Kali to solve the challenge. The browser on this VM can open it too.
-4. The flag format is `APS{...}`. When you find it, paste it into the challenge and submit.
+4. The flag format is `CTF{...}`. When you find it, paste it into the challenge and submit.
 
 ## Rules for challenge instances
-- An instance shuts down automatically after about 10 minutes by default. The actual time is shown on the challenge. To keep going, launch it again. The new instance is fresh and uses a different port, so earlier progress is not kept.
+- An instance shuts down automatically after about 10 minutes by default; the countdown on the challenge shows the actual time, and Renew extends it before it runs out. Once it has shut down, launch it again: the new instance is fresh and uses a different port, so earlier progress is not kept.
 - Only attack the address and port the challenge gives you. Do not scan or attack other services on this VM, CTFd itself, or other trainees' instances.
 - If the connection address shows up as `http://VM-IP:32768`, the system could not detect the IP of this VM. Run `ip -4 addr` in a terminal to find the IP, then replace `VM-IP` yourself.
 

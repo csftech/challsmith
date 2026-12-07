@@ -27,6 +27,7 @@ import {
 import { FileTree } from "@/components/file-tree";
 import { Shell } from "@/components/shell";
 import { useErrorText } from "@/lib/errors";
+import { isFlagPrefix } from "@/lib/flag";
 import { joinMount, splitMount } from "@/lib/mount";
 import { decode, encode, type Enc } from "@/lib/text";
 import { baseName, buildTree, isUnder, moveTargets, parentDir, rootOf, targetsFor, topmost } from "@/lib/tree";
@@ -55,6 +56,7 @@ function toForm(meta: Meta): Form {
 function toMeta(f: Form): Meta {
   return {
     ...f.meta,
+    flag_prefix: f.meta.flag_prefix.trim(),
     tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean),
     services: f.svcs.map((s, i) => ({
       name: s.name,
@@ -110,6 +112,7 @@ const isFilesDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).inc
 export default function Editor() {
   const t = useTranslations("editor");
   const common = useTranslations("common");
+  const settingsText = useTranslations("settings");
   const errorText = useErrorText();
   const cmTheme = useCmTheme();
   const { slug } = useParams<{ slug: string }>();
@@ -488,6 +491,7 @@ export default function Editor() {
             <div>
               <label htmlFor="fp">{t("flagPrefix")}</label>
               <input id="fp" value={meta.flag_prefix} onChange={(e) => setMeta({ flag_prefix: e.target.value })} size={8} />
+              {!isFlagPrefix(meta.flag_prefix) && <p className="error">{settingsText("flagPrefixInvalid")}</p>}
             </div>
           </div>
           <label>{t("instance")}</label>

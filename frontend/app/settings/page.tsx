@@ -6,9 +6,11 @@ import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
 import { api, jsonInit } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
+import { isFlagPrefix } from "@/lib/flag";
 import { checkListen, previewHost, UNKNOWN_HOST } from "@/lib/network";
 
 type Network = { listen: string; host_ip: string | null };
+type Defaults = { flag_prefix: string };
 
 export default function Settings() {
   const t = useTranslations("settings");
@@ -20,6 +22,11 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [msgOk, setMsgOk] = useState(false);
+  const [flagPrefix, setFlagPrefix] = useState("");
+  const [defaultsLoaded, setDefaultsLoaded] = useState(false);
+  const [defaultsBusy, setDefaultsBusy] = useState(false);
+  const [defaultsMsg, setDefaultsMsg] = useState("");
+  const [defaultsMsgOk, setDefaultsMsgOk] = useState(false);
 
   useEffect(() => {
     api<Network>("/settings/network").then(
@@ -29,6 +36,13 @@ export default function Settings() {
         setLoaded(true);
       },
       (e) => setMsg(errorText(e)),
+    );
+    api<Defaults>("/settings/challenge-defaults").then(
+      (defaults) => {
+        setFlagPrefix(defaults.flag_prefix);
+        setDefaultsLoaded(true);
+      },
+      (e) => setDefaultsMsg(errorText(e)),
     );
   }, []);
 
@@ -49,7 +63,25 @@ export default function Settings() {
     }
   }
 
+  async function saveDefaults() {
+    setDefaultsMsg("");
+    setDefaultsMsgOk(false);
+    setDefaultsBusy(true);
+    try {
+      const body = { flag_prefix: flagPrefix.trim() };
+      const defaults = await api<Defaults>("/settings/challenge-defaults", jsonInit("PUT", body));
+      setFlagPrefix(defaults.flag_prefix);
+      setDefaultsMsg(t("defaultsSaved"));
+      setDefaultsMsgOk(true);
+    } catch (e) {
+      setDefaultsMsg(errorText(e));
+    } finally {
+      setDefaultsBusy(false);
+    }
+  }
+
   const host = previewHost(listen, hostIp);
+  const flagPrefixValid = isFlagPrefix(flagPrefix);
   const listenProblem = checkListen(listen, hostIp);
 
   return (
@@ -76,6 +108,24 @@ export default function Settings() {
             </>
           )}
           {msg && <div className={msgOk ? "note-ok" : "error"}>{msg}</div>}
+        </section>
+
+        <section className="panel">
+          <h2>{t("defaults")}</h2>
+          {defaultsLoaded && (
+            <>
+              <label htmlFor="flag-prefix">{t("flagPrefix")}</label>
+              <input id="flag-prefix" size={20} value={flagPrefix} onChange={(e) => setFlagPrefix(e.target.value)} />
+              {!flagPrefixValid && <p className="error">{t("flagPrefixInvalid")}</p>}
+              <p className="muted">{t("flagPrefixHint", { example: `${flagPrefix.trim()}{...}` })}</p>
+              <div className="row">
+                <button className="primary" onClick={saveDefaults} disabled={defaultsBusy || !flagPrefixValid}>
+                  {t("save")}
+                </button>
+              </div>
+            </>
+          )}
+          {defaultsMsg && <div className={defaultsMsgOk ? "note-ok" : "error"}>{defaultsMsg}</div>}
         </section>
       </div>
     </Shell>

@@ -586,3 +586,36 @@ def test_skipped_files_survive_git_import(api, db, tmp_path):
     assert api.post("/sync/apply", json={"preview_id": pv["preview_id"], "decisions": {}}).status_code == 200
     db.expire_all()
     assert LEGACY.items() <= challenge_service.load_challenge(db, "c1")[2].items()
+
+
+# ---- flag_prefix: stored data exports, imports stay strict ----
+
+def store_empty_prefix(db, slug="c1"):
+    ch = db.scalar(select(Challenge).where(Challenge.slug == slug))
+    ch.meta = {**ch.meta, "flag_prefix": ""}  # saved before the prefix rule existed
+    db.commit()
+
+
+def test_git_export_of_stored_empty_prefix_sets_hashes_and_import_is_invalid(api, db, tmp_path):
+    make(api)
+    store_empty_prefix(db)
+    configure(api, bare(tmp_path))
+    r = api.post("/sync/git/export", json={"push": True})
+    assert r.status_code == 200, r.text
+    assert sync_hash(db)
+
+    items = api.post("/sync/git/preview").json()["items"]
+    assert [i["status"] for i in items] == ["invalid"]
+    assert "flag_prefix" in items[0]["error"]
+
+
+def test_archive_preview_rejects_bad_flag_prefix(api, db):
+    make(api)
+    meta, files = challenge_schema.from_folder(folder_of(db))
+    folder = challenge_schema.to_folder(meta, files)
+    text = folder["challenge.yml"].decode()
+    folder["challenge.yml"] = text.replace("flag_prefix: CTF", "flag_prefix: A B").encode()
+    assert b"flag_prefix: A B" in folder["challenge.yml"]
+    items = archive_preview(api, archive_util.make_tar_gz({"c1": folder})).json()["items"]
+    assert items[0]["status"] == "invalid"
+    assert "flag_prefix" in items[0]["error"]

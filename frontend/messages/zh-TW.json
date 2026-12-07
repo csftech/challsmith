@@ -102,10 +102,16 @@
     "hostIpNone": "沒有偵測到 VM IP，CTFd 會顯示 {unknown}，請新人自行代換成這台 VM 的 IP",
     "preview": "CTFd 會顯示：{url}",
     "save": "儲存",
-    "saved": "已儲存。執行中的 instance 維持原本的位址，新人重新啟動 instance 或題目重新發佈後才會套用。"
+    "saved": "已儲存。執行中的 instance 維持原本的位址，新人重新啟動 instance 或題目重新發佈後才會套用。",
+    "defaults": "題目預設值",
+    "flagPrefix": "flag prefix",
+    "flagPrefixHint": "之後建立的題目會使用這個 prefix，flag 會是 {example} 的形式。已經建立的題目不受影響，可以在編輯頁個別修改。",
+    "flagPrefixInvalid": "只能使用英文字母、數字、_ 與 -，長度 1 到 32 個字元。",
+    "defaultsSaved": "已儲存，之後建立的題目會使用這個 prefix。"
   },
   "errors": {
     "invalid_listen": "監聽位址必須是 IPv4 位址，例如 0.0.0.0。",
+    "invalid_flag_prefix": "flag prefix 只能使用英文字母、數字、_ 與 -，長度 1 到 32 個字元。",
     "bad_request": "請求的內容有誤。",
     "unauthorized": "登入已失效，請重新登入。",
     "not_found": "找不到這筆資料。",
@@ -165,7 +171,7 @@
     "value": "分數",
     "protocol": "協定",
     "template": "範本",
-    "flagPrefix": "flag 前綴",
+    "flagPrefix": "flag prefix",
     "instance": "執行個體",
     "timeout": "逾時（秒）",
     "memory": "記憶體",

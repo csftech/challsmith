@@ -12,9 +12,16 @@ func TestParseSingleDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 80, c.Port)
 	assert.Equal(t, "http", c.Protocol)
-	assert.Equal(t, "APS", c.FlagPrefix)
+	assert.Equal(t, "CTF", c.FlagPrefix)
 	assert.Equal(t, 256, c.MemoryMB)
 	assert.Equal(t, 0.5, c.CPUs)
+}
+
+func TestParseSingleExplicitFlagPrefixWinsOverDefault(t *testing.T) {
+	c, err := ParseSingle(map[string]string{"image": "localhost:5000/x:1", "flag": "abc", "flag_prefix": "APS"})
+	require.NoError(t, err)
+	assert.Equal(t, "APS", c.FlagPrefix)
+	assert.Equal(t, "APS{abc_3f9a1c07e2b84d65}", BuildFlag("3f9a1c07e2b84d65", c.Common))
 }
 
 func TestParseSingleRequiresImageAndFlag(t *testing.T) {

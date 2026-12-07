@@ -50,16 +50,16 @@ noflag() { # template service
 for spec in php:app:80 python-flask:app:5000 node-nextjs:app:3000; do
   t=${spec%%:*}; rest=${spec#*:}; s=${rest%%:*}; port=${rest#*:}
   n=cs-smoke-$t-$sfx
-  if build "$t" "$s" && run "$n" "cs-smoke-$t-$s:$sfx" -e FLAG='APS{smoke}'; then
+  if build "$t" "$s" && run "$n" "cs-smoke-$t-$s:$sfx" -e FLAG='CTF{smoke}'; then
     wait_for 60 probe "http://$n:$port/" && ok "$t responds" || { bad "$t responds"; docker logs "$n" 2>&1 | tail -5; }
-    docker exec "$n" cat /flag.txt 2>/dev/null | grep -qx 'APS{smoke}' && ok "$t flag.txt" || bad "$t flag.txt"
+    docker exec "$n" cat /flag.txt 2>/dev/null | grep -qx 'CTF{smoke}' && ok "$t flag.txt" || bad "$t flag.txt"
   else bad "$t build/run"; fi
   noflag "$t" "$s"
 done
 
 # tcp
 n=cs-smoke-tcp-$sfx
-if build tcp app && run "$n" "cs-smoke-tcp-app:$sfx" -e FLAG='APS{smoke}'; then
+if build tcp app && run "$n" "cs-smoke-tcp-app:$sfx" -e FLAG='CTF{smoke}'; then
   tcp_out() { [ -n "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" alpine:3.24 sh -c "nc -w 3 $n 9000 </dev/null")" ]; }
   wait_for 30 tcp_out && ok "tcp output" || bad "tcp output"
 else bad "tcp build/run"; fi
@@ -73,8 +73,8 @@ if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; th
   vol=cs-smoke-nx-vol-$sfx
   docker volume create --label "cs-smoke=$sfx" "$vol" >/dev/null
   # php first: Docker copies the php image's /app into the empty volume on its first mount
-  run cs-smoke-nx-php-$sfx "cs-smoke-nginx-php-db-php:$sfx" --network-alias php -v "$vol:/app" -e FLAG='APS{smoke}' -e DB_PASSWORD=change-me
-  run cs-smoke-nx-web-$sfx "cs-smoke-nginx-php-db-web:$sfx" --network-alias web --mount "type=volume,src=$vol,dst=/app,readonly,volume-nocopy" -e FLAG='APS{smoke}'
+  run cs-smoke-nx-php-$sfx "cs-smoke-nginx-php-db-php:$sfx" --network-alias php -v "$vol:/app" -e FLAG='CTF{smoke}' -e DB_PASSWORD=change-me
+  run cs-smoke-nx-web-$sfx "cs-smoke-nginx-php-db-web:$sfx" --network-alias web --mount "type=volume,src=$vol,dst=/app,readonly,volume-nocopy" -e FLAG='CTF{smoke}'
   wait_for 60 probe "http://web/" && ok "nginx-php-db responds 200" || { bad "nginx-php-db responds 200"; docker logs cs-smoke-nx-web-$sfx 2>&1 | tail -5; }
   probe -I http://web/smoke.css | grep -qi '^content-type: text/css' && ok "nginx-php-db serves css" || bad "nginx-php-db serves css"
   [ "$(probe http://web/sub/two.php)" = "two-2" ] && ok "nginx-php-db runs sub/two.php" || bad "nginx-php-db runs sub/two.php"
