@@ -65,6 +65,15 @@ code=$?
 check "stale file removed" "(missing)" "$(host_ip_content)"
 check "exit code with no address" "0" "$code"
 
+# a missing directory is created with mode 755, and a run leaves no temp files behind
+{
+  addr_line 2 ens33 192.168.56.20/24
+} > "$work/ip-output"
+PATH="$work/bin:$PATH" HOST_IP_DIR="$work/fresh/net" HOST_IP_WAIT=1 sh "$script" >/dev/null 2>&1
+check "missing directory created" "192.168.56.20" "$(cat "$work/fresh/net/host-ip" 2>/dev/null)"
+check "created directory mode" "755" "$(stat -c %a "$work/fresh/net")"
+check "no temp files left" "host-ip" "$(ls "$work/fresh/net")"
+
 if [ "$failed" -eq 0 ]; then
   echo "host-ip test: PASS"
 else

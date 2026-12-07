@@ -20,7 +20,7 @@ def test_two_users_get_distinct_working_flags(admin, register_user, create_chall
 
 
 def listeners(path):
-    """(local ip hex, port) of every LISTEN socket in a /proc/net/tcp* file."""
+    """Return (local address as hex text, port) for every LISTEN socket in a /proc/net/tcp* file."""
     out = []
     with open(path) as f:
         for line in f.readlines()[1:]:

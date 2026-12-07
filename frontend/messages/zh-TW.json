@@ -95,12 +95,14 @@
     "listen": "監聽位址",
     "hintAll": "0.0.0.0：從其他機器（例如 Kali）也連得到",
     "hintLocal": "127.0.0.1：只有這台 VM 連得到",
-    "hintIp": "也可以填這台 VM 的某個 IP",
+    "hintIp": "也可以填這台 VM 的某個 IP，但 VM 匯出後 IP 會改變，要交給新人的 VM 請用 0.0.0.0",
+    "ipWarning": "這個 IP 不是偵測到的 VM IP，instance 可能無法啟動。VM 匯出後 IP 也會改變，要交給新人的 VM 請用 0.0.0.0。",
+    "invalid": "不是有效的 IPv4 位址，例如 0.0.0.0。",
     "hostIp": "偵測到的 VM IP：{ip}",
-    "hostIpNone": "沒有偵測到 VM IP，CTFd 會顯示 {unknown}，請學員自行代換成這台 VM 的 IP",
+    "hostIpNone": "沒有偵測到 VM IP，CTFd 會顯示 {unknown}，請新人自行代換成這台 VM 的 IP",
     "preview": "CTFd 會顯示：{url}",
     "save": "儲存",
-    "saved": "已儲存。執行中的 instance 維持原本的位址，學員重新啟動 instance 後才會套用。"
+    "saved": "已儲存。執行中的 instance 維持原本的位址，新人重新啟動 instance 或題目重新發佈後才會套用。"
   },
   "errors": {
     "invalid_listen": "監聽位址必須是 IPv4 位址，例如 0.0.0.0。",

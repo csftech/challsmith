@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
 import { api, jsonInit } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
-import { previewHost, UNKNOWN_HOST } from "@/lib/network";
+import { checkListen, previewHost, UNKNOWN_HOST } from "@/lib/network";
 
 type Network = { listen: string; host_ip: string | null };
 
@@ -50,6 +50,7 @@ export default function Settings() {
   }
 
   const host = previewHost(listen, hostIp);
+  const listenProblem = checkListen(listen, hostIp);
 
   return (
     <Shell title={nav("settings")}>
@@ -60,6 +61,8 @@ export default function Settings() {
             <>
               <label htmlFor="listen">{t("listen")}</label>
               <input id="listen" size={40} value={listen} onChange={(e) => setListen(e.target.value)} />
+              {listenProblem === "invalid" && <p className="error">{t("invalid")}</p>}
+              {listenProblem === "otherIp" && <p className="error">{t("ipWarning")}</p>}
               <p className="muted">{t("hintAll")}</p>
               <p className="muted">{t("hintLocal")}</p>
               <p className="muted">{t("hintIp")}</p>

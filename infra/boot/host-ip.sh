@@ -1,6 +1,6 @@
 #!/bin/sh
 # Boot-time detection of the VM's own IPv4 address, shared with chall-manager (scenarios read it) through
-# $HOST_IP_DIR/host-ip. Always exits 0: without an address CTFd just shows <VM IP> to trainees.
+# $HOST_IP_DIR/host-ip. Always exits 0: without an address CTFd just shows VM-IP to trainees.
 dir="${HOST_IP_DIR:-/etc/challsmith/net}"
 wait_seconds="${HOST_IP_WAIT:-30}"
 
@@ -21,14 +21,19 @@ done
 
 if [ -z "$address" ]; then
   rm -f "$dir/host-ip"
-  echo "no host IP address found; CTFd will show <VM IP>" >&2
+  echo "no host IP address found; CTFd will show VM-IP" >&2
   exit 0
 fi
 
 # same-directory temp file and rename, so a reader never sees a half-written file
-tmp="$dir/host-ip.tmp"
-echo "$address" > "$tmp"
-chmod 644 "$tmp"
-mv -f "$tmp" "$dir/host-ip"
+tmp=$(mktemp "$dir/host-ip.XXXXXX") &&
+  echo "$address" > "$tmp" &&
+  chmod 644 "$tmp" &&
+  mv -f "$tmp" "$dir/host-ip"
+if [ $? -ne 0 ]; then
+  [ -n "$tmp" ] && rm -f "$tmp"
+  echo "could not write $dir/host-ip; CTFd will show VM-IP unless the old file is still right" >&2
+  exit 0
+fi
 echo "$address"
 exit 0

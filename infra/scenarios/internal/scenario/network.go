@@ -14,8 +14,9 @@ import (
 const NetworkDir = "/etc/challsmith/net"
 
 const (
-	unknownVMIP    = "<VM IP>"
-	loopbackHost   = "localhost"
+	unknownVMIP    = "VM-IP"
+	localhostHost  = "localhost"
+	localhostIP    = "127.0.0.1"
 	listenFileName = "listen"
 	hostIPFileName = "host-ip"
 )
@@ -23,7 +24,7 @@ const (
 // Network says where the entry port listens and which host the connection info shows.
 type Network struct {
 	Listen string // IPv4 address the published port binds to, e.g. "0.0.0.0"
-	Host   string // "localhost", the VM IP, the listen address, or "<VM IP>"
+	Host   string // "localhost", the VM IP, the listen address, or "VM-IP"
 }
 
 // ReadNetwork reads the listen address and the VM IP from dir. A missing file counts as an empty one.
@@ -42,9 +43,10 @@ func ReadNetwork(dir string) (Network, error) {
 		}
 	}
 
+	// "localhost" resolves to 127.0.0.1 only, so other 127.x addresses must show themselves
 	switch {
-	case listen.IsLoopback():
-		return Network{Listen: listen.String(), Host: loopbackHost}, nil
+	case listen.String() == localhostIP:
+		return Network{Listen: listen.String(), Host: localhostHost}, nil
 	case !listen.IsUnspecified():
 		return Network{Listen: listen.String(), Host: listen.String()}, nil
 	}
