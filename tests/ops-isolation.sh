@@ -43,23 +43,47 @@ done
 # defense in depth: the host's own non-loopback address must not reach the web app or the registry either.
 # Those ports bind 127.0.0.1, so nothing listens on $hip; where the port is free there, start a temporary root
 # listener so the check can fail: root must connect (positive control), ops must not.
-hip=$(ip -4 -o addr show scope global | awk '{sub("/.*","",$4); print $4; exit}')
-hdir=$(mktemp -d); chmod 755 "$hdir"; hpids=
-lis_clean() { [ -z "${lport:-}" ] || pkill -u ops -f "http.server $lport" 2>/dev/null; [ -z "$hpids" ] || kill $hpids 2>/dev/null; rm -rf "${ldir:-}" "$hdir"; }
+hip=$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker0|br-|veth)/ {sub("/.*","",$4); print $4; exit}')
+hdir=$(mktemp -d)
+chmod 755 "$hdir"
+hpids=
+lis_clean() {
+  if [ -n "${lport:-}" ]; then
+    pkill -u ops -f "http.server $lport" 2>/dev/null
+  fi
+  if [ -n "$hpids" ]; then
+    kill $hpids 2>/dev/null
+  fi
+  rm -rf "${ldir:-}" "$hdir"
+}
 trap lis_clean EXIT
 if [ -n "$hip" ]; then
   for p in 3000 5000; do
     # taken = a listener on $hip or on a wildcard address
-    if ss -ltnH "sport = :$p" | awk -v h="$hip" '$4 ~ "^(" h "|0[.]0[.]0[.]0|[*]|[[]::[]]):" {f=1} END{exit !f}'; then
-      expect closed "$hip" "$p" "host-address (defense in depth)"
+    # the local address field is compared exactly, so the dots in $hip are not regex wildcards
+    if ss -ltnH "sport = :$p" | awk -v a="$hip:$p" -v w="0.0.0.0:$p" -v s="*:$p" -v v6="[::]:$p" \
+        '$4 == a || $4 == w || $4 == s || $4 == v6 { found = 1 } END { exit !found }'; then
+      if open_as root "$hip" "$p"; then
+        expect closed "$hip" "$p" "host-address (defense in depth)"
+      else
+        echo "FAIL root cannot reach $hip:$p, cannot test"
+        fail=1
+      fi
+      continue
+    fi
+    python3 -m http.server "$p" --bind "$hip" --directory "$hdir" >/dev/null 2>&1 &
+    hpids="$hpids $!"
+    sleep 1
+    if open_as root "$hip" "$p"; then
+      expect closed "$hip" "$p" "host-address (root listener open)"
     else
-      python3 -m http.server "$p" --bind "$hip" --directory "$hdir" >/dev/null 2>&1 & hpids="$hpids $!"
-      sleep 1
-      if open_as root "$hip" "$p"; then expect closed "$hip" "$p" "host-address (root listener open)"
-      else echo "FAIL root cannot reach its own listener on $hip:$p, cannot test"; fail=1; fi
+      echo "FAIL root cannot reach its own listener on $hip:$p, cannot test"
+      fail=1
     fi
   done
-else echo "note: no global IPv4 address, host-address check skipped"; fi
+else
+  echo "note: no global IPv4 address, host-address check skipped"
+fi
 
 # loopback stays open for ops: a listener on a free port below Docker's ephemeral range (Burp's proxy and browser use such ports)
 ldir=$(mktemp -d)
@@ -80,11 +104,22 @@ else
 fi
 
 # instance networks: a container on a challenge-* network must not reach any platform service
-iso_clean() { docker rm -f challenge-isocheck-c challenge-isocheck-srv >/dev/null 2>&1; docker network rm challenge-isocheck >/dev/null 2>&1; }
-iso_clean; trap 'iso_clean; lis_clean' EXIT
+iso_clean() {
+  docker rm -f challenge-isocheck-c challenge-isocheck-srv challenge-isocheck-p3000 challenge-isocheck-p5000 >/dev/null 2>&1
+  docker network rm challenge-isocheck >/dev/null 2>&1
+}
+iso_clean
+trap 'iso_clean; lis_clean' EXIT
 IMG=${ISOCHECK_IMAGE:-alpine:3.24}
 iso_ok=1
-docker network create challenge-isocheck >/dev/null   && docker run -d --name challenge-isocheck-srv --network challenge-isocheck "$IMG" sh -c 'while :; do nc -l -p 9999; done' >/dev/null   && docker run -d --name challenge-isocheck-c --network challenge-isocheck "$IMG" sleep infinity >/dev/null   || { echo "FAIL cannot start the challenge-isocheck containers"; fail=1; iso_ok=0; }
+if ! docker network create challenge-isocheck >/dev/null \
+  || ! docker run -d --name challenge-isocheck-srv --network challenge-isocheck "$IMG" \
+    sh -c 'while :; do nc -l -p 9999; done' >/dev/null \
+  || ! docker run -d --name challenge-isocheck-c --network challenge-isocheck "$IMG" sleep infinity >/dev/null; then
+  echo "FAIL cannot start the challenge-isocheck containers"
+  fail=1
+  iso_ok=0
+fi
 if [ "$iso_ok" = 1 ]; then
   sleep 1
   # positive control: the same nc command must reach a listener on the same network, else "blocked" proves nothing
@@ -105,18 +140,75 @@ if [ "$iso_ok" = 1 ]; then
   done
 fi
 
+# instances whose container port is 3000 or 5000: the firewall matches the port as dialed (the published one),
+# so ops must reach them through the VM address and loopback, while the container IP stays blocked.
+# Each probe is a temporary plain container, removed right after its checks so the instance loop below
+# only sees real challenge instances. nc -lk keeps listening, so there is no respawn gap that could look closed.
+check_published_port() { # $1 = container port
+  local p=$1 name=challenge-isocheck-p$1 hport ip
+  if ! docker run -d --name "$name" --network challenge-isocheck -p "0.0.0.0::$p" "$IMG" nc -lk -p "$p" -e cat >/dev/null; then
+    echo "FAIL cannot start $name"
+    fail=1
+    return
+  fi
+  sleep 1
+  hport=$(docker port "$name" "$p/tcp" | head -n 1)
+  hport=${hport##*:}
+  if open_as root "$hip" "$hport"; then
+    echo "ok   root $name $hip:$hport open"
+    expect open "$hip" "$hport" "$name"
+    expect open 127.0.0.1 "$hport" "$name"
+    for ip in $(ips "$name"); do
+      blocked "$ip" "$p" "$name"
+    done
+  else
+    echo "FAIL root $name $hip:$hport unreachable, cannot test"
+    fail=1
+  fi
+  docker rm -f "$name" >/dev/null 2>&1
+}
+
+if [ "$iso_ok" = 1 ] && [ -n "$hip" ]; then
+  for p in 3000 5000; do
+    check_published_port "$p"
+  done
+elif [ -z "$hip" ]; then
+  echo "note: no global IPv4 address, 3000/5000 instance check skipped"
+fi
+
 # challenge instances: containers outside the compose project; published port open, container IP closed
 n=0
 for c in $(docker ps -q); do
-  [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")" = challsmith ] && continue
+  project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")
+  if [ "$project" = challsmith ]; then
+    continue
+  fi
   while read -r cport _ host; do  # "80/tcp -> 127.0.0.1:32781"
-    case $host in 127.0.0.1:*) ;; *) continue ;; esac
+    bind=${host%:*}
+    port=${host##*:}
+    case $bind in
+      *[!0-9.]*|"") continue ;; # IPv6 bindings such as [::]
+    esac
     n=$((n+1))
-    expect open 127.0.0.1 "${host#*:}" instance
-    for ip in $(ips "$c"); do blocked "$ip" "${cport%/tcp}" instance; done
+    case $bind in
+      0.0.0.0)
+        expect open 127.0.0.1 "$port" instance
+        if [ -n "$hip" ]; then
+          expect open "$hip" "$port" instance
+        fi
+        ;;
+      *)
+        expect open "$bind" "$port" instance
+        ;;
+    esac
+    for ip in $(ips "$c"); do
+      blocked "$ip" "${cport%/tcp}" instance
+    done
   done < <(docker port "$c")
 done
-[ "$n" -gt 0 ] || echo "note: no challenge instance running, instance checks skipped"
+if [ "$n" -eq 0 ]; then
+  echo "note: no challenge instance running, instance checks skipped"
+fi
 
 [ "$fail" -eq 0 ] && echo "ops isolation: PASS" || echo "ops isolation: FAIL"
 exit "$fail"

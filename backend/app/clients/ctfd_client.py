@@ -18,7 +18,10 @@ class CtfdClient:
     """CTFd admin API over the web login session (no API token is created). Logs in lazily."""
 
     def __init__(self, base_url: str, name: str, password: str, transport=None):
-        self._http = httpx.Client(base_url=base_url, transport=transport, timeout=30)
+        # CTFd's gunicorn closes idle keep-alive connections after 2 s; reusing one at that moment fails with
+        # "Server disconnected", so drop pooled connections sooner than the server does
+        limits = httpx.Limits(keepalive_expiry=1.0)
+        self._http = httpx.Client(base_url=base_url, transport=transport, timeout=30, limits=limits)
         self._name, self._password = name, password
         self._ready = False
         self._lock = threading.Lock()  # sync routes run in a threadpool and share this client

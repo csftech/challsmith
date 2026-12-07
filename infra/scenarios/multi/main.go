@@ -18,7 +18,15 @@ import (
 
 func main() { sdk.Run(deploy) }
 
+// networkDir is a variable so tests can point it at a temporary directory.
+var networkDir = scenario.NetworkDir
+
 func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption) error {
+	network, err := scenario.ReadNetwork(networkDir)
+	if err != nil {
+		return err
+	}
+
 	cfg, err := scenario.ParseMulti(req.Config.Additional)
 	if err != nil {
 		return err
@@ -96,7 +104,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 			if s.Entry {
 				args.Ports = docker.ContainerPortArray{&docker.ContainerPortArgs{
 					Internal: pulumi.Int(s.Port),
-					Ip:       pulumi.String("127.0.0.1"),
+					Ip:       pulumi.String(network.Listen),
 					Protocol: pulumi.String("tcp"),
 				}}
 			}
@@ -138,7 +146,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 		if len(ports) == 0 || ports[0].External == nil {
 			return "", fmt.Errorf("entry container has no published port")
 		}
-		return scenario.ConnectionInfo(entryProto, *ports[0].External), nil
+		return scenario.ConnectionInfo(entryProto, network.Host, *ports[0].External), nil
 	}).(pulumi.StringOutput)
 	resp.Flags = pulumi.ToStringArray([]string{flag}).ToStringArrayOutput()
 	return nil

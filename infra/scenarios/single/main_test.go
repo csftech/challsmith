@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,30 @@ import (
 )
 
 const identity = "0123456789abcdef"
+
+// TestMain points the scenario at an empty directory, so no test reads the real /etc path.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "challsmith-net")
+	if err != nil {
+		panic(err)
+	}
+	networkDir = dir
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// useNetwork gives the test a network directory holding the given files.
+func useNetwork(t *testing.T, files map[string]string) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+	}
+	previous := networkDir
+	networkDir = dir
+	t.Cleanup(func() { networkDir = previous })
+}
 
 type mocks struct {
 	mu   sync.Mutex
@@ -81,7 +107,7 @@ func TestSingleCreatesLockedDownContainer(t *testing.T) {
 	require.Len(t, cs, 1)
 	in := cs[0].in
 	port := in["ports"].ArrayValue()[0].ObjectValue()
-	assert.Equal(t, "127.0.0.1", port["ip"].StringValue())
+	assert.Equal(t, "0.0.0.0", port["ip"].StringValue())
 	assert.Equal(t, 80.0, port["internal"].NumberValue())
 	found := false
 	for _, e := range in["envs"].ArrayValue() {
@@ -99,21 +125,23 @@ func TestSingleCreatesLockedDownContainer(t *testing.T) {
 }
 
 func TestSingleOutputsFlagAndConnectionInfo(t *testing.T) {
+	useNetwork(t, map[string]string{"host-ip": "192.168.56.20"})
 	_, conn, flags, err := run(t, base())
 	require.NoError(t, err)
 	cfg, _ := scenario.ParseSingle(base())
 	want := scenario.BuildFlag(identity, cfg.Common)
 	require.Equal(t, []string{want}, flags)
 	assert.Contains(t, scenario.ContainerEnv(nil, want), "FLAG="+want)
-	assert.Equal(t, "http://localhost:32768", conn)
+	assert.Equal(t, "http://192.168.56.20:32768", conn)
 }
 
 func TestSingleTCP(t *testing.T) {
+	useNetwork(t, map[string]string{"host-ip": "192.168.56.20"})
 	a := base()
 	a["protocol"] = "tcp"
 	_, conn, _, err := run(t, a)
 	require.NoError(t, err)
-	assert.Equal(t, "nc localhost 32768", conn)
+	assert.Equal(t, "nc 192.168.56.20 32768", conn)
 }
 
 func TestSingleInvalidConfigFails(t *testing.T) {
@@ -133,4 +161,21 @@ func TestSingleBlanksProxyEnv(t *testing.T) {
 	for _, k := range []string{"HTTP_PROXY=", "HTTPS_PROXY=", "NO_PROXY=", "ALL_PROXY=", "http_proxy=", "https_proxy=", "no_proxy=", "all_proxy="} {
 		assert.Contains(t, got, k)
 	}
+}
+
+func TestSingleListenLoopback(t *testing.T) {
+	useNetwork(t, map[string]string{"listen": "127.0.0.1"})
+	m, conn, _, err := run(t, base())
+	require.NoError(t, err)
+	port := containers(m)[0].in["ports"].ArrayValue()[0].ObjectValue()
+	assert.Equal(t, "127.0.0.1", port["ip"].StringValue())
+	assert.Equal(t, "http://localhost:32768", conn)
+}
+
+func TestSingleBadListenFails(t *testing.T) {
+	useNetwork(t, map[string]string{"listen": "::1"})
+	m, _, _, err := run(t, base())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "listen")
+	assert.Empty(t, m.recs)
 }

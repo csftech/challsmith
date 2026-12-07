@@ -10,7 +10,7 @@ Authors build challenges in a web app on `http://127.0.0.1:3000`: pick a templat
 
 ```
 Ubuntu 26.04 VM
-├─ ops (trainee) ── browser ──> CTFd 127.0.0.1:8000 ──> challenge instance 127.0.0.1:<random port>
+├─ ops (trainee) ── browser ──> CTFd 127.0.0.1:8000 ──> challenge instance VM-IP:<random port>
 │                          └──> Burp Suite
 └─ aps (docker group)
    │  (authors) browser ──> web app 127.0.0.1:3000 ──> api ──> CTFd, registry, docker
@@ -26,7 +26,7 @@ Ubuntu 26.04 VM
       └─ registry              registry 3.1, 127.0.0.1:5000, challenge images and scenarios
 ```
 
-All published ports bind to 127.0.0.1, and a firewall keeps `ops` away from the containers and the registry (see "Security notes"). Challenge images are pushed to `localhost:5000`, and the api pushes the scenarios to the same registry as `registry:5000`; chall-manager pulls both as `registry:5000/...`.
+The platform services bind only to 127.0.0.1. Challenge instance ports bind to 0.0.0.0 by default, so machines on the same network can reach them (the listen address can be changed on the settings page, see "Authoring challenges"). A firewall keeps `ops` away from the containers and the registry (see "Security notes"). Challenge images are pushed to `localhost:5000`, and the api pushes the scenarios to the same registry as `registry:5000`; chall-manager pulls both as `registry:5000/...`.
 
 The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0) and are built by the api (BuildKit) and pushed to the registry as OCI artifacts, by `install.sh` and by the rebuild button on the cleanup page. The button rebuilds the scenario sources that are inside the api image, so after editing `infra/scenarios` rerun `sudo ./install.sh`:
 
@@ -96,6 +96,8 @@ Open `http://127.0.0.1:3000` in the VM's browser and log in with `WEB_ADMIN_USER
 3. Publish: the app builds the service images, pushes them to `localhost:5000` and creates the CTFd challenge, or updates the same one if it was published before. A service that uses an official image (for example `mariadb:11`) is copied to `localhost:5000/challsmith/mirror/<name>:<tag>`.
    Publishing writes the build-context files as `0644` and directories as `0755`, so run scripts with `sh script` or `chmod +x` them in the `Dockerfile`.
 4. Read the publish log, which shows the docker output. If a build or push fails, publishing stops there, CTFd is not touched and the published version stays as it was.
+
+The settings page ("Settings" in the navigation) sets the listen address of instance ports: `0.0.0.0` (the default, reachable from other machines such as Kali), `127.0.0.1` (this VM only) or the IPv4 address of one of the VM's interfaces. The page previews what CTFd will show and warns about a specific address (not `0.0.0.0` or `127.x`) that is not the detected VM IP. A change applies to new instances only; running instances keep their address until they are restarted or the challenge is republished. A specific IP stops working once the VM is exported (the IP changes, so every instance fails to start), so a VM you hand to players should use `0.0.0.0`. At boot the VM's own IP is detected (the first interface that is not a Docker one) and shared with chall-manager, which is how CTFd shows `VM-IP:<port>` for `0.0.0.0`; if no IP was detected, CTFd shows the placeholder `VM-IP` and players must replace it. After the IP changes (DHCP, another network), reboot or run `sudo systemctl restart challsmith-boot-reset`; this also deletes running instances.
 
 A challenge is `draft` (never published), `modified` (changed since the last publish) or `published`. The slug can be changed in the editor. After a rename the challenge shows as having unpublished changes; republishing updates the same CTFd challenge, which then uses the new image name, and cleanup removes the old image. Deleting a challenge also deletes its CTFd challenge and instances. Publishing a challenge whose CTFd challenge was deleted by hand creates a new one. Every instance gets its flag in the `FLAG` environment variable, see "How the image reads the flag".
 
@@ -213,7 +215,7 @@ Every container gets the environment variable `FLAG`, for example `APS{php_strcm
 | `image` | Full image reference, for example `localhost:5000/challsmith/my-chall:v1` | required |
 | `flag` | Flag template body, for example `php_strcmp_array` | required |
 | `port` | Service port inside the container (1-65535) | `80` |
-| `protocol` | `http` gives `http://localhost:<port>`, `tcp` gives `nc localhost <port>` | `http` |
+| `protocol` | `http` gives `http://<host>:<port>`, `tcp` gives `nc <host> <port>`. `<host>` is the VM IP for the default listen address `0.0.0.0` (the placeholder `VM-IP` if none was detected), `localhost` only for `127.0.0.1`, and the address itself otherwise | `http` |
 | `flag_prefix` | Outer flag format, giving `APS{...}` | `APS` |
 | `memory` | Memory limit, an integer with suffix `m` or `g`, for example `256m`, `1g` | `256m` |
 | `cpus` | CPU limit, a number greater than 0 | `0.5` |
@@ -234,7 +236,7 @@ Every container gets the environment variable `FLAG`, for example `APS{php_strcm
 |---|---|
 | `name` | Required. Lowercase letters, digits and `-`, unique. Also the network alias the other services connect to. |
 | `image` | Required. |
-| `entry` | Exactly one service must be `true`. Only it is published, on a random port bound to 127.0.0.1. |
+| `entry` | Exactly one service must be `true`. Only it is published, on a random port bound to the configured listen address (default `0.0.0.0`). |
 | `port` | Required for the entry service (1-65535). |
 | `env` | Optional extra environment variables. |
 | `mount` | Optional, `{"from": "<service>", "path": "/absolute/path"}`, with the same rules as "Mount" in the editor. Each instance gets its own volume, filled from the source service's image at that path, and this service mounts it read-only. |
@@ -257,7 +259,7 @@ The runner's pip gets its proxy from the `proxies` section of the Docker client 
 
 The runner mounts a `pip_conf` build secret into its pip container, generated like the one a publish uses: it is empty unless `NEXUS_PYPI_URL` is set (in the environment or `challsmith.env`), and a login is read only from the file named by `NEXUS_CREDENTIALS`.
 
-The `ops` isolation check runs as root. It fails if `ops` can connect to any service or instance container, to chall-manager, to the registry or to the web app on 127.0.0.1:3000, if `aps` cannot reach the web app, if a container on a temporary `challenge-isocheck` network can reach any platform service, or if `ops` cannot reach CTFd and the published instance ports:
+The `ops` isolation check runs as root. It fails if `ops` can connect to any service container, to the container of an instance with a published port (the `br-*` firewall rule covers every container network, but the script only checks containers that have a published port), to chall-manager, to the registry or to the web app on 127.0.0.1:3000, if `aps` cannot reach the web app, if a container on a temporary `challenge-isocheck` network can reach any platform service, or if `ops` cannot reach CTFd and the published instance ports. Instances bound to `0.0.0.0` are checked on 127.0.0.1 and on the VM IP; other bindings are checked on their own address. It also starts two temporary plain containers (not chall-manager instances) with container ports 3000 and 5000 to confirm that `ops` reaches them through the VM IP while the container IP stays blocked. The VM-IP checks are skipped when the VM has no global IPv4 address:
 
 ```
 sudo tests/ops-isolation.sh
@@ -271,6 +273,7 @@ sudo tests/ops-isolation.sh
 4. An import preview is kept in the api's memory for 30 minutes, so after the api restarts you must run the preview again.
 5. The web app answers only to the Host names in `WEB_ALLOWED_HOSTS` (default `localhost:3000,127.0.0.1:3000`), which stops DNS rebinding. If you reach the VM by another name, add it in `challsmith.env` (comma separated); any other Host gets 421.
 6. The web app has one account, and it signs in to CTFd with the CTFd admin account, so the two passwords must be kept in step.
+7. When a challenge has an instance that failed to start (for example a listen address that is not on the VM, or an image that cannot be pulled), deleting the challenge can leave its other running instances behind (chall-manager v0.6.7). The cleanup page's instance step, a reboot, or `sudo ./cleanup.sh --instances-only` removes them.
 
 ## Troubleshooting
 
@@ -288,8 +291,8 @@ The Pulumi logs are in the `cm-pulumi` volume, mounted at `/var/lib/pulumi` in c
 
 - `ops` is not in the docker group. `/opt/challsmith` is mode 750 and `challsmith.env` is 600.
 - chall-manager mounts `docker.sock`, which is root-equivalent on the VM. The VM is meant for throwaway training use only.
-- Every published port binds to 127.0.0.1, so the services and instances are not reachable from the network.
-- The VM itself can reach the container networks, so `ops` is confined by an nftables table `inet challsmith_ops` (`/etc/challsmith/ops-firewall.nft`, loaded at boot by `challsmith-ops-firewall.service`). Egress is default-deny for `ops` (only sockets owned by `ops`; other users are unaffected) except loopback: it rejects all `ops` traffic into the Docker bridges (`docker0`, `br-*`, including the per-instance networks) and to the registry port 5000 and the web app port 3000 on every local address, then allows the rest of loopback and rejects everything else. `ops` still reaches CTFd on 127.0.0.1:8000, the instance ports (through Docker's root-owned port proxy), and local listeners such as Burp's proxy. Without this, `ops` could call the unauthenticated chall-manager API and read every instance flag, read the CTFd sessions in redis, or push a scenario to the registry that chall-manager would run with `docker.sock`. The default deny also stops software telemetry and update checks (Burp, Firefox). DNS lookups still resolve through the local stub (127.0.0.53, run by another user), so `ops` can resolve names but not connect. Consequence: `ops` has no internet access from the VM (no web browsing, no Burp BApp Store or updates, no Firefox add-ons), and the company intranet is unreachable too.
+- The platform services (CTFd, the web app, the registry) bind only to 127.0.0.1. Instance ports bind to `0.0.0.0` by default, so any machine on the same network can reach them; change the listen address on the settings page, for example to `127.0.0.1` for local-only access. Instances are deliberately vulnerable, so on an untrusted network set the listen address to `127.0.0.1` or use a host-only network.
+- The VM itself can reach the container networks, so `ops` is confined by an nftables table `inet challsmith_ops` (`/etc/challsmith/ops-firewall.nft`, loaded at boot by `challsmith-ops-firewall.service`). Egress is default-deny for `ops` (only sockets owned by `ops`; other users are unaffected) except loopback: it rejects all `ops` traffic into the Docker bridges (`docker0`, `br-*`, including the per-instance networks) and to the registry port 5000 and the web app port 3000 on every local address, then allows the rest of loopback and rejects everything else. The 3000/5000 rule matches the port `ops` dialed (`ct original proto-dst`), not the translated one, so an instance whose container port is 3000 or 5000 stays reachable on its published port, while a direct connection to 3000 or 5000 is still rejected. (Docker translates a connection to the VM's own address and a published port before this filter runs, but the filter still sees it as loopback traffic, so the `br-*` rules do not match it and the rule must use the port as dialed.) `ops` still reaches CTFd on 127.0.0.1:8000, the instance ports (127.0.0.1 through Docker's root-owned port proxy, the VM's own address through Docker's address translation), and local listeners such as Burp's proxy. Without this, `ops` could call the unauthenticated chall-manager API and read every instance flag, read the CTFd sessions in redis, or push a scenario to the registry that chall-manager would run with `docker.sock`. The default deny also stops software telemetry and update checks (Burp, Firefox). DNS lookups still resolve through the local stub (127.0.0.53, run by another user), so `ops` can resolve names but not connect. Consequence: `ops` has no internet access from the VM (no web browsing, no Burp BApp Store or updates, no Firefox add-ons), and the company intranet is unreachable too.
 - The firewall fails closed: `challsmith-ops-firewall.service` expires the `ops` account before loading the rules and unlocks it only after they loaded, so `ops` cannot log in if the load fails (`aps` is not affected). Docker keeps the per-instance `challenge-*` networks apart from the compose network; `tests/ops-isolation.sh` verifies it.
 - Before exporting the VM, run the cleanup (see "Cleanup before release"). `sudo ./cleanup.sh` runs the cleanup CLI in the `api` container and asks for confirmation.
 - Web app login: one account from `challsmith.env`, checked in constant time. A session is a random token in an `HttpOnly`, `SameSite=Strict` cookie that lasts 12 hours, and only its BLAKE3 hash is stored, so the database cannot be used to log in. The browser talks only to `web`, which calls `api` for it, and `api` checks the session on every endpoint except login, so `web` is not the only guard. Writes need an `Origin` whose host equals the request's `Host`, and that `Host` must be in `WEB_ALLOWED_HOSTS` (a request with any other `Host` is refused), and the `/api/auth/*` routes cannot be reached from the browser.
