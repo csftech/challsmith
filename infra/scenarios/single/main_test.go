@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	sdk "github.com/ctfer-io/chall-manager/sdk"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/resource"
@@ -25,6 +26,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	networkDir = dir
+	// no test reaches a real Docker socket unless it installs its own inspector
+	inspectContainer = func(string) (scenario.ContainerState, error) { return scenario.ContainerState{Running: true}, nil }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -40,6 +43,35 @@ func useNetwork(t *testing.T, files map[string]string) {
 	previous := networkDir
 	networkDir = dir
 	t.Cleanup(func() { networkDir = previous })
+}
+
+// inspected records which containers were checked and answers from a script per id.
+type inspected struct {
+	mu     sync.Mutex
+	states map[string][]scenario.ContainerState // per container id; the last one repeats
+	calls  map[string]int
+}
+
+func (i *inspected) inspect(id string) (scenario.ContainerState, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	n := i.calls[id]
+	i.calls[id]++
+	states := i.states[id]
+	if len(states) == 0 {
+		return scenario.ContainerState{Running: true}, nil
+	}
+	return states[min(n, len(states)-1)], nil
+}
+
+// useInspector replaces the Docker check for one test.
+func useInspector(t *testing.T, states map[string][]scenario.ContainerState) *inspected {
+	t.Helper()
+	i := &inspected{states: states, calls: map[string]int{}}
+	previous, previousTick := inspectContainer, pollInterval
+	inspectContainer, pollInterval = i.inspect, time.Millisecond
+	t.Cleanup(func() { inspectContainer, pollInterval = previous, previousTick })
+	return i
 }
 
 type mocks struct {
@@ -178,4 +210,14 @@ func TestSingleBadListenFails(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "listen")
 	assert.Empty(t, m.recs)
+}
+
+func TestSingleWaitsForHealthy(t *testing.T) {
+	i := useInspector(t, map[string][]scenario.ContainerState{
+		"container_id": {{Running: true, Health: "starting"}, {Running: true, Health: "healthy"}},
+	})
+	_, conn, _, err := run(t, base())
+	require.NoError(t, err)
+	assert.Equal(t, 2, i.calls["container_id"])
+	assert.Equal(t, "http://VM-IP:32768", conn)
 }
