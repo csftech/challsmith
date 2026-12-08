@@ -8,9 +8,11 @@ import { api, jsonInit } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
 import { isFlagPrefix } from "@/lib/flag";
 import { checkListen, previewHost, UNKNOWN_HOST } from "@/lib/network";
+import { isWaitSeconds } from "@/lib/startup";
 
 type Network = { listen: string; host_ip: string | null };
 type Defaults = { flag_prefix: string };
+type InstanceStart = { wait_seconds: number };
 
 export default function Settings() {
   const t = useTranslations("settings");
@@ -27,6 +29,11 @@ export default function Settings() {
   const [defaultsBusy, setDefaultsBusy] = useState(false);
   const [defaultsMsg, setDefaultsMsg] = useState("");
   const [defaultsMsgOk, setDefaultsMsgOk] = useState(false);
+  const [waitSeconds, setWaitSeconds] = useState("");
+  const [startLoaded, setStartLoaded] = useState(false);
+  const [startBusy, setStartBusy] = useState(false);
+  const [startMsg, setStartMsg] = useState("");
+  const [startMsgOk, setStartMsgOk] = useState(false);
 
   useEffect(() => {
     api<Network>("/settings/network").then(
@@ -43,6 +50,13 @@ export default function Settings() {
         setDefaultsLoaded(true);
       },
       (e) => setDefaultsMsg(errorText(e)),
+    );
+    api<InstanceStart>("/settings/instance-start").then(
+      (start) => {
+        setWaitSeconds(String(start.wait_seconds));
+        setStartLoaded(true);
+      },
+      (e) => setStartMsg(errorText(e)),
     );
   }, []);
 
@@ -80,8 +94,26 @@ export default function Settings() {
     }
   }
 
+  async function saveStart() {
+    setStartMsg("");
+    setStartMsgOk(false);
+    setStartBusy(true);
+    try {
+      const body = { wait_seconds: Number(waitSeconds.trim()) };
+      const start = await api<InstanceStart>("/settings/instance-start", jsonInit("PUT", body));
+      setWaitSeconds(String(start.wait_seconds));
+      setStartMsg(t("startupSaved"));
+      setStartMsgOk(true);
+    } catch (e) {
+      setStartMsg(errorText(e));
+    } finally {
+      setStartBusy(false);
+    }
+  }
+
   const host = previewHost(listen, hostIp);
   const flagPrefixValid = isFlagPrefix(flagPrefix);
+  const waitSecondsValid = isWaitSeconds(waitSeconds);
   const listenProblem = checkListen(listen, hostIp);
 
   return (
@@ -126,6 +158,30 @@ export default function Settings() {
             </>
           )}
           {defaultsMsg && <div className={defaultsMsgOk ? "note-ok" : "error"}>{defaultsMsg}</div>}
+        </section>
+
+        <section className="panel">
+          <h2>{t("startup")}</h2>
+          {startLoaded && (
+            <>
+              <label htmlFor="wait-seconds">{t("waitSeconds")}</label>
+              <input
+                id="wait-seconds"
+                inputMode="numeric"
+                size={6}
+                value={waitSeconds}
+                onChange={(e) => setWaitSeconds(e.target.value)}
+              />
+              {!waitSecondsValid && <p className="error">{t("waitSecondsInvalid")}</p>}
+              <p className="muted">{t("waitSecondsHint")}</p>
+              <div className="row">
+                <button className="primary" onClick={saveStart} disabled={startBusy || !waitSecondsValid}>
+                  {t("save")}
+                </button>
+              </div>
+            </>
+          )}
+          {startMsg && <div className={startMsgOk ? "note-ok" : "error"}>{startMsg}</div>}
         </section>
       </div>
     </Shell>
