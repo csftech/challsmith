@@ -16,9 +16,6 @@ import (
 	"github.com/csftech/challsmith/infra/scenarios/internal/scenario"
 )
 
-// waitTimeout (seconds) is shorter than the CTFd plugin's 600 s call to chall-manager, leaving time for image pulls and other containers.
-const waitTimeout = 180
-
 func main() { sdk.Run(deploy) }
 
 // networkDir is a variable so tests can point it at a temporary directory.
@@ -110,10 +107,6 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 					Ip:       pulumi.String(network.Listen),
 					Protocol: pulumi.String("tcp"),
 				}}
-			}
-			if s.Wait {
-				args.Wait = pulumi.Bool(true)
-				args.WaitTimeout = pulumi.Int(waitTimeout)
 			}
 			copts := opts
 			if m := s.Mount; m != nil {

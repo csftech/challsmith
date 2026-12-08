@@ -113,14 +113,6 @@ func TestParseMultiMountRW(t *testing.T) {
 	assert.Equal(t, &Mount{From: "php", Path: "/app", RW: true}, c.Services[0].Mount)
 }
 
-func TestParseMultiWait(t *testing.T) {
-	services := `[{"name":"web","image":"a","port":80,"entry":true},{"name":"db","image":"d","wait":true}]`
-	c, err := ParseMulti(multi(services))
-	require.NoError(t, err)
-	assert.False(t, c.Services[0].Wait)
-	assert.True(t, c.Services[1].Wait)
-}
-
 func TestParseMultiRejectsMount(t *testing.T) {
 	cases := map[string]string{
 		"missing source": mountSvcs("nope", "/app"),

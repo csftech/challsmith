@@ -366,23 +366,6 @@ func TestMultiSourceVolumesSortedByPath(t *testing.T) {
 	assert.Equal(t, []string{"/app", "/srv"}, paths)
 }
 
-// only db declares a healthcheck, so only db waits for it.
-func TestMultiWaitsForHealthy(t *testing.T) {
-	a := base()
-	a["services"] = `[{"name":"web","image":"w:1","port":80,"entry":true},{"name":"php","image":"p:1"},{"name":"db","image":"d:1","wait":true}]`
-	m, _, _, err := run(t, a)
-	require.NoError(t, err)
-	db := container(m, "db")
-	require.True(t, db.in["wait"].IsBool())
-	assert.True(t, db.in["wait"].BoolValue())
-	require.True(t, db.in["waitTimeout"].IsNumber())
-	assert.Equal(t, float64(180), db.in["waitTimeout"].NumberValue())
-	for _, svc := range []string{"web", "php"} {
-		assert.False(t, container(m, svc).in.HasValue("wait"), svc)
-		assert.False(t, container(m, svc).in.HasValue("waitTimeout"), svc)
-	}
-}
-
 func TestMultiNoMountNoVolume(t *testing.T) {
 	m, _, _, err := run(t, base())
 	require.NoError(t, err)
@@ -391,8 +374,6 @@ func TestMultiNoMountNoVolume(t *testing.T) {
 	for _, c := range containers(m) {
 		assert.False(t, c.in.HasValue("volumes"), c.name)
 		assert.False(t, c.in.HasValue("mounts"), c.name)
-		assert.False(t, c.in.HasValue("wait"), c.name)
-		assert.False(t, c.in.HasValue("waitTimeout"), c.name)
 		assert.Empty(t, c.replaceOnChanges, c.name)
 		assert.False(t, c.deleteBeforeReplace, c.name)
 		// every container starts from its image tag, mount or not
