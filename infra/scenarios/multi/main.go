@@ -115,7 +115,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 					Type:          pulumi.String("volume"),
 					Source:        vols[m.From][m.Path].Name,
 					Target:        pulumi.String(m.Path),
-					ReadOnly:      pulumi.Bool(true),
+					ReadOnly:      pulumi.Bool(!m.RW),
 					VolumeOptions: &docker.ContainerMountVolumeOptionsArgs{NoCopy: pulumi.Bool(true)},
 				}}
 				copts = append(slices.Clone(opts), pulumi.DependsOn([]pulumi.Resource{byName[m.From]}))

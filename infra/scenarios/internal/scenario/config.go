@@ -11,10 +11,11 @@ import (
 	"strings"
 )
 
-// Mount gives a service a read-only view of service From's Path, at the same path.
+// Mount gives a service a view of service From's Path, at the same path: read-only by default, read-write when RW.
 type Mount struct {
 	From string `json:"from"`
 	Path string `json:"path"`
+	RW   bool   `json:"rw,omitempty"`
 }
 
 type Service struct {

@@ -252,6 +252,34 @@ func dependsOn(r rec, name string) bool {
 	return slices.ContainsFunc(r.deps, func(urn string) bool { return strings.HasSuffix(urn, "::"+name) })
 }
 
+// web mounts php:/app read-only, db mounts the same path read-write.
+func TestMultiMountReadWrite(t *testing.T) {
+	a := base()
+	a["services"] = `[{"name":"web","image":"w:1","port":80,"entry":true,"mount":{"from":"php","path":"/app"}},` +
+		`{"name":"php","image":"p:1"},` +
+		`{"name":"db","image":"d:1","mount":{"from":"php","path":"/app","rw":true}}]`
+	m, _, _, err := run(t, a)
+	require.NoError(t, err)
+	vols := volumes(m)
+	require.Len(t, vols, 1)
+	volumeName := vols[0].in["name"].StringValue()
+
+	mountOf := func(svc string) resource.PropertyMap {
+		c := container(m, svc)
+		require.True(t, c.in["mounts"].IsArray(), svc)
+		ms := c.in["mounts"].ArrayValue()
+		require.Len(t, ms, 1, svc)
+		return ms[0].ObjectValue()
+	}
+	web := mountOf("web")
+	assert.True(t, web["readOnly"].IsBool() && web["readOnly"].BoolValue())
+	db := mountOf("db")
+	assert.True(t, db["readOnly"].IsBool() && !db["readOnly"].BoolValue())
+	assert.Equal(t, volumeName, db["source"].StringValue())
+	assert.True(t, db["volumeOptions"].ObjectValue()["noCopy"].BoolValue())
+	assert.True(t, dependsOn(container(m, "db"), "container-php"))
+}
+
 func TestMultiMountSharesOneVolume(t *testing.T) {
 	m, _, _, err := run(t, withMounts("p:1"))
 	require.NoError(t, err)
