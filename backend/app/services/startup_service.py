@@ -5,6 +5,8 @@ from app.services.errors import BadRequest
 from app.utils import file_util
 
 DEFAULT_WAIT_SECONDS = 30
+# Republishing updates every running instance inside one CTFd PATCH that the backend waits on for
+# at most 300 s, so keep this well below that.
 MAX_WAIT_SECONDS = 120
 FILE_NAME = "wait-timeout"
 
@@ -13,6 +15,7 @@ def _wait_file() -> Path:
     return Path(get_settings().network_dir) / FILE_NAME
 
 
+# The same rule is mirrored in infra/scenarios/internal/scenario/wait.go (ReadWait) and frontend/lib/startup.ts.
 def _parse_wait(text: str) -> int | None:
     text = text.strip()
     # isascii: str.isdigit() also accepts characters like superscript digits

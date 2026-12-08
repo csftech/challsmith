@@ -1,4 +1,4 @@
-export const MAX_WAIT_SECONDS = 120;
+const MAX_WAIT_SECONDS = 120;
 
 // Same range as the backend's instance-start setting; digits only, so "1.5" and "1e2" fail.
 export function isWaitSeconds(text: string): boolean {

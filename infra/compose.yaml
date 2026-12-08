@@ -97,7 +97,7 @@ services:
       - cm-state:/var/lib/chall-manager
       - cm-pulumi:/var/lib/pulumi
       - /var/run/docker.sock:/var/run/docker.sock
-      # scenarios read the listen address and the VM IP from here
+      # scenarios read the listen address, the VM IP and the wait limit from here
       - /etc/challsmith/net:/etc/challsmith/net:ro
 
   chall-manager-janitor:
@@ -176,7 +176,7 @@ services:
       - app-data:/var/lib/challsmith
       # writable: the pre-release cleanup may delete the Nexus credentials
       - /etc/challsmith/secrets:/run/challsmith-secrets
-      # writable: the settings page writes the listen address
+      # writable: the settings page writes the listen address and the wait limit
       - /etc/challsmith/net:/etc/challsmith/net
     depends_on:
       app-db:
