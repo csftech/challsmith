@@ -55,7 +55,8 @@ class ServiceSpec(BaseModel):
     def _mount(cls, v: str | None) -> str | None:
         if v is not None:
             parts = v.split(":")
-            source, path = parts[0], parts[1] if len(parts) > 1 else ""
+            source = parts[0]
+            path = parts[1] if len(parts) > 1 else ""
             mode = parts[2] if len(parts) == 3 else "ro"
             if (len(parts) not in (2, 3) or mode not in ("ro", "rw")
                     or not SERVICE_RE.fullmatch(source) or not MOUNT_PATH_RE.fullmatch(path)

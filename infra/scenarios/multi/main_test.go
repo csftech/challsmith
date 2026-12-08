@@ -272,9 +272,11 @@ func TestMultiMountReadWrite(t *testing.T) {
 		return ms[0].ObjectValue()
 	}
 	web := mountOf("web")
-	assert.True(t, web["readOnly"].IsBool() && web["readOnly"].BoolValue())
+	require.True(t, web["readOnly"].IsBool())
+	assert.True(t, web["readOnly"].BoolValue())
 	db := mountOf("db")
-	assert.True(t, db["readOnly"].IsBool() && !db["readOnly"].BoolValue())
+	require.True(t, db["readOnly"].IsBool())
+	assert.False(t, db["readOnly"].BoolValue())
 	assert.Equal(t, volumeName, db["source"].StringValue())
 	assert.True(t, db["volumeOptions"].ObjectValue()["noCopy"].BoolValue())
 	assert.True(t, dependsOn(container(m, "db"), "container-php"))

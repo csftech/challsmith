@@ -54,7 +54,7 @@ def build_additional(meta: challenge_schema.ChallengeMeta, images: dict[str, str
         if svc.mount:
             source, path, *mode = svc.mount.split(":")
             d["mount"] = {"from": source, "path": path}
-            if mode:
+            if mode == ["rw"]:
                 d["mount"]["rw"] = True
         services.append(d)
     return s.scenario_multi, {"services": json.dumps(services), **common}

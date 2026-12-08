@@ -64,6 +64,12 @@ def test_content_hash_changes_with_mount():
     assert hash_util.content_hash(mounted, {}) != hash_util.content_hash(META, {})
 
 
+def test_content_hash_changes_with_mount_mode():
+    def with_mount(mount: str):
+        return META.model_copy(update={"services": [META.services[0].model_copy(update={"mount": mount})]})
+    assert hash_util.content_hash(with_mount("php:/app:rw"), {}) != hash_util.content_hash(with_mount("php:/app"), {})
+
+
 def test_content_hash_changes_with_shared():
     shared = META.model_copy(update={"services": [META.services[0].model_copy(update={"shared": True})]})
     assert hash_util.content_hash(shared, {}) != hash_util.content_hash(META, {})
