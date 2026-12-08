@@ -89,7 +89,7 @@ if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; th
   healthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' "$db" 2>/dev/null)" = healthy ]; }
   wait_for 180 healthy && ok "nginx-php-db db becomes healthy" || { bad "nginx-php-db db becomes healthy"; docker logs "$db" 2>&1 | tail -5; }
   tables() { docker exec "$db" mariadb -uroot -pchange-me app -e 'SHOW TABLES' | grep -qx notes; }
-  wait_for 60 tables && ok "nginx-php-db db has notes" || bad "nginx-php-db db has notes"
+  tables && ok "nginx-php-db db has notes" || bad "nginx-php-db db has notes"
 else bad "nginx-php-db build"; fi
 extra=
 noflag nginx-php-db php

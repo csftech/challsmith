@@ -1,4 +1,4 @@
-description: nginx, PHP-FPM and MariaDB, three containers; site in shared/app (in the php image, mounted read-only by nginx), init SQL in shared/db; db is waited for until healthy
+description: nginx, PHP-FPM and MariaDB, three containers; site in shared/app (in the php image, mounted read-only by nginx), init SQL in shared/db; the instance link appears once db is healthy (up to the wait set on the settings page)
 scenario: multi
 protocol: http
 instance:
