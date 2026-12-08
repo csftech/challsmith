@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	sdk "github.com/ctfer-io/chall-manager/sdk"
 	"github.com/pulumi/pulumi-docker/sdk/v5/go/docker"
@@ -21,11 +22,18 @@ func main() { sdk.Run(deploy) }
 // networkDir is a variable so tests can point it at a temporary directory.
 var networkDir = scenario.NetworkDir
 
+// inspectContainer and pollInterval are variables so tests can fake Docker and speed up the wait.
+var (
+	inspectContainer scenario.Inspector = scenario.InspectDocker
+	pollInterval                        = time.Second
+)
+
 func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption) error {
 	network, err := scenario.ReadNetwork(networkDir)
 	if err != nil {
 		return err
 	}
+	wait := scenario.ReadWait(networkDir)
 
 	cfg, err := scenario.ParseMulti(req.Config.Additional)
 	if err != nil {
@@ -142,9 +150,24 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 		}
 	}
 
-	resp.ConnectionInfo = entry.Ports.ApplyT(func(ports []docker.ContainerPort) (string, error) {
+	inputs := []any{entry.Ports}
+	for _, s := range cfg.Services {
+		inputs = append(inputs, byName[s.Name].ID())
+	}
+	// The apply blocks until the containers are healthy or the wait is over; the link is given either way.
+	resp.ConnectionInfo = pulumi.All(inputs...).ApplyT(func(values []any) (string, error) {
+		ports := values[0].([]docker.ContainerPort)
 		if len(ports) == 0 || ports[0].External == nil {
 			return "", fmt.Errorf("entry container has no published port")
+		}
+		var targets []scenario.Target
+		for i, s := range cfg.Services {
+			// values[0] is the entry's ports, then one container id per service.
+			id := string(values[i+1].(pulumi.ID))
+			targets = append(targets, scenario.Target{Name: s.Name, ID: id})
+		}
+		for _, note := range scenario.WaitHealthy(targets, wait, pollInterval, inspectContainer) {
+			req.Ctx.Log.Warn(note, nil)
 		}
 		return scenario.ConnectionInfo(entryProto, network.Host, *ports[0].External), nil
 	}).(pulumi.StringOutput)

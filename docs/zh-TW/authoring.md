@@ -73,9 +73,20 @@
 - 來源服務一律以讀寫方式掛載。
 - 讀寫掛載需要重建過的 scenario image。`install.sh` 會重建，清理頁也有重建按鈕。舊的 scenario image 會忽略 `rw`，仍以唯讀方式掛載。
 
+### 等候容器 healthy
+
+instance 啟動時，scenario 會在建立 container 之後、產生 instance 連結之前，透過 Docker 檢查每個 container 的健康狀態。單一 container 與多 container 的題目都適用。
+
+- image 有 `HEALTHCHECK` 的 container（包含從 base image 繼承的）會在執行中且仍是 `starting` 時被等候。要關掉繼承來的檢查，請寫 `HEALTHCHECK NONE`。沒有 `HEALTHCHECK` 的 container 不會被等候。
+- container 變成 healthy、被 Docker 判定為 unhealthy、已經停止，或讀不到健康狀態時，scenario 就不再等它。達到上限時也不再等。上限在設定頁設定（見[設定頁](#設定頁)），預設是 30 秒，0 代表不等候。
+- 連結一律會給，instance 不會因為等候而失敗。連結出現時服務還沒準備好的話，請看[連結出現了，服務卻還沒準備好](troubleshooting.md#連結出現了服務卻還沒準備好)。
+- 沒有 `--start-period` 時，Docker 要等一個 `--interval`（預設 30 秒）才做第一次檢查，所以每次啟動都至少要等這麼久，最多等到上限。請像 `nginx-php-db` 範本一樣設定 `--start-period` 與 `--start-interval`。
+- 啟動順序不保證。唯一的例外是掛載另一個服務資料夾的服務，它一定在那個服務之後啟動。啟動時就要連其他服務的程式必須自己重試。
+- 要有重建過的 scenario image 才會等候。`install.sh` 會重建，清理頁也有重建按鈕。舊的 scenario image 不會等候。
+
 ## 設定頁
 
-設定頁（導覽列的「設定」）可以設定 instance 對外 port 的監聽位址：
+設定頁（導覽列的「設定」）有三個面板。第一個可以設定 instance 對外 port 的監聽位址：
 
 - `0.0.0.0`（預設，從其他機器例如 Kali 也連得到）。
 - `127.0.0.1`（只有這台 VM 連得到）。
@@ -89,6 +100,8 @@
 - IP 改變之後（DHCP、換了網路），請重新開機，或執行 `sudo systemctl restart challsmith-boot-reset`，這也會刪除執行中的 instance。
 
 第二個面板「題目預設值」可以設定 flag prefix（預設 `CTF`），之後從範本建立的題目都會用它開頭。已經建立的題目維持原本的 prefix，要在各題的編輯頁個別修改。沒有 `flag_prefix` 的 `challenge.yml` 一律視為 `CTF`，要保留舊的 flag，就在檔案裡加上 `flag_prefix: APS`。這只會影響經由 Git 或備份匯入的手寫檔案，challsmith 匯出的檔案一定有 `flag_prefix`。也可以先做一次 Git 匯出，challsmith 會把資料庫裡的 prefix（`APS`）寫進每個匯出的 `challenge.yml`。如果題目存著的 prefix 不符合新規則（英文字母、數字、`_` 與 `-`，長度 1 到 32 個字元），匯出仍然正常，但匯入時會被判定為無效，要先在編輯器修正 prefix。新人首頁寫了 flag 的格式，所以改了預設 prefix 時，也要修改 `infra/ctfd/index.md` 裡的 flag 格式（見 [CTFd 首頁](install.md#ctfd-首頁)）。
+
+「instance 啟動」面板可以設定「等候容器 healthy 的上限（秒）」，是 0 到 120 的整數，預設 30，0 代表不等候（見[等候容器 healthy](#等候容器-healthy)）。存檔後啟動的 instance 就會套用，不必重新發佈。題目重新發佈時，執行中 instance 的原地更新也會套用。
 
 ## 題目列表
 
@@ -109,7 +122,7 @@
 | 範本 | scenario | 內容 |
 |---|---|---|
 | `php` | single | PHP 8.6 內建 web server，單一 container |
-| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container。請看表格下方的說明。 |
+| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container，db 帶有 `HEALTHCHECK`，所以連結會等它。請看表格下方的說明。 |
 | `python-flask` | single | Python 3.15 與 Flask web app，單一 container |
 | `node-nextjs` | single | Node.js 26 上的 Next.js 16 App Router app，單一 container |
 | `tcp` | single | 以 socat 提供的 TCP 服務，單一 container，分類為 Pwn |
@@ -120,6 +133,11 @@
 - nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓新人看到的內容。
 - 網站只放在 php 的 image，nginx 在執行時以唯讀方式掛載 php 的 `/app`。
 - PHP 在執行時寫入的檔案（例如上傳的檔案）nginx 也能提供，但前提是 PHP 的使用者能寫入那個資料夾（見[掛載另一個服務的資料夾](#掛載另一個服務的資料夾)）。
+- db 的 Dockerfile 帶有 `HEALTHCHECK`，所以 MariaDB 初始化完成，或達到等候上限時，才會出現 instance 連結（見[等候容器 healthy](#等候容器-healthy)）。用舊版範本建立的既有題目，在 db 的 Dockerfile 加上這一行並重新發佈後，就會有同樣的等候（`healthcheck.sh` 內建在官方 MariaDB image）：
+
+  ```dockerfile
+  HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3 CMD ["healthcheck.sh", "--connect", "--innodb_initialized"]
+  ```
 
 ## 在自己的 Dockerfile 使用 Nexus
 

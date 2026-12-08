@@ -16,6 +16,21 @@ docker compose -p challsmith exec chall-manager ls /var/lib/pulumi/logs
 
 Pulumi 的 log 放在 `cm-pulumi` volume，也就是 chall-manager 內的 `/var/lib/pulumi`。常見原因有 `additional` 的鍵填錯（scenario 會指出是哪一個）、image 沒有推到 `localhost:5000`，以及沒有安裝 Pulumi docker plugin。
 
+## 連結出現了，服務卻還沒準備好
+
+即使 container 還不是 healthy，instance 的連結照樣會給，所以新人打開時，服務可能還在啟動。請檢查：
+
+- 該服務的 `HEALTHCHECK`，包括 image 有沒有設定與 `--start-period`（見[等候容器 healthy](authoring.md#等候容器-healthy)）。
+- 設定頁的等候上限。達到上限就不再等，0 代表不等候。
+- Docker 自己的 container health 記錄：
+
+```
+docker ps --filter name=challenge-
+docker inspect -f '{{json .State.Health}}' <container>
+```
+
+第一個指令用來找出 container，第二個會顯示它的健康狀態與最近幾次檢查的輸出。
+
 ## 已知限制
 
 1. instance 不會在 VM 重開機或 Docker 重新啟動後保留，這是刻意的設計。Docker 可能替重新啟動的 container 分配新的對外 port，CTFd 就會顯示失效的連線網址。

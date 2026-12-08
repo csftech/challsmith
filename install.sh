@@ -85,7 +85,7 @@ systemctl restart challsmith-ops-firewall.service
 install -m 644 "$SRC/infra/boot/challsmith-boot-reset.service" /etc/systemd/system/challsmith-boot-reset.service
 systemctl daemon-reload
 systemctl enable challsmith-boot-reset.service
-# the listen address and VM IP shared with chall-manager and the api; must exist before the stack starts (it is a bind mount)
+# the listen address, VM IP and wait limit shared with chall-manager and the api; must exist before the stack starts (it is a bind mount)
 install -d -m 755 /etc/challsmith/net
 "$SRC/infra/boot/host-ip.sh"
 

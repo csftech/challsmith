@@ -73,9 +73,20 @@ A read-write mount lets the mounting service write into the source service's fol
 - The source service always mounts read-write.
 - Read-write mounts need the rebuilt scenario image. `install.sh` rebuilds it, and the Cleanup page has a rebuild button. An older scenario image ignores `rw` and mounts read-only.
 
+### Waiting for healthy containers
+
+When an instance starts, the scenario checks the health of each container through Docker after creating the containers and before it produces the instance link. This applies to single-container and multi-container challenges alike.
+
+- A container whose image has a `HEALTHCHECK`, including one inherited from the base image, is waited for while it is running and still `starting`. Write `HEALTHCHECK NONE` to turn an inherited check off. Containers without a `HEALTHCHECK` are not waited for.
+- The scenario stops waiting for a container once it is healthy, marked unhealthy by Docker, or stopped, or when its health cannot be read. It also stops waiting when the limit is reached. The limit is set on the Settings page (see [The settings page](#the-settings-page)); the default is 30 seconds and 0 turns waiting off.
+- The link is always given, and the instance never fails because of the wait. If a service was not ready when the link appeared, see [The link appears before a service is ready](troubleshooting.md#the-link-appears-before-a-service-is-ready).
+- Without `--start-period`, Docker runs the first check only after one `--interval` (30 seconds by default), so every start would wait at least that long, up to the limit. Set `--start-period` and `--start-interval` the way the `nginx-php-db` template does.
+- Start order is not guaranteed. The one exception is that a service that mounts another service's folder starts after that service. A program that connects to another service at startup must retry on its own.
+- Waiting needs the rebuilt scenario image. `install.sh` rebuilds it, and the Cleanup page has a rebuild button. An older scenario image does not wait.
+
 ## The settings page
 
-The settings page ("Settings" in the navigation) sets the listen address of instance ports:
+The settings page ("Settings" in the navigation) has three panels. The first sets the listen address of instance ports:
 
 - `0.0.0.0` (the default, reachable from other machines such as Kali);
 - `127.0.0.1` (this VM only);
@@ -89,6 +100,8 @@ The page previews what CTFd will show and warns about a specific address (not `0
 - After the IP changes (DHCP, another network), reboot or run `sudo systemctl restart challsmith-boot-reset`. This also deletes running instances.
 
 The second panel, "Challenge defaults", sets the "Flag prefix" (default `CTF`) that challenges created from a template from now on start with. Challenges that already exist keep their prefix; change it one by one on each challenge's edit page. A `challenge.yml` without `flag_prefix` means `CTF`, so add `flag_prefix: APS` to such a file to keep its old flags (this concerns hand-written files imported through Git or a backup; files exported by challsmith always contain `flag_prefix`). Alternatively, run a Git export first: challsmith writes the stored prefix (`APS`) into every exported `challenge.yml`. A challenge whose stored prefix breaks the new rule (English letters, digits, `_` and `-`, 1 to 32 characters) still exports fine, but it is reported as invalid on import until its prefix is fixed in the editor. The trainee page tells players the flag format, so when you change the default prefix, also change the flag format in `infra/ctfd/index.md` (see [The CTFd home page](install.md#the-ctfd-home-page)).
+
+The panel "Instance start" sets "Longest wait for healthy containers (seconds)": a whole number from 0 to 120, default 30, where 0 turns waiting off (see [Waiting for healthy containers](#waiting-for-healthy-containers)). It applies to instances started after saving, without republishing. It also applies to the in-place updates of running instances when a challenge is republished.
 
 ## The challenge list
 
@@ -109,7 +122,7 @@ The second panel, "Challenge defaults", sets the "Flag prefix" (default `CTF`) t
 | Template | Scenario | Contents |
 |---|---|---|
 | `php` | single | PHP 8.6 built-in web server, one container |
-| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers. See the notes below the table. |
+| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers; the db has a `HEALTHCHECK`, so the link waits for it. See the notes below the table. |
 | `python-flask` | single | Python 3.15 and Flask web app, one container |
 | `node-nextjs` | single | Next.js 16 App Router app on Node.js 26, one container |
 | `tcp` | single | TCP service served by socat, one container, category Pwn |
@@ -120,6 +133,11 @@ Notes on `nginx-php-db`:
 - nginx serves every file under `shared/app/` that does not end in `.php` as is, dotfiles such as `.git/` or `.env` included, so remove from the upload whatever players should not see.
 - The site is in the php image only, and nginx mounts `/app` from php read-only at run time.
 - Files that PHP writes at runtime (for example uploads) are served by nginx too, but only once their folder is writable by PHP's user (see [Mounting another service's folder](#mounting-another-services-folder)).
+- The db's Dockerfile has a `HEALTHCHECK`, so the instance link appears once MariaDB has finished initialising, or when the wait limit is reached (see [Waiting for healthy containers](#waiting-for-healthy-containers)). An existing challenge made from an older template gets the wait after you add this line to the db's Dockerfile and republish (`healthcheck.sh` ships in the official MariaDB image):
+
+  ```dockerfile
+  HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3 CMD ["healthcheck.sh", "--connect", "--innodb_initialized"]
+  ```
 
 ## Using Nexus in your own Dockerfile
 

@@ -16,6 +16,21 @@ docker compose -p challsmith exec chall-manager ls /var/lib/pulumi/logs
 
 The Pulumi logs are in the `cm-pulumi` volume, mounted at `/var/lib/pulumi` in chall-manager. Typical causes are a wrong `additional` key (the scenario reports which one), an image that was not pushed to `localhost:5000`, and a missing Pulumi docker plugin.
 
+## The link appears before a service is ready
+
+The instance link is given even when a container was not healthy yet, so a service can still be starting when a player opens it. Check these:
+
+- The service's `HEALTHCHECK`: whether its image has one, and its `--start-period` (see [Waiting for healthy containers](authoring.md#waiting-for-healthy-containers)).
+- The wait limit on the Settings page. Waiting stops when it is reached, and 0 turns waiting off.
+- Docker's own health log for the container:
+
+```
+docker ps --filter name=challenge-
+docker inspect -f '{{json .State.Health}}' <container>
+```
+
+The first command finds the container. The second shows its health status and the output of the last checks.
+
 ## Known limitations
 
 1. Instances do not survive a VM reboot or a Docker restart, on purpose. Docker may give a restarted container a new host port, which would leave CTFd showing a dead connection URL.
