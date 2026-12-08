@@ -27,7 +27,8 @@ class ServiceSpec(BaseModel):
     image: str | None = None
     env: dict[str, str] = {}
     shared: bool = False
-    mount: str | None = None  # "<service>:<absolute path>", read-only at runtime
+    # "<service>:<absolute path>[:ro|:rw]"; read-only unless :rw ("ro" is the default, stored without the suffix)
+    mount: str | None = None
 
     @model_validator(mode="after")
     def _shared(self):
@@ -53,11 +54,17 @@ class ServiceSpec(BaseModel):
     @classmethod
     def _mount(cls, v: str | None) -> str | None:
         if v is not None:
-            source, _, path = v.partition(":")
-            if (not SERVICE_RE.fullmatch(source) or not MOUNT_PATH_RE.fullmatch(path)
+            parts = v.split(":")
+            source = parts[0]
+            path = parts[1] if len(parts) > 1 else ""
+            mode = parts[2] if len(parts) == 3 else "ro"
+            if (len(parts) not in (2, 3) or mode not in ("ro", "rw")
+                    or not SERVICE_RE.fullmatch(source) or not MOUNT_PATH_RE.fullmatch(path)
                     or posixpath.normpath(path) != path or ".." in v):
-                raise ValueError(f"mount {v!r} must be <service>:<clean absolute path>, e.g. php:/app"
+                raise ValueError(f"mount {v!r} must be <service>:<clean absolute path>[:ro|:rw], e.g. php:/app"
                                  " (letters, digits, . _ - and /, no trailing /, no . segments, no ..)")
+            if mode == "ro":
+                return f"{source}:{path}"
         return v
 
 

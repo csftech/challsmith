@@ -156,12 +156,28 @@ def test_mount_roundtrip():
     assert challenge_schema.parse_challenge_yml(out) == meta
 
 
+def test_mount_mode():
+    assert challenge_schema.ServiceSpec(name="db", mount="php:/app:rw").mount == "php:/app:rw"
+    assert challenge_schema.ServiceSpec(name="web", mount="php:/app:ro").mount == "php:/app"
+    assert challenge_schema.ServiceSpec(name="web", mount="php:/app").mount == "php:/app"
+
+
+def test_mount_rw_roundtrip():
+    meta = challenge_schema.parse_challenge_yml(MULTI).model_dump(mode="json")
+    meta["services"][0]["mount"] = "php:/app:rw"
+    meta = challenge_schema.ChallengeMeta.model_validate(meta)
+    out = challenge_schema.dump_challenge_yml(meta)
+    assert b"mount: php:/app:rw" in out
+    assert challenge_schema.parse_challenge_yml(out) == meta
+
+
 def test_dump_omits_mount_none():
     assert b"mount" not in challenge_schema.dump_challenge_yml(challenge_schema.parse_challenge_yml(SPEC))
 
 
-@pytest.mark.parametrize("m", ["php:app", "php:/", "php:/a/../b", "php:/a/./b", "php:/app/", "php:/app:ro",
-                               "php:/a b", "php", "PHP:/app", ":/app", "php:/a..b", "php://app"])
+@pytest.mark.parametrize("m", ["php:app", "php:/", "php:/a/../b", "php:/a/./b", "php:/app/",
+                               "php:/app:xx", "php:/app:rw:x", "php:/app:", "php:/app:RW", "php:/a b",
+                               "php", "PHP:/app", ":/app", "php:/a..b", "php://app"])
 def test_mount_rejects_bad_format(m):
     with pytest.raises(ValidationError, match="mount .*clean absolute path"):
         challenge_schema.ServiceSpec(name="web", mount=m)
@@ -171,7 +187,7 @@ def test_mount_accepts_dot_segments():
     assert challenge_schema.ServiceSpec(name="web", mount="php:/app/.well-known").mount == "php:/app/.well-known"
 
 
-@pytest.mark.parametrize("case", ["missing source", "self", "chain", "single"])
+@pytest.mark.parametrize("case", ["missing source", "self", "chain", "chain rw", "single"])
 def test_mount_rejects_bad_source(case):
     meta = challenge_schema.parse_challenge_yml(MULTI).model_dump(mode="json")
     web, php = meta["services"]
@@ -181,6 +197,8 @@ def test_mount_rejects_bad_source(case):
         web["mount"] = "web:/app"
     elif case == "chain":
         php["mount"] = "web:/app"
+    elif case == "chain rw":
+        php["mount"] = "web:/app:rw"
     else:
         meta |= {"scenario": "single", "services": [web]}
         web["mount"] = "php:/app"

@@ -1,9 +1,13 @@
-export function splitMount(mount: string | null): { from: string; path: string } {
-  if (!mount) return { from: "", path: "/app" };
+export function splitMount(mount: string | null): { from: string; path: string; rw: boolean } {
+  if (!mount) return { from: "", path: "/app", rw: false };
   const i = mount.indexOf(":");
-  return { from: mount.slice(0, i), path: mount.slice(i + 1) };
+  const rest = mount.slice(i + 1);
+  const rw = rest.endsWith(":rw");
+  return { from: mount.slice(0, i), path: rw ? rest.slice(0, -":rw".length) : rest, rw };
 }
 
-export function joinMount(from: string, path: string, others: string[]): string | null {
-  return from && others.includes(from) ? `${from}:${path.trim()}` : null;
+export function joinMount(from: string, path: string, rw: boolean, others: string[]): string | null {
+  if (!from || !others.includes(from)) return null;
+  const base = `${from}:${path.trim()}`;
+  return rw ? `${base}:rw` : base;
 }

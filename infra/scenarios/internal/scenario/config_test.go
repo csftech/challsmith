@@ -99,10 +99,18 @@ func TestParseMultiMount(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, c.Services, 3)
 	assert.Equal(t, &Mount{From: "php", Path: "/app"}, c.Services[0].Mount)
+	assert.False(t, c.Services[0].Mount.RW)
 	assert.Nil(t, c.Services[1].Mount)
 	assert.Nil(t, c.Services[2].Mount)
 	_, err = ParseMulti(multi(mountSvcs("php", "/app/.well-known")))
 	assert.NoError(t, err, "dot-leading segments are legal")
+}
+
+func TestParseMultiMountRW(t *testing.T) {
+	services := `[{"name":"web","image":"a","port":80,"entry":true,"mount":{"from":"php","path":"/app","rw":true}},{"name":"php","image":"p"}]`
+	c, err := ParseMulti(multi(services))
+	require.NoError(t, err)
+	assert.Equal(t, &Mount{From: "php", Path: "/app", RW: true}, c.Services[0].Mount)
 }
 
 func TestParseMultiRejectsMount(t *testing.T) {
