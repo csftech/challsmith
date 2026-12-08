@@ -61,17 +61,17 @@ Files the source writes at run time (for example PHP uploads) are visible to the
 
 Make only that folder writable, not the whole mounted folder, for example `RUN mkdir -p /app/uploads && chown www-data /app/uploads`.
 
+In `nginx-php-db`, nginx passes every `.php` file it can see to PHP, so a `.php` file uploaded there would run. If uploads must not run, deny `.php` there in the web service's `default.conf`, for example `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`.
+
+Challenges made from an older `nginx-php-db` template keep copying the site into both images. To switch one to the mount, set "Mount" on web to `php:/app`, untick "shared folder" on web and remove `COPY shared/app/ /app/` from web's Dockerfile.
+
 A read-write mount lets the mounting service write into the source service's folder, for example a db service writing into the php site folder.
 
 - The mounting service writes as its own user (`mysql` in the official MariaDB image). That user does not exist in the source image, so the source's Dockerfile must set the folder's owner by numeric uid, or make it writable.
 - Open up only the folder that needs it, as in the uploads example above.
 - To look up the uid, run for example `docker run --rm --entrypoint id mariadb:11 -u mysql`.
-- The source service always mounts read-write, and every instance has its own volume.
+- The source service always mounts read-write.
 - Read-write mounts need the rebuilt scenario image. `install.sh` rebuilds it, and the Cleanup page has a rebuild button. An older scenario image ignores `rw` and mounts read-only.
-
-In `nginx-php-db`, nginx passes every `.php` file it can see to PHP, so a `.php` file uploaded there would run. If uploads must not run, deny `.php` there in the web service's `default.conf`, for example `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`.
-
-Challenges made from an older `nginx-php-db` template keep copying the site into both images. To switch one to the mount, set "Mount" on web to `php:/app`, untick "shared folder" on web and remove `COPY shared/app/ /app/` from web's Dockerfile.
 
 ## The settings page
 
