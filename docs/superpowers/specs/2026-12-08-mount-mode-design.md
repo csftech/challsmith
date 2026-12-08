@@ -36,7 +36,6 @@
 5. 文件（英文與正體中文的 authoring、reference）：
    - 說明 `:rw` 的寫法與用途：讓掛載方寫進來源服務的資料夾，例如 db 把檔案寫進 php 的網站目錄。
    - 寫入權限：掛載方的程式以自己的使用者執行，例如 MariaDB 是 `mysql`。來源方的 Dockerfile 要讓這個使用者對目標資料夾有寫入權限，做法和現有說明的上傳資料夾相同。
-   - MariaDB 寫檔要注意的設定（例如 `secure_file_priv`），以 VM 實測結果為準。
 
 ## 留給實作決定
 
@@ -53,5 +52,5 @@
 - 前端：拆解與組合掛載字串的 node 測試（含 `rw`），以及 typecheck、build。
 - VM：
   - 原地升級安裝後，e2e 全數通過。
-  - 發布一題 db 以 `rw` 掛載 php `/app` 的 `nginx-php-db` 題目，開實例，在 db 用 `SELECT ... INTO OUTFILE` 寫一個 PHP 檔到 `/app`，再從網頁打開它，確認 php 會執行。nginx 照舊不能寫入。
+  - 發布一題 db 以 `rw` 掛載 php `/app` 的 `nginx-php-db` 題目，開實例，在 db 容器裡寫一個純文字檔到 `/app`，確認從網頁讀得到，而且在 web 容器裡寫入 `/app` 會失敗。
   - 既有題目照常可以發布與開實例。
