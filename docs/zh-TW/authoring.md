@@ -77,12 +77,12 @@
 
 instance 啟動時，scenario 會在建立 container 之後、產生 instance 連結之前，透過 Docker 檢查每個 container 的健康狀態。單一 container 與多 container 的題目都適用。
 
-- image 有 `HEALTHCHECK` 的 container（包含從 base image 繼承的）會在執行中且仍是 `starting` 時被等候，要關掉繼承來的檢查，請寫 `HEALTHCHECK NONE`，沒有 `HEALTHCHECK` 的 container 不會被等候。
+- image 有 `HEALTHCHECK` 的 container（包含從 base image 繼承的）會在執行中且仍是 `starting` 時被等候。要關掉繼承來的檢查，請寫 `HEALTHCHECK NONE`。沒有 `HEALTHCHECK` 的 container 不會被等候。
 - container 變成 healthy、被 Docker 判定為 unhealthy、已經停止，或讀不到健康狀態時，scenario 就不再等它。達到上限時也不再等。上限在設定頁設定（見[設定頁](#設定頁)），預設是 30 秒，0 代表不等候。
 - 連結一律會給，instance 不會因為等候而失敗。連結出現時服務還沒準備好的話，請看[連結出現了，服務卻還沒準備好](troubleshooting.md#連結出現了服務卻還沒準備好)。
 - 沒有 `--start-period` 時，Docker 要等一個 `--interval`（預設 30 秒）才做第一次檢查，所以每次啟動都至少要等這麼久，最多等到上限。請像 `nginx-php-db` 範本一樣設定 `--start-period` 與 `--start-interval`。
 - 啟動順序不保證。唯一的例外是掛載另一個服務資料夾的服務，它一定在那個服務之後啟動。啟動時就要連其他服務的程式必須自己重試。
-- 要有重建過的 scenario image 才會等候，`install.sh` 會重建，清理頁也有重建按鈕，舊的 scenario image 不會等候。
+- 要有重建過的 scenario image 才會等候。`install.sh` 會重建，清理頁也有重建按鈕。舊的 scenario image 不會等候。
 
 ## 設定頁
 

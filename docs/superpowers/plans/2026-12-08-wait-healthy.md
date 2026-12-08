@@ -187,14 +187,14 @@ echo 'notes=' . $p->query('SELECT COUNT(*) FROM notes')->fetchColumn();
 - Modify: `docs/en/authoring.md`、`docs/zh-TW/authoring.md`、`docs/en/reference.md`、`docs/zh-TW/reference.md`、`docs/en/troubleshooting.md`、`docs/zh-TW/troubleshooting.md`
 
 - [ ] **Step 1: authoring**（改寫 Task 4 加入的「Waiting for healthy containers」一節與相關文字，中英對齊）：
-  - image 有 HEALTHCHECK 的容器，instance 會等它 healthy 才給連結，最多等設定頁的上限（預設 30 秒，0 不等候）。容器停止、被判定 unhealthy 或上限到了，就照樣給連結，chall-manager 的記錄留一行警告；instance 不會因此失敗。單容器與多容器題目都適用。
+  - image 有 HEALTHCHECK 的容器，instance 會等它 healthy 才給連結，最多等設定頁的上限（預設 30 秒，0 不等候）。容器停止、被判定 unhealthy 或上限到了，就照樣給連結；instance 不會因此失敗。chall-manager v0.6.7 看不到 Pulumi 的警告，所以文件請出題者用 `docker inspect -f '{{json .State.Health}}' <container>` 查容器的健康記錄。單容器與多容器題目都適用。
   - 沒有 `--start-period` 時，第一次檢查要等一個 `--interval`（預設 30 秒），所以要像範本一樣設定 `--start-period` 與 `--start-interval`。base image 繼承的 HEALTHCHECK 也算，寫 `HEALTHCHECK NONE` 可以關掉。
   - 容器的啟動順序不保證，只有掛載別人資料夾的服務一定在來源之後啟動；啟動時就要連其他服務的程式要自己重試。
   - 既有的 `nginx-php-db` 題目，在 db 的 Dockerfile 加上 Global Constraints 那一行再重新發佈（附上那一行）。需要重建過的 scenario image（`install.sh` 會重建，清理頁也有重建按鈕）。
   - 「設定頁」一節補上「instance 啟動」區塊的說明。
   - 範本表格與 `nginx-php-db` 的說明，和新的行為一致。
 - [ ] **Step 2: reference**：移除 Task 4 加入的 `wait` 列。
-- [ ] **Step 3: troubleshooting**：加一項：連結出現了服務卻還沒準備好時，檢查該服務的 HEALTHCHECK（是否設定、`--start-period`）與設定頁的上限，chall-manager 的記錄會有 `<服務>: <原因>` 的警告；並連到 authoring 的等候一節。
+- [ ] **Step 3: troubleshooting**：加一項：連結出現了服務卻還沒準備好時，檢查該服務的 HEALTHCHECK（是否設定、`--start-period`）與設定頁的上限，並用 `docker inspect -f '{{json .State.Health}}' <container>` 看容器的健康記錄（chall-manager 看不到警告）；並連到 authoring 的等候一節。
 - [ ] **Step 4: `python tests/docs-check.py` 輸出 `docs check: OK`；三個 zh-TW 檔案用 `python C:/Users/csf/.claude/skills/zh-tw-writing/scripts/check_zh.py` 檢查，改動的文字沒有新的用語、標點或 AI 腔提醒；`git show --stat HEAD` 列出六個檔案。**
 - [ ] **Step 5: Commit** `docs: waiting for healthy containers, the settings page limit`
 
@@ -203,6 +203,6 @@ echo 'notes=' . $p->query('SELECT COUNT(*) FROM notes')->fetchColumn();
 - [ ] **Step 1:** VM 上原地執行 `sudo ./install.sh`：rc 0，沒有重新產生密碼，情境 image 重建。
 - [ ] **Step 2:** 完整 e2e 全數通過、沒有殘留（含 Task 9 的 db.php 檢查，以及 instance 執行中重新發佈）；templates smoke `ALL PASS`。
 - [ ] **Step 3:** `nginx-php-db` 題目，初始化 SQL 結尾加上 `DO SLEEP(15);` 並加入 db.php：拿到連結時 db.php 第一次就回 `notes=`，等候時間在 15 秒以上；記錄秒數。
-- [ ] **Step 4:** db 的 HEALTHCHECK 一直失敗的題目：照樣拿到連結，記錄等了幾秒；chall-manager 的記錄有警告；除了執行中的 instance 之外沒有多出來的 `challenge-*` 容器。
+- [ ] **Step 4:** db 的 HEALTHCHECK 一直失敗的題目：照樣拿到連結，記錄等了幾秒；用 `docker inspect` 確認該容器的健康狀態不是 healthy；除了執行中的 instance 之外沒有多出來的 `challenge-*` 容器。
 - [ ] **Step 5:** 設定頁（API）把上限改成 0：新的 instance 不等候；改回 30，GET 回 30。
 - [ ] **Step 6:** 清掉驗收用的題目、使用者與 instance，確認沒有殘留。

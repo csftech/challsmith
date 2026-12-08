@@ -51,6 +51,8 @@ def test_multi_template_publish(web, admin, new_challenge, register_user):
     # the template's own files must be readable by php-fpm (build-context modes), before we replace any
     dave = register_user("dave")
     dave_url = start_instance(dave, cid)
+    wait_seconds = check(web.get(f"{WEB}/api/settings/instance-start"))["wait_seconds"]
+    assert wait_seconds > 0, "the Settings page wait must be above 0 for this check"
     # the link only appears once db is healthy, so the init SQL has run: one request, no retry
     page = requests.get(dave_url + "/db.php", timeout=30)
     assert page.status_code == 200 and page.text.startswith("notes="), f"db.php -> {page.status_code} {page.text[:80]!r}"
