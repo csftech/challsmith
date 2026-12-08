@@ -51,7 +51,7 @@
 服務也可以在執行時掛載另一個服務的資料夾。在編輯頁設定「掛載」，或在 `challenge.yml` 寫 `mount: php:/app`（來源服務、冒號、絕對路徑）。
 
 - 內容只放在來源服務的 image，掛載的服務預設會在該路徑以唯讀方式看到。
-- 加上 `:rw` 就是讀寫，例如 `mount: php:/app:rw`。編輯頁的模式選單（`ro` 或 `rw`，預設 `ro`）效果相同。`:ro` 可以寫，儲存時會變回 `php:/app`，其他模式會被拒絕。
+- 加上 `:rw` 就是讀寫，例如 `mount: php:/app:rw`。編輯頁的模式選單（`ro` 或 `rw`，預設 `ro`）效果相同。`:ro` 可以寫，會存成 `php:/app`，其他模式會被拒絕。
 - 只有多容器題目能用，一個服務只能掛一個來源，來源本身不能再掛載其他服務（不能串接）。
 - 每個 instance 各有一份，刪除 instance 時會一併刪除。
 - 來源 image 在該路徑沒有內容時，掛載的資料夾一開始是空的。
@@ -61,17 +61,17 @@
 
 只改這個資料夾的擁有者，不要改整個掛載的資料夾，例如 `RUN mkdir -p /app/uploads && chown www-data /app/uploads`。
 
+`nginx-php-db` 的 nginx 會把看得到的每個 `.php` 檔都交給 PHP 執行，所以上傳到那裡的 `.php` 檔也會被執行。如果上傳的檔案不該執行，請在 web 服務的 `default.conf` 擋掉那裡的 `.php`，例如 `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`。
+
+用舊版 `nginx-php-db` 範本建立的題目仍會把網站複製進兩個 image。要改用掛載時，請把 web 的「掛載」設成 `php:/app`，取消勾選 web 的「共用資料夾」，再從 web 的 Dockerfile 移除 `COPY shared/app/ /app/`。
+
 讀寫掛載讓掛載的服務可以寫進來源服務的資料夾，例如 db 服務寫進 php 的網站資料夾。
 
 - 掛載的服務以自己的使用者寫入（官方 MariaDB image 是 `mysql`）。來源 image 裡沒有這個使用者，所以來源的 Dockerfile 要用數字 uid 設定資料夾的擁有者，或開放寫入權限。
 - 只開放需要的那個資料夾，做法和上面的上傳資料夾相同。
-- 查 uid 可以執行，例如 `docker run --rm --entrypoint id mariadb:11 -u mysql`。
-- 來源服務一律以讀寫方式掛載，每個 instance 各有自己的 volume。
-- 讀寫掛載需要重建過的情境 image。`install.sh` 會重建，清理頁也有重建按鈕。舊的情境 image 會忽略 `rw`，仍以唯讀方式掛載。
-
-`nginx-php-db` 的 nginx 會把看得到的每個 `.php` 檔都交給 PHP 執行，所以上傳到那裡的 `.php` 檔也會被執行。如果上傳的檔案不該執行，請在 web 服務的 `default.conf` 擋掉那裡的 `.php`，例如 `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`。
-
-用舊版 `nginx-php-db` 範本建立的題目仍會把網站複製進兩個 image。要改用掛載時，請把 web 的「掛載」設成 `php:/app`，取消勾選 web 的「共用資料夾」，再從 web 的 Dockerfile 移除 `COPY shared/app/ /app/`。
+- 要查 uid，可以執行 `docker run --rm --entrypoint id mariadb:11 -u mysql`。
+- 來源服務一律以讀寫方式掛載。
+- 讀寫掛載需要重建過的 scenario image。`install.sh` 會重建，清理頁也有重建按鈕。舊的 scenario image 會忽略 `rw`，仍以唯讀方式掛載。
 
 ## 設定頁
 

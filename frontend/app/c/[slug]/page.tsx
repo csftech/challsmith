@@ -525,52 +525,52 @@ export default function Editor() {
           {svcs.map((s, i) => {
             const hasMountSource = svcs.some((x, j) => j !== i && x.name && x.name === s.mountFrom);
             return (
-            <div className="svc" key={i}>
-              <div className="row">
-                <input placeholder={t("svcName")} value={s.name} size={12} onChange={(e) => setSvc(i, { name: e.target.value })} />
-                <input placeholder="port" type="number" className="w80" value={s.port} onChange={(e) => setSvc(i, { port: e.target.value })} />
-                <label className="inline">
-                  <input type="radio" name="entry" checked={s.entry}
-                    onChange={() => setForm({ ...form, svcs: svcs.map((x, j) => ({ ...x, entry: i === j })) })} />
-                  {t("entry")}
-                </label>
-                <label className="inline">
-                  <input type="checkbox" checked={s.useImage} onChange={(e) => setSvc(i, { useImage: e.target.checked, ...(e.target.checked ? { shared: false } : {}) })} />
-                  {t("useImage")}
-                </label>
-                <label className="inline">
-                  <input type="checkbox" checked={!s.useImage && s.shared} disabled={s.useImage}
-                    onChange={(e) => setSvc(i, { shared: e.target.checked })} />
-                  {t("useShared")}
-                </label>
-                {meta.scenario === "multi" && (
-                  <label className="inline" title={t("mountHint")}>
-                    {t("mount")}
-                    <select value={hasMountSource ? s.mountFrom : ""}
-                      onChange={(e) => setSvc(i, { mountFrom: e.target.value, mountPath: s.mountPath || "/app", mountRw: false })}>
-                      <option value="">{t("mountNone")}</option>
-                      {svcs.filter((x, j) => j !== i && x.name).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
-                    </select>
-                    {hasMountSource && (
-                      <input aria-label={t("mount")} value={s.mountPath} size={12} onChange={(e) => setSvc(i, { mountPath: e.target.value })} />
-                    )}
-                    {hasMountSource && (
-                      <select aria-label={t("mountMode")} value={s.mountRw ? "rw" : "ro"} onChange={(e) => setSvc(i, { mountRw: e.target.value === "rw" })}>
-                        <option value="ro">ro</option>
-                        <option value="rw">rw</option>
-                      </select>
-                    )}
+              <div className="svc" key={i}>
+                <div className="row">
+                  <input placeholder={t("svcName")} value={s.name} size={12} onChange={(e) => setSvc(i, { name: e.target.value })} />
+                  <input placeholder="port" type="number" className="w80" value={s.port} onChange={(e) => setSvc(i, { port: e.target.value })} />
+                  <label className="inline">
+                    <input type="radio" name="entry" checked={s.entry}
+                      onChange={() => setForm({ ...form, svcs: svcs.map((x, j) => ({ ...x, entry: i === j })) })} />
+                    {t("entry")}
                   </label>
+                  <label className="inline">
+                    <input type="checkbox" checked={s.useImage} onChange={(e) => setSvc(i, { useImage: e.target.checked, ...(e.target.checked ? { shared: false } : {}) })} />
+                    {t("useImage")}
+                  </label>
+                  <label className="inline">
+                    <input type="checkbox" checked={!s.useImage && s.shared} disabled={s.useImage}
+                      onChange={(e) => setSvc(i, { shared: e.target.checked })} />
+                    {t("useShared")}
+                  </label>
+                  {meta.scenario === "multi" && (
+                    <label className="inline" title={t("mountHint")}>
+                      {t("mount")}
+                      <select value={hasMountSource ? s.mountFrom : ""}
+                        onChange={(e) => setSvc(i, { mountFrom: e.target.value, mountPath: s.mountPath || "/app", mountRw: false })}>
+                        <option value="">{t("mountNone")}</option>
+                        {svcs.filter((x, j) => j !== i && x.name).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+                      </select>
+                      {hasMountSource && (
+                        <input aria-label={t("mount")} value={s.mountPath} size={12} onChange={(e) => setSvc(i, { mountPath: e.target.value })} />
+                      )}
+                      {hasMountSource && (
+                        <select aria-label={t("mountMode")} value={s.mountRw ? "rw" : "ro"} onChange={(e) => setSvc(i, { mountRw: e.target.value === "rw" })}>
+                          <option value="ro">ro</option>
+                          <option value="rw">rw</option>
+                        </select>
+                      )}
+                    </label>
+                  )}
+                  <button className="danger" onClick={() => setForm({ ...form, svcs: svcs.filter((_, j) => j !== i) })}>{t("remove")}</button>
+                </div>
+                {s.useImage && (
+                  <input placeholder={t("imagePlaceholder")} className="full" value={s.image}
+                    onChange={(e) => setSvc(i, { image: e.target.value })} />
                 )}
-                <button className="danger" onClick={() => setForm({ ...form, svcs: svcs.filter((_, j) => j !== i) })}>{t("remove")}</button>
+                <label>{t("env")}</label>
+                <textarea rows={3} value={s.env} onChange={(e) => setSvc(i, { env: e.target.value })} />
               </div>
-              {s.useImage && (
-                <input placeholder={t("imagePlaceholder")} className="full" value={s.image}
-                  onChange={(e) => setSvc(i, { image: e.target.value })} />
-              )}
-              <label>{t("env")}</label>
-              <textarea rows={3} value={s.env} onChange={(e) => setSvc(i, { env: e.target.value })} />
-            </div>
             );
           })}
           <button onClick={() => setForm({ ...form, svcs: [...svcs, { name: "", port: "", entry: false, useImage: false, shared: false, image: "", env: "", mountFrom: "", mountPath: "/app", mountRw: false }] })}>
