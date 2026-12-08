@@ -32,3 +32,4 @@ The Pulumi logs are in the `cm-pulumi` volume, mounted at `/var/lib/pulumi` in c
 6. The web app has one account, and it signs in to CTFd with the CTFd admin account, so the two passwords must be kept in step.
 7. When a challenge has an instance that failed to start (for example a listen address that is not on the VM, or an image that cannot be pulled), deleting the challenge can leave its other running instances behind (chall-manager v0.6.7).
    The cleanup page's instance step, a reboot, or `sudo ./cleanup.sh --instances-only` removes them.
+8. The link appeared, but a service was not ready yet. Check that service's `HEALTHCHECK`: whether its image has one, and its `--start-period` (see [Waiting for healthy containers](authoring.md#waiting-for-healthy-containers)). Also check the wait limit on the Settings page. The warning `<service>: <reason>` is in chall-manager's log (`docker compose -p challsmith logs chall-manager`).

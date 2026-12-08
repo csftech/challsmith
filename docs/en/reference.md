@@ -57,4 +57,3 @@ An empty `flag_prefix` (including a stored challenge that was saved with an empt
 | `port` | Required for the entry service (1-65535). |
 | `env` | Optional extra environment variables. |
 | `mount` | Optional, `{"from": "<service>", "path": "/absolute/path"}` plus optional `"rw": true`, with the same rules as "Mount" in the editor (see [Mounting another service's folder](authoring.md#mounting-another-services-folder)). Each instance gets its own volume, filled from the source service's image at that path, and this service mounts it read-only unless `rw` is true. |
-| `wait` | Optional. `true` waits for this container to be healthy, and its image must have a `HEALTHCHECK`, otherwise the instance fails (see [Waiting for healthy containers](authoring.md#waiting-for-healthy-containers)). Publishing sets it automatically from the image. |
