@@ -10,7 +10,8 @@ import (
 	"strings"
 )
 
-// NetworkDir is where the host writes the listen address and the VM IP; chall-manager mounts it read-only.
+// NetworkDir is where the host writes the listen address, the VM IP and the wait limit (wait-timeout);
+// chall-manager mounts it read-only.
 const NetworkDir = "/etc/challsmith/net"
 
 const (

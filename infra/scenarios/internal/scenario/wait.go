@@ -21,6 +21,7 @@ const (
 	inspectTimeout  = 5 * time.Second
 	healthHealthy   = "healthy"
 	healthUnhealthy = "unhealthy"
+	healthStarting  = "starting"
 )
 
 // dockerSocket is a variable so tests can point it at a socket in a temporary directory.
@@ -88,6 +89,8 @@ func waitOne(id string, limit time.Duration, deadline time.Time, tick time.Durat
 			return ""
 		case state.Health == healthUnhealthy:
 			return "unhealthy"
+		case state.Health != healthStarting:
+			return "unexpected health status " + state.Health
 		}
 
 		remaining := time.Until(deadline)

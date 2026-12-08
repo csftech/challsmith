@@ -216,8 +216,12 @@ func TestSingleWaitsForHealthy(t *testing.T) {
 	i := useInspector(t, map[string][]scenario.ContainerState{
 		"container_id": {{Running: true, Health: "starting"}, {Running: true, Health: "healthy"}},
 	})
-	_, conn, _, err := run(t, base())
+	m, conn, _, err := run(t, base())
 	require.NoError(t, err)
 	assert.Equal(t, 2, i.calls["container_id"])
 	assert.Equal(t, "http://VM-IP:32768", conn)
+	for _, c := range containers(m) {
+		assert.NotContains(t, c.in, resource.PropertyKey("wait"))
+		assert.NotContains(t, c.in, resource.PropertyKey("waitTimeout"))
+	}
 }

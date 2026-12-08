@@ -100,18 +100,21 @@ func TestWaitHealthy(t *testing.T) {
 		notes := WaitHealthy(one, testLimit, testTick, s.inspect)
 		require.Len(t, notes, 1)
 		assert.Equal(t, "db: unhealthy", notes[0])
+		assert.Equal(t, 1, s.calls["db1"])
 	})
 	t.Run("stopped", func(t *testing.T) {
 		s := &script{states: []ContainerState{{Running: false, Health: "starting"}}}
 		notes := WaitHealthy(one, testLimit, testTick, s.inspect)
 		require.Len(t, notes, 1)
 		assert.Contains(t, notes[0], "stopped")
+		assert.Equal(t, 1, s.calls["db1"])
 	})
 	t.Run("inspect error", func(t *testing.T) {
 		s := &script{err: errors.New("socket gone")}
 		notes := WaitHealthy(one, testLimit, testTick, s.inspect)
 		require.Len(t, notes, 1)
 		assert.Contains(t, notes[0], "socket gone")
+		assert.Equal(t, 1, s.calls["db1"])
 	})
 	t.Run("always starting stops at the limit", func(t *testing.T) {
 		s := &script{states: []ContainerState{running("starting")}}
@@ -120,7 +123,25 @@ func TestWaitHealthy(t *testing.T) {
 		elapsed := time.Since(began)
 		require.Len(t, notes, 1)
 		assert.Contains(t, notes[0], "not healthy after")
-		assert.LessOrEqual(t, elapsed, testLimit+2*testTick)
+		// The deadline is absolute, so the wait never ends before the limit.
+		assert.GreaterOrEqual(t, elapsed, testLimit)
+		assert.LessOrEqual(t, elapsed, testLimit+100*time.Millisecond)
+	})
+	t.Run("an unknown health status ends the wait", func(t *testing.T) {
+		s := &script{states: []ContainerState{running("weird")}}
+		notes := WaitHealthy(one, testLimit, testTick, s.inspect)
+		require.Len(t, notes, 1)
+		assert.Equal(t, "db: unexpected health status weird", notes[0])
+		assert.Equal(t, 1, s.calls["db1"])
+	})
+	t.Run("containers share one deadline", func(t *testing.T) {
+		targets := []Target{{Name: "a", ID: "a1"}, {Name: "b", ID: "b1"}}
+		s := &script{states: []ContainerState{running("starting")}}
+		notes := WaitHealthy(targets, testLimit, testTick, s.inspect)
+		require.Len(t, notes, 2)
+		// The first container used up the limit, so the second is checked once and not waited for.
+		assert.Equal(t, 1, s.calls["b1"])
+		assert.Greater(t, s.calls["a1"], 1)
 	})
 	t.Run("a container without HEALTHCHECK is inspected once", func(t *testing.T) {
 		targets := []Target{{Name: "web", ID: "web1"}, {Name: "db", ID: "db1"}}

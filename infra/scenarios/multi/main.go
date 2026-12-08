@@ -162,7 +162,9 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 		}
 		var targets []scenario.Target
 		for i, s := range cfg.Services {
-			targets = append(targets, scenario.Target{Name: s.Name, ID: string(values[i+1].(pulumi.ID))})
+			// values[0] is the entry's ports, then one container id per service.
+			id := string(values[i+1].(pulumi.ID))
+			targets = append(targets, scenario.Target{Name: s.Name, ID: id})
 		}
 		for _, note := range scenario.WaitHealthy(targets, wait, pollInterval, inspectContainer) {
 			req.Ctx.Log.Warn(note, nil)
