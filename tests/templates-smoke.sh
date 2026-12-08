@@ -86,6 +86,8 @@ if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; th
   docker exec cs-smoke-nx-php-$sfx sh -c 'echo runtime-ok > /app/rt.txt'
   [ "$(probe http://web/rt.txt)" = runtime-ok ] && ok "nginx-php-db web sees files php writes at runtime" || bad "nginx-php-db web sees files php writes at runtime"
   docker exec cs-smoke-nx-web-$sfx touch /app/x >/dev/null 2>&1 && bad "nginx-php-db web mount is read-only" || ok "nginx-php-db web mount is read-only"
+  healthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' "$db" 2>/dev/null)" = healthy ]; }
+  wait_for 180 healthy && ok "nginx-php-db db becomes healthy" || { bad "nginx-php-db db becomes healthy"; docker logs "$db" 2>&1 | tail -5; }
   tables() { docker exec "$db" mariadb -uroot -pchange-me app -e 'SHOW TABLES' | grep -qx notes; }
   wait_for 60 tables && ok "nginx-php-db db has notes" || bad "nginx-php-db db has notes"
 else bad "nginx-php-db build"; fi
