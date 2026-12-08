@@ -1,10 +1,9 @@
 import ipaddress
-import os
-import tempfile
 from pathlib import Path
 
 from app.core.config import get_settings
 from app.services.errors import BadRequest
+from app.utils import file_util
 
 DEFAULT_LISTEN = "0.0.0.0"
 
@@ -45,14 +44,4 @@ def put_network(listen: str) -> dict:
 
 
 def _write_listen(listen: str) -> None:
-    # temp file in the same directory plus rename, so a reader never sees half a file
-    directory = get_settings().network_dir
-    fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".listen-")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(listen + "\n")
-        os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, os.path.join(directory, "listen"))
-    except BaseException:
-        os.unlink(tmp_path)
-        raise
+    file_util.write_atomic(Path(get_settings().network_dir) / "listen", f"{listen}\n")

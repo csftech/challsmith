@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.body_limit import BodyLimit
 from app.core.db import get_engine
 from app.api.deps import require_session
-from app.api.routes import auth, challenges, cleanup, defaults, network, publish, scenarios, sync, templates
+from app.api.routes import auth, challenges, cleanup, defaults, network, publish, scenarios, startup, sync, templates
 from app.services import cleanup_service, publish_service
 from app.services.errors import DomainError
 
@@ -44,6 +44,7 @@ app.include_router(cleanup.router, dependencies=[Depends(require_session)])
 app.include_router(scenarios.router, dependencies=[Depends(require_session)])
 app.include_router(defaults.router, dependencies=[Depends(require_session)])
 app.include_router(network.router, dependencies=[Depends(require_session)])
+app.include_router(startup.router, dependencies=[Depends(require_session)])
 
 
 @app.get("/health")

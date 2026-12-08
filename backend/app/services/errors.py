@@ -14,7 +14,7 @@ Stable `code` values (the frontend translates by code; keep in sync with its mes
                invalid_sync_request unexpected_archive_path preview_not_found
                decision_required changed_since_preview sync_failed
   network:     invalid_listen
-  settings:    invalid_flag_prefix
+  settings:    invalid_flag_prefix invalid_wait_seconds
 """
 
 

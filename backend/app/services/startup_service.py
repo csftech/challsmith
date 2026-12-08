@@ -1,0 +1,44 @@
+from pathlib import Path
+
+from app.core.config import get_settings
+from app.services.errors import BadRequest
+from app.utils import file_util
+
+DEFAULT_WAIT_SECONDS = 30
+MAX_WAIT_SECONDS = 120
+FILE_NAME = "wait-timeout"
+
+
+def _wait_file() -> Path:
+    return Path(get_settings().network_dir) / FILE_NAME
+
+
+def _parse_wait(text: str) -> int | None:
+    text = text.strip()
+    # isascii: str.isdigit() also accepts characters like superscript digits
+    if not (text.isascii() and text.isdigit()):
+        return None
+    seconds = int(text)
+    if seconds > MAX_WAIT_SECONDS:
+        return None
+    return seconds
+
+
+def get_instance_start() -> dict:
+    try:
+        seconds = _parse_wait(_wait_file().read_text())
+    except FileNotFoundError:
+        seconds = None
+    if seconds is None:
+        seconds = DEFAULT_WAIT_SECONDS
+    return {"wait_seconds": seconds}
+
+
+def put_instance_start(wait_seconds: int) -> dict:
+    if not 0 <= wait_seconds <= MAX_WAIT_SECONDS:
+        raise BadRequest(
+            f"wait_seconds must be an integer from 0 to {MAX_WAIT_SECONDS}",
+            code="invalid_wait_seconds",
+        )
+    file_util.write_atomic(_wait_file(), f"{wait_seconds}\n")
+    return get_instance_start()
