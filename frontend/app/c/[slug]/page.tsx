@@ -32,7 +32,7 @@ import { joinMount, splitMount } from "@/lib/mount";
 import { decode, encode, type Enc } from "@/lib/text";
 import { baseName, buildTree, isUnder, moveTargets, parentDir, rootOf, targetsFor, topmost } from "@/lib/tree";
 
-type SvcForm = { name: string; port: string; entry: boolean; useImage: boolean; shared: boolean; image: string; env: string; mountFrom: string; mountPath: string };
+type SvcForm = { name: string; port: string; entry: boolean; useImage: boolean; shared: boolean; image: string; env: string; mountFrom: string; mountPath: string; mountRw: boolean };
 type Form = { meta: Meta; tags: string; svcs: SvcForm[] };
 
 function toForm(meta: Meta): Form {
@@ -48,6 +48,7 @@ function toForm(meta: Meta): Form {
       image: s.image ?? "",
       mountFrom: splitMount(s.mount).from,
       mountPath: splitMount(s.mount).path,
+      mountRw: splitMount(s.mount).rw,
       env: Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join("\n"),
     })),
   };
@@ -64,7 +65,7 @@ function toMeta(f: Form): Meta {
       entry: s.entry,
       image: s.useImage ? s.image.trim() : null,
       shared: !s.useImage && s.shared,
-      mount: f.meta.scenario === "multi" ? joinMount(s.mountFrom, s.mountPath, f.svcs.filter((x, j) => j !== i && x.name).map((x) => x.name)) : null,
+      mount: f.meta.scenario === "multi" ? joinMount(s.mountFrom, s.mountPath, s.mountRw, f.svcs.filter((x, j) => j !== i && x.name).map((x) => x.name)) : null,
       env: Object.fromEntries(
         s.env.split("\n").filter((l) => l.includes("=")).map((l) => {
           const i = l.indexOf("=");
@@ -551,6 +552,12 @@ export default function Editor() {
                     {svcs.some((x, j) => j !== i && x.name && x.name === s.mountFrom) && (
                       <input aria-label={t("mount")} value={s.mountPath} size={12} onChange={(e) => setSvc(i, { mountPath: e.target.value })} />
                     )}
+                    {svcs.some((x, j) => j !== i && x.name && x.name === s.mountFrom) && (
+                      <select aria-label={t("mountMode")} value={s.mountRw ? "rw" : "ro"} onChange={(e) => setSvc(i, { mountRw: e.target.value === "rw" })}>
+                        <option value="ro">ro</option>
+                        <option value="rw">rw</option>
+                      </select>
+                    )}
                   </label>
                 )}
                 <button className="danger" onClick={() => setForm({ ...form, svcs: svcs.filter((_, j) => j !== i) })}>{t("remove")}</button>
@@ -563,7 +570,7 @@ export default function Editor() {
               <textarea rows={3} value={s.env} onChange={(e) => setSvc(i, { env: e.target.value })} />
             </div>
           ))}
-          <button onClick={() => setForm({ ...form, svcs: [...svcs, { name: "", port: "", entry: false, useImage: false, shared: false, image: "", env: "", mountFrom: "", mountPath: "/app" }] })}>
+          <button onClick={() => setForm({ ...form, svcs: [...svcs, { name: "", port: "", entry: false, useImage: false, shared: false, image: "", env: "", mountFrom: "", mountPath: "/app", mountRw: false }] })}>
             {t("addService")}
           </button>
 

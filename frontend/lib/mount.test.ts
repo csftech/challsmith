@@ -4,14 +4,16 @@ import { test } from "node:test";
 import { joinMount, splitMount } from "./mount.ts";
 
 test("splitMount splits at the first colon, defaults to /app", () => {
-  assert.deepEqual(splitMount("php:/app"), { from: "php", path: "/app" });
-  assert.deepEqual(splitMount(null), { from: "", path: "/app" });
-  assert.deepEqual(splitMount(""), { from: "", path: "/app" });
+  assert.deepEqual(splitMount("php:/app"), { from: "php", path: "/app", rw: false });
+  assert.deepEqual(splitMount("php:/app:rw"), { from: "php", path: "/app", rw: true });
+  assert.deepEqual(splitMount(null), { from: "", path: "/app", rw: false });
+  assert.deepEqual(splitMount(""), { from: "", path: "/app", rw: false });
 });
 
 test("joinMount drops the mount when the source is gone", () => {
-  assert.equal(joinMount("php", "/app", ["php", "db"]), "php:/app");
-  assert.equal(joinMount("php", " /srv ", ["php"]), "php:/srv");
-  assert.equal(joinMount("php", "/app", ["db"]), null);
-  assert.equal(joinMount("", "/app", ["php"]), null);
+  assert.equal(joinMount("php", "/app", false, ["php", "db"]), "php:/app");
+  assert.equal(joinMount("php", " /srv ", false, ["php"]), "php:/srv");
+  assert.equal(joinMount("php", "/app", true, ["php"]), "php:/app:rw");
+  assert.equal(joinMount("php", "/app", true, ["db"]), null);
+  assert.equal(joinMount("", "/app", false, ["php"]), null);
 });
