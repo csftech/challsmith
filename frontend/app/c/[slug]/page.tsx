@@ -522,7 +522,9 @@ export default function Editor() {
           </p>
 
           <label>{t("services")}</label>
-          {svcs.map((s, i) => (
+          {svcs.map((s, i) => {
+            const hasMountSource = svcs.some((x, j) => j !== i && x.name && x.name === s.mountFrom);
+            return (
             <div className="svc" key={i}>
               <div className="row">
                 <input placeholder={t("svcName")} value={s.name} size={12} onChange={(e) => setSvc(i, { name: e.target.value })} />
@@ -544,15 +546,15 @@ export default function Editor() {
                 {meta.scenario === "multi" && (
                   <label className="inline" title={t("mountHint")}>
                     {t("mount")}
-                    <select value={svcs.some((x, j) => j !== i && x.name && x.name === s.mountFrom) ? s.mountFrom : ""}
-                      onChange={(e) => setSvc(i, { mountFrom: e.target.value, mountPath: s.mountPath || "/app" })}>
+                    <select value={hasMountSource ? s.mountFrom : ""}
+                      onChange={(e) => setSvc(i, { mountFrom: e.target.value, mountPath: s.mountPath || "/app", mountRw: false })}>
                       <option value="">{t("mountNone")}</option>
                       {svcs.filter((x, j) => j !== i && x.name).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
                     </select>
-                    {svcs.some((x, j) => j !== i && x.name && x.name === s.mountFrom) && (
+                    {hasMountSource && (
                       <input aria-label={t("mount")} value={s.mountPath} size={12} onChange={(e) => setSvc(i, { mountPath: e.target.value })} />
                     )}
-                    {svcs.some((x, j) => j !== i && x.name && x.name === s.mountFrom) && (
+                    {hasMountSource && (
                       <select aria-label={t("mountMode")} value={s.mountRw ? "rw" : "ro"} onChange={(e) => setSvc(i, { mountRw: e.target.value === "rw" })}>
                         <option value="ro">ro</option>
                         <option value="rw">rw</option>
@@ -569,7 +571,8 @@ export default function Editor() {
               <label>{t("env")}</label>
               <textarea rows={3} value={s.env} onChange={(e) => setSvc(i, { env: e.target.value })} />
             </div>
-          ))}
+            );
+          })}
           <button onClick={() => setForm({ ...form, svcs: [...svcs, { name: "", port: "", entry: false, useImage: false, shared: false, image: "", env: "", mountFrom: "", mountPath: "/app", mountRw: false }] })}>
             {t("addService")}
           </button>
