@@ -25,6 +25,8 @@ type Service struct {
 	Entry bool              `json:"entry,omitempty"`
 	Env   map[string]string `json:"env,omitempty"`
 	Mount *Mount            `json:"mount,omitempty"`
+	// Wait is set only for services whose image has a HEALTHCHECK.
+	Wait bool `json:"wait,omitempty"`
 }
 
 type Common struct {
