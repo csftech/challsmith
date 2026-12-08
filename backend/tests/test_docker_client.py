@@ -5,15 +5,6 @@ import pytest
 from app.clients import docker_client
 
 
-@pytest.mark.parametrize("raw, expected", [
-    ("null", False), ('{"Test":["NONE"]}', False), ('{"Test":[]}', False),
-    ('{"Test":["CMD","healthcheck.sh","--connect"],"Interval":30000000000}', True),
-    ('{"Test":["CMD-SHELL","curl -f localhost"]}', True),
-])
-def test_healthcheck_enabled(raw, expected):
-    assert docker_client.healthcheck_enabled(raw) is expected
-
-
 def test_build_passes_secrets(monkeypatch):
     seen = []
     monkeypatch.setattr(docker_client.DockerOps, "_run", lambda self, cmd, log, *a, **k: seen.append(cmd) or [])

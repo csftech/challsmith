@@ -30,8 +30,7 @@ def mirror_ref(image: str, prefix: str) -> str:
     return f"{prefix}/mirror/{image}"
 
 
-def build_additional(meta: challenge_schema.ChallengeMeta, images: dict[str, str],
-                     waits: frozenset[str] = frozenset()) -> tuple[str, dict[str, str]]:
+def build_additional(meta: challenge_schema.ChallengeMeta, images: dict[str, str]) -> tuple[str, dict[str, str]]:
     s = get_settings()
 
     def image_of(svc: challenge_schema.ServiceSpec) -> str:
@@ -50,8 +49,6 @@ def build_additional(meta: challenge_schema.ChallengeMeta, images: dict[str, str
             d["port"] = svc.port
         if svc.entry:
             d["entry"] = True
-        if svc.name in waits:
-            d["wait"] = True
         if svc.env:
             d["env"] = svc.env
         if svc.mount:
@@ -162,7 +159,6 @@ def run_publish(
                 forms = {creds[1], quote(creds[1], safe=""), nexus_util.basic_auth(creds)}
                 masked.extend(sorted(forms, key=len, reverse=True))
         images: dict[str, str] = {}
-        waits: set[str] = set()  # services whose image has a HEALTHCHECK, the instance waits for them to be healthy
         for svc in meta.services:
             if svc.image:
                 dst = mirror_ref(svc.image, prefix)
@@ -171,10 +167,6 @@ def run_publish(
                     docker.pull(svc.image, log)
                     docker.tag(svc.image, dst, log)
                     docker.push(dst, log)
-                elif meta.scenario == "multi":
-                    docker.pull(dst, log)  # already on the local registry, so it may not be on this host yet
-                if meta.scenario == "multi" and docker.has_healthcheck(dst, log):
-                    waits.add(svc.name)
                 continue
             tag = f"{prefix}/{slug}-{svc.name}:{hash_util.service_hash(files, svc.name, svc.shared)[:12]}"
             log(f"building {tag}")
@@ -184,9 +176,7 @@ def run_publish(
                 docker.build(Path(tmp), tag, log, secrets, settings.proxy_env)
             docker.push(tag, log)
             images[svc.name] = tag
-            if meta.scenario == "multi" and docker.has_healthcheck(tag, log):
-                waits.add(svc.name)
-        scenario_ref, additional = build_additional(meta, images, frozenset(waits))
+        scenario_ref, additional = build_additional(meta, images)
         with db_factory() as s:  # re-read: the author may have reordered during the build
             position = challenge_repository.get_by_slug(s, slug).position
         payload = ctfd_payload(meta, scenario_ref, additional, position)

@@ -1,4 +1,3 @@
-import json
 import os
 import subprocess
 from collections import deque
@@ -10,14 +9,6 @@ Log = Callable[[str], None]
 
 class DockerError(Exception):
     pass
-
-
-def healthcheck_enabled(config_json: str) -> bool:
-    """Whether `docker image inspect --format '{{json .Config.Healthcheck}}'` output is a real healthcheck."""
-    config = json.loads(config_json)
-    if not config or not config.get("Test"):
-        return False
-    return config["Test"][0] != "NONE"
 
 
 def _build_env(proxy_env: dict[str, str] | None) -> dict[str, str]:
@@ -118,12 +109,6 @@ class DockerOps:
         self._run(["docker", "image", "prune", "-f"], log)
         self._run(["docker", "builder", "prune", "-af"], log)
         self._run(["docker", "volume", "prune", "-f"], log)
-
-    def has_healthcheck(self, image: str, log: Log) -> bool:
-        """Whether a local image defines a HEALTHCHECK."""
-        out = self._run(["docker", "image", "inspect", "--format", "{{json .Config.Healthcheck}}", "--", image],
-                        log, quiet=True)
-        return healthcheck_enabled(out[0])
 
     def compose_container(self, project: str, service: str, mount: str, log: Log) -> tuple[str, str, str]:
         """(container id, image, volume mounted at `mount`) of a compose service's only container."""

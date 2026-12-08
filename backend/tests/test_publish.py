@@ -21,9 +21,8 @@ PREFIX = "localhost:5000/challsmith"
 
 
 class FakeDocker:
-    def __init__(self, fail_build=False, healthchecks=()):
+    def __init__(self, fail_build=False):
         self.calls, self.fail_build, self.leak, self.contexts = [], fail_build, [], {}
-        self.healthchecks = healthchecks
 
     def build(self, context_dir, tag, log, secrets=None, proxy_env=None):
         self.secrets, self.proxy_env = secrets, proxy_env
@@ -44,10 +43,6 @@ class FakeDocker:
 
     def tag(self, src, dst, log):
         self.calls.append(("tag", src, dst))
-
-    def has_healthcheck(self, image, log):
-        self.calls.append(("inspect", image))
-        return any(marker in image for marker in self.healthchecks)
 
 
 class FakeCtfd:
@@ -133,25 +128,6 @@ def test_build_additional_multi(db):
     assert {s["name"]: s for s in json.loads(add2["services"])}["db"]["image"] == f"{PREFIX}/mirror/mariadb:11"
     assert svcs["web"]["entry"] is True and svcs["web"]["port"] == 80
     assert add["memory"] == "512m" and all(isinstance(v, str) for v in add.values())
-
-
-def test_build_additional_wait(db):
-    challenge_service.create_challenge(db, "n", "nginx-php-db", "N")
-    meta = challenge_service.meta_of(db.scalar(select(Challenge)))
-    images = {"web": "r/w:1", "php": "r/p:1", "db": "r/d:1"}
-    _, add = publish_service.build_additional(meta, images, waits=frozenset({"db"}))
-    svcs = {s["name"]: s for s in json.loads(add["services"])}
-    assert svcs["db"]["wait"] is True
-    assert "wait" not in svcs["web"] and "wait" not in svcs["php"]
-    _, plain = publish_service.build_additional(meta, images)
-    assert all("wait" not in s for s in json.loads(plain["services"]))
-
-
-def test_build_additional_single_ignores_wait(db):
-    challenge_service.create_challenge(db, "php-strcmp", "php", "P")
-    meta = challenge_service.meta_of(db.scalar(select(Challenge)))
-    _, add = publish_service.build_additional(meta, {"app": f"{PREFIX}/php-strcmp-app:abc"}, waits=frozenset({"app"}))
-    assert "wait" not in add
 
 
 def test_write_context_modes(tmp_path):
@@ -276,43 +252,6 @@ def test_publish_mirrors_image_service(db):
     assert db.get(PublishRun, run_id).status == "succeeded"
     assert ("pull", "mariadb:11") in docker.calls
     assert ("push", f"{PREFIX}/mirror/mariadb:11") in docker.calls
-
-
-def test_publish_marks_healthchecked_services(db):
-    challenge_service.create_challenge(db, "c1", "nginx-php-db", "C")
-    run_id = publish_service.start_run(db, "c1")
-    ctfd = FakeCtfd()
-    publish_service.run_publish(factory, run_id, "c1", FakeDocker(healthchecks={"-db:"}), ctfd)
-    db.expire_all()
-    assert db.get(PublishRun, run_id).status == "succeeded"
-    svcs = {s["name"]: s for s in json.loads(ctfd.created[0]["additional"]["services"])}
-    assert [name for name, s in svcs.items() if s.get("wait") is True] == ["db"]
-    assert all("wait" not in s for name, s in svcs.items() if name != "db")
-
-
-def test_publish_checks_image_services(db):
-    challenge_service.create_challenge(db, "c1", "php", "C")
-    meta = challenge_service.meta_of(db.scalar(select(Challenge)))
-    local = f"{PREFIX}/x:1"
-    challenge_service.update_meta(db, "c1", meta.model_copy(update={"scenario": "multi", "services": [
-        *meta.services,
-        challenge_schema.ServiceSpec(name="cache", image="nginx:1.30-alpine"),
-        challenge_schema.ServiceSpec(name="x", image=local)]}), False)
-    run_id = publish_service.start_run(db, "c1")
-    docker = FakeDocker()
-    publish_service.run_publish(factory, run_id, "c1", docker, FakeCtfd())
-    db.expire_all()
-    assert db.get(PublishRun, run_id).status == "succeeded"
-    assert ("inspect", f"{PREFIX}/mirror/nginx:1.30-alpine") in docker.calls
-    assert docker.calls.index(("pull", local)) < docker.calls.index(("inspect", local))
-
-
-def test_publish_single_skips_inspect(db):
-    challenge_service.create_challenge(db, "c1", "php", "C")
-    run_id = publish_service.start_run(db, "c1")
-    docker = FakeDocker()
-    publish_service.run_publish(factory, run_id, "c1", docker, FakeCtfd())
-    assert not any(c[0] == "inspect" for c in docker.calls)
 
 
 def test_publish_build_failure_stops(db):
