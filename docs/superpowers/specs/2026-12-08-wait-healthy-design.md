@@ -42,7 +42,7 @@
    - 所有容器建立之後、產生連結之前，每秒向 Docker 查一次每個容器的狀態。
    - 只有「還在執行、健康狀態是 starting」的容器會繼續等。沒有 HEALTHCHECK、已經 healthy、已經被 Docker 判定 unhealthy、已經停止或查詢失敗的容器，都不再等。
    - 等候上限到了，就不再等其餘的容器。
-   - 不論結果如何都產生連結，instance 不會因為等候而失敗。沒等到 healthy 的容器，在 chall-manager 的記錄留一行警告，寫出服務名稱與原因。
+   - 不論結果如何都產生連結，instance 不會因為等候而失敗。沒等到 healthy 的容器，scenario 仍會用 Pulumi 警告留一行記錄，寫出服務名稱與原因。但 chall-manager v0.6.7 不會顯示 Pulumi 的警告，所以文件改請出題者看容器自己的 health 記錄。
    - 不使用 Pulumi docker 的 `wait`，也不調整啟動順序（掛載別人資料夾的服務本來就在來源之後建立）。
    - 舊的情境 image 不會等候。需要重建情境 image，`install.sh` 會重建，清理頁也有重建按鈕。
 3. 發佈：撤銷先前加入的 HEALTHCHECK 偵測與送給情境程式的 `wait` 設定鍵。
@@ -55,7 +55,7 @@
      - 既有的 `nginx-php-db` 題目，在 db 的 Dockerfile 加上那一行再重新發佈。需要重建過的 scenario image。
      - 設定頁一節補上新欄位。
    - reference：移除先前加入的 `wait` 列。
-   - troubleshooting：連結出現了服務卻還沒準備好時，檢查 HEALTHCHECK 與設定頁的上限，chall-manager 的記錄會有警告。
+   - troubleshooting：連結出現了服務卻還沒準備好時，檢查 HEALTHCHECK 與設定頁的上限，並用 `docker inspect` 看容器的 health 記錄（chall-manager 看不到警告）。
 
 ## 留給實作決定
 
@@ -81,6 +81,6 @@
 - VM：
   - 原地升級後，e2e 全數通過。
   - 初始化 SQL 加上 15 秒延遲的題目：拿到連結時，查 DB 的頁面第一次就成功，並記錄等候時間。
-  - HEALTHCHECK 一直失敗的題目：照樣拿到連結，不留下多餘的容器，chall-manager 的記錄有警告。
+  - HEALTHCHECK 一直失敗的題目：照樣拿到連結，不留下多餘的容器。警告不會出現在 chall-manager 的記錄，實測只能用 `docker inspect` 看容器的 health 記錄。
   - 設定頁改成 0 之後新的 instance 不等候，再改回 30。
   - 沒有 HEALTHCHECK 的題目照常啟動。

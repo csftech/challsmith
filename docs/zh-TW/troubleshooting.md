@@ -16,6 +16,21 @@ docker compose -p challsmith exec chall-manager ls /var/lib/pulumi/logs
 
 Pulumi 的 log 放在 `cm-pulumi` volume，也就是 chall-manager 內的 `/var/lib/pulumi`。常見原因有 `additional` 的鍵填錯（scenario 會指出是哪一個）、image 沒有推到 `localhost:5000`，以及沒有安裝 Pulumi docker plugin。
 
+## 連結出現了，服務卻還沒準備好
+
+即使 container 還不是 healthy，instance 的連結照樣會給，所以新人打開時，服務可能還在啟動。請檢查：
+
+- 該服務的 `HEALTHCHECK`，包括 image 有沒有設定與 `--start-period`（見[等候容器 healthy](authoring.md#等候容器-healthy)）。
+- 設定頁的等候上限。達到上限就不再等，0 代表不等候。
+- Docker 自己的 container health 記錄：
+
+```
+docker ps --filter name=challenge-
+docker inspect -f '{{json .State.Health}}' <container>
+```
+
+第一個指令用來找出 container，第二個會顯示它的健康狀態與最近幾次檢查的輸出。
+
 ## 已知限制
 
 1. instance 不會在 VM 重開機或 Docker 重新啟動後保留，這是刻意的設計。Docker 可能替重新啟動的 container 分配新的對外 port，CTFd 就會顯示失效的連線網址。
@@ -31,4 +46,3 @@ Pulumi 的 log 放在 `cm-pulumi` volume，也就是 chall-manager 內的 `/var/
 5. web app 只回應 `WEB_ALLOWED_HOSTS` 列出的 Host 名稱（預設為 `localhost:3000,127.0.0.1:3000`），目的是防止 DNS rebinding。如果要用別的名稱連到這台 VM，請在 `challsmith.env` 加上該名稱（以逗號分隔），其他 Host 會收到 421。
 6. web app 只有一個帳號，而且它以 CTFd 的管理者帳號登入 CTFd，所以兩邊的密碼必須同步。
 7. 題目有 instance 啟動失敗時（例如監聽位址不在這台 VM 上，或是 image 拉不下來），刪除該題目可能會留下它其他執行中的 instance（chall-manager v0.6.7）。清理頁的 instance 步驟、重新開機，或 `sudo ./cleanup.sh --instances-only` 都可以移除它們。
-8. 連結出現了，服務卻還沒準備好時，請檢查該服務的 `HEALTHCHECK`，包括 image 有沒有設定與 `--start-period`（見[等候容器 healthy](authoring.md#等候容器-healthy)），以及設定頁的等候上限，`<服務>: <原因>` 的警告在 chall-manager 的記錄裡（`docker compose -p challsmith logs chall-manager`）。
