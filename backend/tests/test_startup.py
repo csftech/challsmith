@@ -60,3 +60,18 @@ def test_get_wait_bad_file(api, net_dir, content):
 
 def test_wait_requires_session(client):
     assert client.get("/settings/instance-start").status_code == 401
+
+
+def test_get_wait_non_ascii_bytes(api, net_dir):
+    (net_dir / "wait-timeout").write_bytes(bytes([0xFF, 0xFE]))
+    assert api.get("/settings/instance-start").json() == {"wait_seconds": 30}
+
+
+def test_get_wait_huge_digit_string(api, net_dir):
+    (net_dir / "wait-timeout").write_text("7" * 5000)
+    assert api.get("/settings/instance-start").json() == {"wait_seconds": 30}
+
+
+def test_get_wait_directory(api, net_dir):
+    (net_dir / "wait-timeout").mkdir()
+    assert api.get("/settings/instance-start").json() == {"wait_seconds": 30}
