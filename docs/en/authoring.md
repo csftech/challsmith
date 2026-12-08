@@ -50,7 +50,8 @@ Only a service built from its own `Dockerfile` can tick it. You can upload into 
 
 A service can also mount another service's folder at run time. Set "Mount" in the editor, or write `mount: php:/app` in `challenge.yml` (source service, a colon, an absolute path).
 
-- The content then lives only in the source service's image, and the mounting service sees it at that path read-only.
+- The content then lives only in the source service's image, and the mounting service sees it at that path read-only by default.
+- Add `:rw` for read-write, for example `mount: php:/app:rw`. The editor's mode select (`ro` or `rw`, default `ro`) does the same. `:ro` is accepted and saved as plain `php:/app`, and any other mode is rejected.
 - Only multi-container challenges can use it, a service mounts one source, and a source cannot itself mount another service (no chains).
 - Every instance gets its own copy, deleted together with the instance.
 - If the source image has nothing at that path, the mounted folder starts empty.
@@ -59,6 +60,14 @@ A service can also mount another service's folder at run time. Set "Mount" in th
 Files the source writes at run time (for example PHP uploads) are visible to the mounting service too, once the source's Dockerfile makes the folder it writes to owned by the user it runs as.
 
 Make only that folder writable, not the whole mounted folder, for example `RUN mkdir -p /app/uploads && chown www-data /app/uploads`.
+
+A read-write mount lets the mounting service write into the source service's folder, for example a db service writing into the php site folder.
+
+- The mounting service writes as its own user (`mysql` in the official MariaDB image). That user does not exist in the source image, so the source's Dockerfile must set the folder's owner by numeric uid, or make it writable.
+- Open up only the folder that needs it, as in the uploads example above.
+- To look up the uid, run for example `docker run --rm --entrypoint id mariadb:11 -u mysql`.
+- The source service always mounts read-write, and every instance has its own volume.
+- Read-write mounts need the rebuilt scenario image. `install.sh` rebuilds it, and the Cleanup page has a rebuild button. An older scenario image ignores `rw` and mounts read-only.
 
 In `nginx-php-db`, nginx passes every `.php` file it can see to PHP, so a `.php` file uploaded there would run. If uploads must not run, deny `.php` there in the web service's `default.conf`, for example `location ^~ /uploads/ { location ~ \.php$ { return 403; } }`.
 

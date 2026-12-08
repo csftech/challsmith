@@ -56,4 +56,4 @@ An empty `flag_prefix` (including a stored challenge that was saved with an empt
 | `entry` | Exactly one service must be `true`. Only it is published, on a random port bound to the configured listen address (default `0.0.0.0`). |
 | `port` | Required for the entry service (1-65535). |
 | `env` | Optional extra environment variables. |
-| `mount` | Optional, `{"from": "<service>", "path": "/absolute/path"}`, with the same rules as "Mount" in the editor (see [Mounting another service's folder](authoring.md#mounting-another-services-folder)). Each instance gets its own volume, filled from the source service's image at that path, and this service mounts it read-only. |
+| `mount` | Optional, `{"from": "<service>", "path": "/absolute/path"}` plus optional `"rw": true`, with the same rules as "Mount" in the editor (see [Mounting another service's folder](authoring.md#mounting-another-services-folder)). Each instance gets its own volume, filled from the source service's image at that path, and this service mounts it read-only unless `rw` is true. |
