@@ -56,3 +56,4 @@
 | `port` | 入口服務必填（1-65535）。 |
 | `env` | 選填，額外的環境變數。 |
 | `mount` | 選填，格式為 `{"from": "<來源服務>", "path": "<絕對路徑>"}`，可加上 `"rw": true`，規則同編輯頁的「掛載」（見[掛載另一個服務的資料夾](authoring.md#掛載另一個服務的資料夾)）。每個 instance 各有一個 volume，內容來自來源服務的 image 在該路徑的檔案，這個服務預設以唯讀方式掛載，`rw` 為 true 時改為讀寫。 |
+| `wait` | 選填，`true` 時會等這個 container healthy，它的 image 必須有 `HEALTHCHECK`，否則 instance 會失敗（見[等候容器 healthy](authoring.md#等候容器-healthy)）。發佈時會依 image 自動設定。 |

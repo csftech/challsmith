@@ -73,6 +73,15 @@
 - 來源服務一律以讀寫方式掛載。
 - 讀寫掛載需要重建過的 scenario image。`install.sh` 會重建，清理頁也有重建按鈕。舊的 scenario image 會忽略 `rw`，仍以唯讀方式掛載。
 
+### 等候容器 healthy
+
+發佈多容器題目時，image 有 `HEALTHCHECK`（不含 `HEALTHCHECK NONE`）的服務都會被標記為要等候。單一 container 的題目不受影響。
+
+- 這些 container 都 healthy 之後，instance 才算建立完成，CTFd 才會顯示連結，所以啟動 instance 會多花這段時間。
+- 等候上限是 180 秒。container 變成 unhealthy 或時間用完時，instance 啟動失敗，CTFd 會顯示錯誤。
+- 啟動順序不會改變，也不保證。啟動時就要連其他服務的程式必須自己重試（讀寫掛載的來源服務甚至必須先啟動）。
+- 要有重建過的 scenario image 才會等候。`install.sh` 會重建，清理頁也有重建按鈕。舊的 scenario image 會忽略等候設定。
+
 ## 設定頁
 
 設定頁（導覽列的「設定」）可以設定 instance 對外 port 的監聽位址：
@@ -109,7 +118,7 @@
 | 範本 | scenario | 內容 |
 |---|---|---|
 | `php` | single | PHP 8.6 內建 web server，單一 container |
-| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container。請看表格下方的說明。 |
+| `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container，db 初始化完成後才會回報 healthy。請看表格下方的說明。 |
 | `python-flask` | single | Python 3.15 與 Flask web app，單一 container |
 | `node-nextjs` | single | Node.js 26 上的 Next.js 16 App Router app，單一 container |
 | `tcp` | single | 以 socat 提供的 TCP 服務，單一 container，分類為 Pwn |
@@ -120,6 +129,11 @@
 - nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓新人看到的內容。
 - 網站只放在 php 的 image，nginx 在執行時以唯讀方式掛載 php 的 `/app`。
 - PHP 在執行時寫入的檔案（例如上傳的檔案）nginx 也能提供，但前提是 PHP 的使用者能寫入那個資料夾（見[掛載另一個服務的資料夾](#掛載另一個服務的資料夾)）。
+- db 的 Dockerfile 帶有 `HEALTHCHECK`，所以 MariaDB 初始化完成後才會出現 instance 連結（見[等候容器 healthy](#等候容器-healthy)）。用舊版範本建立的題目要有同樣的等候，請在 db 的 Dockerfile 加上這一行，再重新發佈（`healthcheck.sh` 內建在官方 MariaDB image）：
+
+  ```dockerfile
+  HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3 CMD ["healthcheck.sh", "--connect", "--innodb_initialized"]
+  ```
 
 ## 在自己的 Dockerfile 使用 Nexus
 

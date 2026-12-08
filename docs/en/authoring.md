@@ -73,6 +73,15 @@ A read-write mount lets the mounting service write into the source service's fol
 - The source service always mounts read-write.
 - Read-write mounts need the rebuilt scenario image. `install.sh` rebuilds it, and the Cleanup page has a rebuild button. An older scenario image ignores `rw` and mounts read-only.
 
+### Waiting for healthy containers
+
+When a multi-container challenge is published, every service whose image has a `HEALTHCHECK` (other than `HEALTHCHECK NONE`) is marked to be waited for. Single-container challenges are not affected.
+
+- The instance counts as created, and CTFd shows the link, only once those containers are healthy. Starting an instance takes that much longer.
+- The wait is capped at 180 seconds. If a container turns unhealthy or the time runs out, starting the instance fails and CTFd shows an error.
+- Start order is not changed or guaranteed. A program that connects to another service at startup must retry on its own (with a read-write mount, the source service must even start first).
+- Waiting needs the rebuilt scenario image. `install.sh` rebuilds it, and the Cleanup page has a rebuild button. An older scenario image ignores the wait.
+
 ## The settings page
 
 The settings page ("Settings" in the navigation) sets the listen address of instance ports:
@@ -109,7 +118,7 @@ The second panel, "Challenge defaults", sets the "Flag prefix" (default `CTF`) t
 | Template | Scenario | Contents |
 |---|---|---|
 | `php` | single | PHP 8.6 built-in web server, one container |
-| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers. See the notes below the table. |
+| `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers; the db reports healthy once initialised. See the notes below the table. |
 | `python-flask` | single | Python 3.15 and Flask web app, one container |
 | `node-nextjs` | single | Next.js 16 App Router app on Node.js 26, one container |
 | `tcp` | single | TCP service served by socat, one container, category Pwn |
@@ -120,6 +129,11 @@ Notes on `nginx-php-db`:
 - nginx serves every file under `shared/app/` that does not end in `.php` as is, dotfiles such as `.git/` or `.env` included, so remove from the upload whatever players should not see.
 - The site is in the php image only, and nginx mounts `/app` from php read-only at run time.
 - Files that PHP writes at runtime (for example uploads) are served by nginx too, but only once their folder is writable by PHP's user (see [Mounting another service's folder](#mounting-another-services-folder)).
+- The db's Dockerfile has a `HEALTHCHECK`, so the instance link appears only after MariaDB has finished initialising (see [Waiting for healthy containers](#waiting-for-healthy-containers)). To get the same wait in a challenge made from an older template, add this line to the db's Dockerfile and republish (`healthcheck.sh` ships in the official MariaDB image):
+
+  ```dockerfile
+  HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3 CMD ["healthcheck.sh", "--connect", "--innodb_initialized"]
+  ```
 
 ## Using Nexus in your own Dockerfile
 
