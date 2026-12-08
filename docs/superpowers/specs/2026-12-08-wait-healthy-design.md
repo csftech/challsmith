@@ -4,66 +4,83 @@
 
 `nginx-php-db` 的題目有時會在 MariaDB 還在初始化時就出現連結，學員打開時，php 已經在回應，DB 卻還連不上，頁面直接顯示 DB 錯誤訊息。原因是 chall-manager 只要確認每個容器都已經在跑，就把連結交給 CTFd，不會等容器裡的服務準備好。MariaDB 第一次啟動時會先跑初始化 SQL，這段時間不接受網路連線。
 
-這次改成：image 有 HEALTHCHECK 的容器要先變成 healthy，instance 才算建好。CTFd 會一直顯示啟動中，等 DB 初始化完才給連結。
+這次改成：image 有 HEALTHCHECK 的容器，instance 會先等它 healthy 再給連結，最多等設定頁設定的秒數（預設 30 秒），等不到也照樣給連結。
 
-## 已在 VM 上驗證的前提
+## 已確認的前提
 
-1. `mariadb:11` 內建的 `healthcheck.sh --connect --innodb_initialized`，在跑初始化 SQL 的期間（暫時的伺服器不開網路）一直是 starting，初始化完成、用 TCP 查得到初始化寫入的資料時才變成 healthy，實測約 5 秒。
-2. Pulumi docker provider 的 `wait` 選項會等容器 healthy，但容器沒有 healthcheck 時會直接出錯，所以不能對所有容器一律開啟（`wait_timeout` 預設 60 秒）。
+1. 在 VM 上實測：`mariadb:11` 內建的 `healthcheck.sh --connect --innodb_initialized`，在跑初始化 SQL 的期間（暫時的伺服器不開網路）一直是 starting，初始化完成、用 TCP 查得到初始化寫入的資料時才變成 healthy，約 5 秒。
+2. 依上游原始碼：Pulumi docker provider 的 `wait` 在容器沒有 healthcheck 時會出錯，逾時時也不會移除已建立的容器，chall-manager v0.6.7 在部署失敗時也不會清掉它們。
+3. chall-manager 的情境程式透過 `ctx.Export` 輸出連結，Pulumi 會等這個值算出來才結束部署，所以在產生連結的過程中等候，就能延後 CTFd 拿到連結的時間。chall-manager 已掛載 `/var/run/docker.sock`。
 
 ## 做法比較
 
 - A：只改範本，php 的 entrypoint 先等 db 連得上才啟動 php-fpm。連結還是會先出來，那幾秒學員會看到 nginx 的 502 頁面。
-- B（採用）：平台等有 HEALTHCHECK 的容器 healthy 才給連結。要判斷哪些容器有 HEALTHCHECK，有三種方式：
-  - B1（採用）：發佈時自動檢查每個服務的 image 有沒有 HEALTHCHECK。出題者只要在 Dockerfile 寫 HEALTHCHECK，不用另外設定。
-  - B2：題目設定多一個開關。出題者要同時記得寫 HEALTHCHECK 和打開開關，兩邊不一致時 instance 會啟動失敗。
-  - B3：healthcheck 寫在 `challenge.yml`，由情境程式設定。編輯頁要多一組欄位，也和 Dockerfile 的寫法重複。
+- B（採用）：平台等有 HEALTHCHECK 的容器 healthy 才給連結。等候的方式有三種：
+  - B-1：用 Pulumi docker 的 `wait`，等不到就讓 instance 失敗。失敗時已建立的容器會留下來，重新發佈時還會讓執行中的 instance 更新失敗，而 chall-manager v0.6.7 遇到 instance 更新失敗會當掉。不採用。
+  - B-2（採用）：情境程式自己向 Docker 查健康狀態，等到 healthy、確定等不到或時間到，就照樣給連結。instance 不會因為等候而失敗，也不會留下容器。
+  - B-3：沿用 B-1，另外定期清除沒有對應 instance 的容器。範圍最大，判斷錯時可能誤刪還在建立中的 instance。
 
-使用者選擇 B。B1 是我的判斷：不需要新的設定，也不會出現兩邊不一致的情況。
+使用者選擇 B-2，並要求等候上限不要寫死、要能在設定頁調整，預設值採用 30 秒。B-2 在部署時直接看容器有沒有 HEALTHCHECK，所以不需要在發佈時偵測，這是我的判斷。
 
 ## 目標與不做的事
 
-- 目標：有 HEALTHCHECK 的容器 healthy 之後才給連結。`nginx-php-db` 範本的 db 預設帶 HEALTHCHECK。沒有 HEALTHCHECK 的題目行為不變。
-- 不做：不調整容器的啟動順序（理由見設計第 2 點）、不在 `challenge.yml` 或編輯頁新增設定、既有題目不自動加上 HEALTHCHECK。
+- 目標：
+  - image 有 HEALTHCHECK 的容器 healthy 之後才給連結，單容器與多容器題目都適用。沒有 HEALTHCHECK 的題目行為不變。
+  - 等候上限在設定頁調整，0 到 120 秒的整數，預設 30 秒，0 代表不等候，存檔後新的 instance 立即套用。
+  - `nginx-php-db` 範本的 db 預設帶 HEALTHCHECK。
+- 不做：不調整容器的啟動順序、不在發佈時偵測 HEALTHCHECK、不在編輯頁顯示哪些服務會等候、既有題目不自動加上 HEALTHCHECK、不清除其他原因留下的容器。
 
 ## 設計
 
-1. 發佈（後端）
-   - 每個服務的 image 建置或鏡像完成後，檢查它的設定。有 HEALTHCHECK、而且不是 `NONE` 的服務，在送給情境程式的服務設定帶上 `"wait": true`，其他服務不帶這個鍵。
-   - 直接使用現成 image 的服務一樣檢查。該 image 不在本機時，先拉下來再檢查。
-   - 只有 multi 情境的服務設定會帶 `wait`。single 情境這次不處理（見「不在這次範圍」）。
-   - `wait` 不影響 `content_hash`。HEALTHCHECK 寫在 Dockerfile，改動 Dockerfile 本來就會改變 hash。
-2. 情境程式（Go，multi）
-   - `Service` 多一個 `Wait bool`（JSON `wait`，可省略）。為 true 時，容器設定 `Wait: true` 和固定的 `WaitTimeout`。
-   - 連結在所有資源建立完成後才產生，所以有 `wait` 的容器 healthy 之前，CTFd 不會拿到連結。
-   - 不調整啟動順序。讀寫掛載時，db 掛的是 php 的資料夾，php 必須先啟動才能把內容放進共用的 volume，這種情況下 php 本來就不能等 db。php 提早啟動不會被學員看到，因為連結還沒給出去。啟動時就要連 DB、連不上就結束的程式，仍要自己重試，文件會說明。
-   - 等候逾時（容器變成 unhealthy 或超過時間）時，instance 建立失敗，CTFd 會顯示錯誤。
-   - 舊的情境 image 會忽略 `wait`，行為和現在相同。需要重建情境 image，`install.sh` 會重建，清理頁也有重建按鈕。
-3. 範本 `nginx-php-db`：db 的 Dockerfile 加上 HEALTHCHECK，使用 MariaDB 內建的 `healthcheck.sh --connect --innodb_initialized`，啟動期間每秒檢查一次（`--start-interval`），之後放慢。範本說明同步更新。
-4. 文件（英文與正體中文）
-   - authoring：有 HEALTHCHECK 的服務會等 healthy 才給連結，啟動會多花這段時間。逾時會讓 instance 啟動失敗。容器的啟動順序不保證。
-   - 既有的 `nginx-php-db` 題目要自己在 db 的 Dockerfile 加上同一行 HEALTHCHECK，文件附上這一行。
-   - reference：情境的 `services` 設定多一個可省略的 `wait`，給手動建立 CTFd 題目的人參考。
+1. 設定（後端與設定頁）
+   - 設定頁新增「instance 啟動」區塊，放一個秒數欄位：等候容器 healthy 的上限，0 到 120 的整數，預設 30，0 代表不等候。
+   - 後端提供 `GET /settings/instance-start`，回傳 `{"wait_seconds": 30}`，以及 `PUT /settings/instance-start`，收 `{"wait_seconds": <整數>}`。不合規則時回 400，`code` 為 `invalid_wait_seconds`。
+   - 值存成主機設定目錄 `/etc/challsmith/net` 裡的 `wait-timeout` 檔，內容是秒數。這個目錄也放監聽位址，api 可寫、chall-manager 唯讀掛載。寫入方式和 `listen` 相同，先寫暫存檔再改名，讀的一方不會看到寫到一半的檔案。檔案不存在、空白或內容不合規則時，一律當作 30。
+   - 情境程式每次部署時讀取，所以存檔後新的 instance 立即套用，重新發佈時的 instance 更新也用新的值。
+   - 上限定在 120 秒：重新發佈時，chall-manager 會在同一個請求裡更新所有執行中的 instance，後端最多等這個請求 300 秒。
+2. 情境程式（Go，single 與 multi）
+   - 所有容器建立之後、產生連結之前，每秒向 Docker 查一次每個容器的狀態。
+   - 只有「還在執行、健康狀態是 starting」的容器會繼續等。沒有 HEALTHCHECK、已經 healthy、已經被 Docker 判定 unhealthy、已經停止或查詢失敗的容器，都不再等。
+   - 等候上限到了，就不再等其餘的容器。
+   - 不論結果如何都產生連結，instance 不會因為等候而失敗。沒等到 healthy 的容器，在 chall-manager 的記錄留一行警告，寫出服務名稱與原因。
+   - 不使用 Pulumi docker 的 `wait`，也不調整啟動順序（掛載別人資料夾的服務本來就在來源之後建立）。
+   - 舊的情境 image 不會等候。需要重建情境 image，`install.sh` 會重建，清理頁也有重建按鈕。
+3. 發佈：撤銷先前加入的 HEALTHCHECK 偵測與送給情境程式的 `wait` 設定鍵。
+4. 範本 `nginx-php-db`：db 的 Dockerfile 保留 `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3 CMD ["healthcheck.sh", "--connect", "--innodb_initialized"]`。啟動期間每秒檢查一次，初始化完成後約 1 秒就會變成 healthy。
+5. 文件（英文與正體中文）
+   - authoring：
+     - 等候的運作方式，以及設定頁的上限。
+     - HEALTHCHECK 的寫法提醒：沒有 `--start-period` 時，第一次檢查要等一個 `--interval`（預設 30 秒），所以要像範本一樣設定 `--start-period` 與 `--start-interval`。base image 繼承的 HEALTHCHECK 也算，寫 `HEALTHCHECK NONE` 可以關掉。
+     - 啟動順序不保證，只有掛載別人資料夾的服務一定在來源之後啟動，所以啟動時就要連其他服務的程式要自己重試。
+     - 既有的 `nginx-php-db` 題目，在 db 的 Dockerfile 加上那一行再重新發佈。需要重建過的 scenario image。
+     - 設定頁一節補上新欄位。
+   - reference：移除先前加入的 `wait` 列。
+   - troubleshooting：連結出現了服務卻還沒準備好時，檢查 HEALTHCHECK 與設定頁的上限，chall-manager 的記錄會有警告。
 
 ## 留給實作決定
 
-- `WaitTimeout` 的值：實作時先確認 chall-manager 與 CTFd 外掛建立 instance 的逾時，取一個比它們短、又足夠 MariaDB 跑完較大初始化 SQL 的固定值。
-- 檢查 image 設定的方式與寫法、HEALTHCHECK 各參數的實際數值、文件段落的位置與措辭。
+程式結構與命名、文件段落的位置與措辭。檢查間隔固定為 1 秒。
 
 ## 不在這次範圍
 
-single 情境、調整啟動順序、在編輯頁顯示哪些服務會等候。
+調整啟動順序、在編輯頁顯示哪些服務會等候、清除其他原因留下的容器。
 
 ## 測試
 
 - 後端：
-  - 有 HEALTHCHECK 的服務帶 `"wait": true`，沒有的、或是 `NONE` 的不帶。
-  - `build_additional` 的輸出符合上述規則。
-  - 直接使用現成 image 的服務也會檢查。
-- 情境（Go）：設定解析接受 `wait`。用 pulumi mock 確認有 `wait` 的容器設定了 `wait` 與 `waitTimeout`，沒有的容器兩者都不設。
-- 範本 smoke：db 容器在初始化完成後變成 healthy。
+  - 設定的讀寫：預設 30，0 與 120 可以儲存，121、-1、小數、字串與布林值被拒並回 `invalid_wait_seconds`（型別錯誤可由框架回 422）。
+  - 檔案內容壞掉時讀到 30，寫入的檔案內容正確。
+  - 撤銷偵測後，既有測試照常通過。
+- 情境（Go）：
+  - 讀設定檔：不存在、空白、壞掉、超出範圍時是 30 秒，`0` 與 `120` 正確。
+  - 等候邏輯：healthy、沒有 HEALTHCHECK、unhealthy、停止、查詢失敗、逾時、上限 0 時完全不查詢。
+  - mock 測試：single 與 multi 都把所有容器交給等候，連結照常產生，容器設定沒有 `wait`。
+- 前端：秒數規則的 node 測試，以及 typecheck、build。
+- 範本 smoke：db 變成 healthy 之後，查詢初始化資料只查一次就要成功。
+- e2e：`test_multi_template_publish` 加一個查 DB 的頁面，拿到連結後第一次請求就要成功。
 - VM：
-  - 原地升級安裝後，e2e 全數通過（`nginx-php-db` 的測試會實際等 db healthy）。
-  - 開一個 `nginx-php-db` 的 instance，拿到連結的當下 db 已經 healthy，頁面沒有 DB 錯誤，並記錄等候多花的時間。
-  - HEALTHCHECK 一直失敗的題目，instance 會在逾時後啟動失敗，而且不留下容器。
-  - 沒有 HEALTHCHECK 的題目（例如 `php` 範本）照常啟動。
+  - 原地升級後，e2e 全數通過。
+  - 初始化 SQL 加上 15 秒延遲的題目：拿到連結時，查 DB 的頁面第一次就成功，並記錄等候時間。
+  - HEALTHCHECK 一直失敗的題目：照樣拿到連結，不留下多餘的容器，chall-manager 的記錄有警告。
+  - 設定頁改成 0 之後新的 instance 不等候，再改回 30。
+  - 沒有 HEALTHCHECK 的題目照常啟動。
