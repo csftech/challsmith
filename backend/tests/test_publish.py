@@ -455,6 +455,15 @@ def test_proxy_login_is_masked(db, monkeypatch):
     assert "http://u:***@p.example:3128" in run.log
 
 
+def test_proxy_form_containing_nexus_form_is_fully_masked(db, monkeypatch, tmp_path):
+    _nexus_settings(monkeypatch, tmp_path, {"NEXUS_PYPI_URL": "https://nexus.example/pypi/simple"},
+                    "NEXUS_USER=u\nNEXUS_PASSWORD=s3cret\n")
+    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy="http://alice:s3cretTAIL@p.example:3128")
+    monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
+    run, _ = _publish(db, ["via http://alice:s3cretTAIL@p.example:3128"])
+    assert run.status == "succeeded" and "TAIL" not in run.log and "s3cret" not in run.log
+
+
 def test_no_nexus_no_notice(db, monkeypatch, tmp_path):
     _nexus_settings(monkeypatch, tmp_path, {})
     run, docker = _publish(db)

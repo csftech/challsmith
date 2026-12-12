@@ -171,7 +171,8 @@ services:
       UPSTREAM_HTTP_PROXY: ${HTTP_PROXY:-}
       UPSTREAM_HTTPS_PROXY: ${HTTPS_PROXY:-}
       UPSTREAM_NO_PROXY: ${NO_PROXY:-}
-      GIT_SSL_NO_VERIFY: ${GIT_SSL_NO_VERIFY:-}
+      # prefixed: git disables TLS checks when GIT_SSL_NO_VERIFY exists at all, even empty
+      UPSTREAM_GIT_SSL_NO_VERIFY: ${GIT_SSL_NO_VERIFY:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - app-data:/var/lib/challsmith

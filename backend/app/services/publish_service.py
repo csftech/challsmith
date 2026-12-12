@@ -160,7 +160,9 @@ def run_publish(
                 masked.extend(sorted(forms, key=len, reverse=True))
         proxy_forms = proxy_secret_util.login_forms(settings.upstream_http_proxy)
         proxy_forms |= proxy_secret_util.login_forms(settings.upstream_https_proxy)
-        masked.extend(sorted(proxy_forms, key=len, reverse=True))
+        masked.extend(proxy_forms)
+        # one pass over both groups: a shorter form must not break up a longer one that contains it
+        masked.sort(key=len, reverse=True)
         images: dict[str, str] = {}
         for svc in meta.services:
             if svc.image:
