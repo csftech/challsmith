@@ -136,6 +136,7 @@ if [ "$iso_ok" = 1 ]; then
   else echo "FAIL instance network control: probe cannot reach a listener on its own network"; fail=1; iso_ok=0; fi
 fi
 if [ "$iso_ok" = 1 ]; then
+  # not timed like the egress checks below: Docker's own isolation may drop these before the instance rules reject them
   for svc in ctfd:8000 chall-manager:8080 ctfd-redis:6379 ctfd-db:3306 api:8000 app-db:5432 web:3000 registry:5000; do
     name=${svc%:*} port=${svc#*:}
     c=$(docker ps -q -f label=com.docker.compose.project=challsmith -f label=com.docker.compose.service="$name")
@@ -153,12 +154,25 @@ fi
 probe_reaches() { docker exec challenge-isocheck-c nc -z -w 3 "$1" "$2" >/dev/null 2>&1; }
 control_reaches() { docker exec challenge-isocheck-ctl nc -z -w 3 "$1" "$2" >/dev/null 2>&1; }
 
+# the rules reject, so a blocked probe fails at once; one that takes longer ran into its timeout (a drop or a hang)
+failed_fast() { # $1 = what was blocked, $2 = start time from date +%s%N
+  local ms=$(( ($(date +%s%N) - $2) / 1000000 ))
+  if [ "$ms" -le 2000 ]; then
+    echo "ok   $1 (${ms} ms)"
+  else
+    echo "FAIL $1 only after ${ms} ms, drop or hang instead of reject?"
+    fail=1
+  fi
+}
+
 instance_must_not_reach() { # $1 = label, $2 = host, $3 = port
+  local s0
+  s0=$(date +%s%N)
   if probe_reaches "$2" "$3"; then
     echo "FAIL instance reaches $1 $2:$3"
     fail=1
   else
-    echo "ok   instance blocked from $1 $2:$3"
+    failed_fast "instance blocked from $1 $2:$3" "$s0"
   fi
 }
 
@@ -253,26 +267,36 @@ check_platform_ports() {
   done
 }
 
-resolves_in() { # $1 = container, $2 = optional DNS server to ask directly
-  timeout 5 docker exec "$1" nslookup github.com ${2:+"$2"} 2>/dev/null | grep -q '^Name:'
+resolves_in() { # $1 = container, $2 = name, $3 = optional DNS server to ask directly
+  timeout 5 docker exec "$1" nslookup "$2" ${3:+"$3"} 2>/dev/null | grep -q '^Name:'
 }
 
 dns_must_fail() { # $1 = label, $2 = optional DNS server
-  if ! resolves_in challenge-isocheck-ctl ${2:+"$2"}; then
+  local s0
+  if ! resolves_in challenge-isocheck-ctl github.com ${2:+"$2"}; then
     echo "note: control container cannot resolve github.com via $1, DNS check skipped"
     return
   fi
-  if resolves_in challenge-isocheck-c ${2:+"$2"}; then
+  s0=$(date +%s%N)
+  if resolves_in challenge-isocheck-c github.com ${2:+"$2"}; then
     echo "FAIL instance resolves github.com via $1"
     fail=1
   else
-    echo "ok   instance cannot resolve github.com via $1"
+    failed_fast "instance cannot resolve github.com via $1" "$s0"
   fi
 }
 
 check_dns() {
   local nat_gw
-  dns_must_fail "the built-in DNS"
+  # the built-in DNS must still answer for names on the probe's own network; the trailing dot stops
+  # busybox nslookup from trying only the name with the host's search domain appended
+  if resolves_in challenge-isocheck-c challenge-isocheck-srv.; then
+    echo "ok   instance DNS control: probe resolves challenge-isocheck-srv on its own network"
+    dns_must_fail "the built-in DNS"
+  else
+    echo "FAIL instance DNS control: probe cannot resolve challenge-isocheck-srv on its own network"
+    fail=1
+  fi
   nat_gw=$(ip -4 route show default | awk '{print $3; exit}')
   if [ -z "$nat_gw" ]; then
     echo "note: no default route, NAT gateway DNS check skipped"
@@ -281,12 +305,18 @@ check_dns() {
   dns_must_fail "the NAT gateway $nat_gw" "$nat_gw"
 }
 
+# only the pools install.sh sets hand out /24s (Docker's defaults are /16s in 172.17-172.31, then /20s in 192.168)
 check_address_pool() {
-  local subnets
-  subnets=$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' challenge-isocheck)
-  case $subnets in
-    192.168.*) echo "FAIL instance network subnet $subnets is inside 192.168.0.0/16"; fail=1 ;;
-    *) echo "ok   instance network subnet $subnets is outside 192.168.0.0/16" ;;
+  local subnet
+  subnet=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' challenge-isocheck)
+  case $subnet in
+    172.1[6-9].*/24 | 172.2[0-9].*/24 | 172.3[01].*/24)
+      echo "ok   instance network subnet $subnet is a /24 in 172.16.0.0/12, from the address pools"
+      ;;
+    *)
+      echo "FAIL instance network subnet $subnet is not a /24 in 172.16.0.0/12, the address pools are not in effect"
+      fail=1
+      ;;
   esac
 }
 
