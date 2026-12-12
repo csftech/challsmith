@@ -456,6 +456,14 @@ def test_proxy_login_is_masked(db, monkeypatch, setting):
     assert "http://u:***@p.example:3128" in run.log
 
 
+@pytest.mark.parametrize("url", ["http://u:pr0xy＠pw@p.example:3128", "http://u:pr0xy#pw@p.example:3128"])
+def test_unparseable_proxy_login_never_reaches_the_log(db, monkeypatch, url):
+    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy=url)
+    monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
+    run, _ = _publish(db, [f"fatal: unable to access 'https://github.com/x.git/': Unsupported proxy syntax in '{url}'"])
+    assert "pr0xy" not in run.log
+
+
 def test_proxy_form_containing_nexus_form_is_fully_masked(db, monkeypatch, tmp_path):
     _nexus_settings(monkeypatch, tmp_path, {"NEXUS_PYPI_URL": "https://nexus.example/pypi/simple"},
                     "NEXUS_USER=u\nNEXUS_PASSWORD=s3cret\n")

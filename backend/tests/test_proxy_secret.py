@@ -40,3 +40,12 @@ def test_login_forms_with_password():
 def test_login_forms_without_scheme():
     forms = proxy_secret_util.login_forms("u:s3cret@p.example:3128")
     assert forms == {"s3cret", base64.b64encode(b"u:s3cret").decode()}
+
+
+@pytest.mark.parametrize("url, password", [
+    ("http://u:pr0xy＠pw@p.example:3128", "pr0xy＠pw"),  # fullwidth @: urlsplit raises, quoting the login
+    ("http://u:pr0xy#pw@p.example:3128", "pr0xy#pw"),  # raw #: urlsplit sees no login
+    ("http://u:Pr0xy@pw#1@p.example:3128", "Pr0xy@pw#1"),  # raw @ and #: only "Pr0xy" would be found
+])
+def test_login_forms_cover_the_whole_password(url, password):
+    assert password in proxy_secret_util.login_forms(url)
