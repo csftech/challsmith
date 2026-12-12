@@ -70,7 +70,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 - `FROM mongo:8`，`COPY shared/db/ /docker-entrypoint-initdb.d/`。初始化腳本可以是 `.js` 或 `.sh`，`.js` 預設連到 `MONGO_INITDB_DATABASE`（`app`）。
 - 預設啟用認證，比照 `nginx-php-db` 的 MariaDB：db 服務以 `MONGO_INITDB_ROOT_USERNAME`（`root`）與 `MONGO_INITDB_ROOT_PASSWORD`（`change-me`）建立管理帳號，php 服務從 `DB_PASSWORD` 讀同一個密碼，連線時指定 `authSource` 為 `admin`。改密碼時兩個服務的值要一起改，文件要寫出來。
 - 初始化腳本由 entrypoint 以這個管理帳號執行，所以 `init.js` 可以直接寫入 `app`。
-- `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3`，執行 `healthcheck.sh`：用 `hostname -i` 的第一個位址，以 mongosh 執行 `db.adminCommand("ping")`，回傳 1 才算成功。`ping` 不需要登入，所以健康檢查不必帶帳密，templates-smoke 要實際確認這一點。初始化期間只聽 `127.0.0.1`，所以 instance 的連結會等到初始化完成才出現，搭配 PR #28 的等候機制。
+- `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3`，執行 `healthcheck.sh`：用 bash 對 `hostname -i` 的第一個非 loopback 位址的 27017 埠做 TCP 連線，連得上才算成功，因此不需要登入，也不必帶帳密。不用 mongosh，是因為它在 0.5 CPU 下每次探測約耗 2 秒，而且 Docker 逾時只會殺掉 shell，mongosh 子行程會繼續跑。初始化期間只聽 `127.0.0.1`，所以 instance 的連結會等到初始化完成才出現，搭配 PR #28 的等候機制。
 
 ### nginx
 
@@ -88,7 +88,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 
 ## 安全
 
-- 公司代理伺服器只進到有掛載這些 secret 的 build 步驟。執行中的題目容器照舊完全拿不到，`docs/en/install.md` 那句「a challenge instance cannot reach or be steered through the company proxy」維持成立。
+- 公司代理伺服器只進到有掛載這些 secret 的 build 步驟。執行中的題目容器照舊完全拿不到，只會得到空的 proxy 變數，以及設為 `*` 的 `NO_PROXY` 與 `no_proxy`，`docs/en/install.md` 那句「a challenge instance cannot reach or be steered through the company proxy」維持成立。
 - 任何題目的 Dockerfile 都能掛載這些 secret，因此 build 時可以經代理伺服器連上外部網路。能修改 Dockerfile 的只有 web app 的管理員，文件要寫清楚。
 - secret 不會進到映像層、`docker history` 或 build 快取的 metadata，比 CTFd 外掛用的 build arg 安全。代理伺服器網址如果含帳密，build 步驟讀得到，文件建議使用不含帳密的網址。
 
