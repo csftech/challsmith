@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -18,11 +19,13 @@ def update(path: Path) -> bool:
     new_text = json.dumps(with_address_pools(json.loads(old_text)), indent=2) + "\n"
     if path.exists() and old_text == new_text:
         return False
+    # an existing file keeps its mode: daemon.json can hold proxy logins and be 0600
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
     # write beside the target so os.replace stays on one filesystem
     handle, temp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
     with os.fdopen(handle, "w", encoding="utf-8") as temp_file:
         temp_file.write(new_text)
-    os.chmod(temp_name, 0o644)
+    os.chmod(temp_name, mode)
     os.replace(temp_name, path)
     return True
 

@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -62,6 +64,19 @@ class DockerAddressPoolsTest(unittest.TestCase):
         )
         module.update(self.path)
         self.assertEqual(json.loads(self.path.read_text())["default-address-pools"], module.POOLS)
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX file modes")
+    def test_existing_file_keeps_its_mode(self):
+        module = load_module()
+        self.path.write_text("{}")
+        self.path.chmod(0o600)
+        self.assertTrue(module.update(self.path))
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX file modes")
+    def test_new_file_is_world_readable(self):
+        load_module().update(self.path)
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o644)
 
     def test_invalid_json_is_left_alone(self):
         self.path.write_text("{not json")
