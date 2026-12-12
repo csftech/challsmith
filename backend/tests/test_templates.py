@@ -78,7 +78,7 @@ def test_nginx_php_mongo_php_build_guards_tls():
 def test_nginx_php_mongo_hides_composer_files():
     _, files = template_service.instantiate("nginx-php-mongo", "x", "X", "CTF", 10, "Lab")
     conf = files["services/web/default.conf"].decode()
-    for location in ("location ^~ /vendor/ {", r"location ~ ^/composer\.(json|lock)$ {"):
+    for location in ("location ^~ /vendor/ {", r"location ~ ^/(composer\.json|composer\.lock|auth\.json)$ {"):
         assert location in conf
         block = conf.split(location, 1)[1].split("}", 1)[0]
         assert block.strip() == "return 404;"

@@ -114,6 +114,7 @@ classmap_site() {
   mkdir "$ctx/shared/app/lib"
   echo '<?php class SmokeGreeting { const TEXT = "classmap-ok"; }' > "$ctx/shared/app/lib/SmokeGreeting.php"
   echo '<?php require __DIR__ . "/vendor/autoload.php"; echo SmokeGreeting::TEXT;' > "$ctx/shared/app/classmap.php"
+  echo '{"http-basic": {}}' > "$ctx/shared/app/auth.json" # composer's token file, must never be served
   sed -i 's|^{$|{ "autoload": { "classmap": ["lib/"] },|' "$ctx/shared/app/composer.json"
 }
 extra=classmap_site
@@ -138,7 +139,7 @@ if build nginx-php-mongo web && build nginx-php-mongo php && build nginx-php-mon
     *) bad "nginx-php-mongo home shows the note"; echo "body: $body"; docker logs cs-smoke-nm-php-$sfx 2>&1 | tail -5 ;;
   esac
   [ "$(probe http://web/classmap.php)" = classmap-ok ] && ok "nginx-php-mongo classmap autoload" || bad "nginx-php-mongo classmap autoload"
-  for u in vendor/autoload.php vendor/composer/installed.json composer.json; do
+  for u in vendor/autoload.php vendor/composer/installed.json composer.json auth.json; do
     code=$(docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s --max-time 3 -o /dev/null -w '%{http_code}' "http://web/$u")
     [ "$code" = 404 ] && ok "nginx-php-mongo 404 /$u" || bad "nginx-php-mongo 404 /$u (got $code)"
   done

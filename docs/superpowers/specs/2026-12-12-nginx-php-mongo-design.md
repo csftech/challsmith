@@ -77,7 +77,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 `default.conf` 同 `nginx-php-db`，另外加兩條規則，讓玩家讀不到 composer 的內容：
 
 - `location ^~ /vendor/ { return 404; }`：用 `^~` 讓 `vendor/` 底下的 `.php` 也不會交給 PHP 執行。
-- `location ~ ^/composer\.(json|lock)$ { return 404; }`
+- `location ~ ^/(composer\.json|composer\.lock|auth\.json)$ { return 404; }`：`auth.json` 是 composer 存放 token 的檔案。
 
 ## 出題者的使用方式
 
@@ -101,7 +101,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 ## 測試與驗收
 
 - 後端：範本清單包含新範本，instantiate 的往返測試涵蓋它。三個代理伺服器 secret 的內容要測：`GIT_SSL_NO_VERIFY` 不是 `true` 時為空，沒有設定代理伺服器時為空。發佈記錄要能遮蔽代理伺服器網址裡的帳密。
-- templates-smoke：建立並啟動新範本，確認 db 變成 healthy、首頁回 200 且顯示初始化資料、`/vendor/autoload.php` 與 `/composer.json` 回 404。建置時另外在範本的 `composer.json` 加上以 `classmap` 掃描網站 `lib/` 資料夾的 `autoload`，再放一個使用其中類別的頁面，確認它回傳預期的文字。
+- templates-smoke：建立並啟動新範本，確認 db 變成 healthy、首頁回 200 且顯示初始化資料、`/vendor/autoload.php`、`/composer.json` 與 `/auth.json` 回 404。建置時另外在範本的 `composer.json` 加上以 `classmap` 掃描網站 `lib/` 資料夾的 `autoload`，再放一個使用其中類別的頁面，確認它回傳預期的文字，並放一個假的 `auth.json`，證明 404 不是因為檔案不存在。
 - e2e：比照 `nginx-php-db` 的前例，新增一項測試：從新範本建立並發佈題目，啟動 instance，連結出現的當下頁面就能讀到 MongoDB 的初始化資料。
 - 代理伺服器的實際路徑：dev VM 可以直接上網，上面的測試只涵蓋「沒有代理伺服器」的情況，所以另外在 VM 上做一次手動驗收。啟動一個會攔截 TLS、需要登入的代理伺服器容器（mitmproxy），用指向它的三個 secret 手動 build 新範本的 php 服務。要確認三件事：
   - composer 經它成功安裝。
