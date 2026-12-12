@@ -20,7 +20,9 @@ docker network create "$net" >/dev/null
 # Same build secrets as a publish: empty files unless NEXUS_* is set (credentials only from $NEXUS_CREDENTIALS)
 python3 "$repo/backend/app/utils/nexus_util.py" "$sec" ${NEXUS_CREDENTIALS:+"$NEXUS_CREDENTIALS"} || exit 1
 # The proxy build secrets, as a publish writes them; git_ssl_no_verify is only ever the exact word true
-printf '%s' "${HTTPS_PROXY:-${https_proxy:-}}" > "$sec/https_proxy"
+proxy="${HTTPS_PROXY:-${https_proxy:-}}"
+case "$proxy" in *@*) proxy="" ;; esac # a proxy URL with a login is never given to a build
+printf '%s' "$proxy" > "$sec/https_proxy"
 printf '%s' "${NO_PROXY:-${no_proxy:-}}" > "$sec/no_proxy"
 if [ "${GIT_SSL_NO_VERIFY:-}" = true ]; then
   printf 'true' > "$sec/git_ssl_no_verify"

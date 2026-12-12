@@ -46,6 +46,29 @@ def test_login_forms_without_scheme():
     ("http://u:pr0xy＠pw@p.example:3128", "pr0xy＠pw"),  # fullwidth @: urlsplit raises, quoting the login
     ("http://u:pr0xy#pw@p.example:3128", "pr0xy#pw"),  # raw #: urlsplit sees no login
     ("http://u:Pr0xy@pw#1@p.example:3128", "Pr0xy@pw#1"),  # raw @ and #: only "Pr0xy" would be found
+    ("u:pw://x@p.example:3128", "pw://x"),  # no scheme, and "://" inside the password
+    ("http://u:a/b?c@p.example:3128", "a/b?c"),  # raw / and ? in the password
 ])
 def test_login_forms_cover_the_whole_password(url, password):
     assert password in proxy_secret_util.login_forms(url)
+
+
+@pytest.mark.parametrize("url", ["http://u:pw@p.example:3128", "http://u@p.example:3128", "u:pw@p.example:3128",
+                                 "u:pw://x@p.example:3128"])
+def test_has_login(url):
+    assert proxy_secret_util.has_login(url)
+
+
+@pytest.mark.parametrize("url", ["http://p.example:3128", "p.example:3128", "http://p.example:3128/", ""])
+def test_has_no_login(url):
+    assert not proxy_secret_util.has_login(url)
+
+
+def test_render_withholds_a_proxy_url_with_a_login():
+    secrets = proxy_secret_util.render("http://u:pw@p.example:3128", "n.example", "true")
+    assert secrets == {"https_proxy": "", "no_proxy": "n.example", "git_ssl_no_verify": "true"}
+
+
+def test_render_passes_a_proxy_url_without_a_login():
+    assert proxy_secret_util.render("http://p.example:3128", "", "")["https_proxy"] == "http://p.example:3128"
+

@@ -163,6 +163,8 @@ def run_publish(
         masked.extend(proxy_forms)
         # one pass over both groups: a shorter form must not break up a longer one that contains it
         masked.sort(key=len, reverse=True)
+        if proxy_secret_util.has_login(settings.upstream_https_proxy):
+            log("proxy URL has a login: challenge builds get no proxy and connect directly")
         images: dict[str, str] = {}
         for svc in meta.services:
             if svc.image:

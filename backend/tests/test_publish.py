@@ -464,6 +464,19 @@ def test_unparseable_proxy_login_never_reaches_the_log(db, monkeypatch, url):
     assert "pr0xy" not in run.log
 
 
+@pytest.mark.parametrize("url, secret, notes", [
+    ("http://u:pr0xy@p.example:3128", "", 1),
+    ("http://p.example:3128", "http://p.example:3128", 0),
+])
+def test_build_secrets_never_carry_the_proxy_login(db, monkeypatch, url, secret, notes):
+    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy=url)
+    monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
+    run, docker = _publish(db)
+    assert docker.secret_values["https_proxy"] == secret
+    assert run.log.count("proxy URL has a login") == notes
+    assert "pr0xy" not in run.log
+
+
 def test_proxy_form_containing_nexus_form_is_fully_masked(db, monkeypatch, tmp_path):
     _nexus_settings(monkeypatch, tmp_path, {"NEXUS_PYPI_URL": "https://nexus.example/pypi/simple"},
                     "NEXUS_USER=u\nNEXUS_PASSWORD=s3cret\n")
