@@ -5,13 +5,14 @@ import { useEffect, useState } from "react";
 
 import { Shell } from "@/components/shell";
 import { api, jsonInit } from "@/lib/api";
+import { isCategory, isChallengeValue } from "@/lib/defaults";
 import { useErrorText } from "@/lib/errors";
 import { isFlagPrefix } from "@/lib/flag";
 import { checkListen, previewHost, UNKNOWN_HOST } from "@/lib/network";
 import { isWaitSeconds } from "@/lib/startup";
 
 type Network = { listen: string; host_ip: string | null };
-type Defaults = { flag_prefix: string };
+type Defaults = { flag_prefix: string; value: number; category: string };
 type InstanceStart = { wait_seconds: number };
 
 export default function Settings() {
@@ -25,6 +26,8 @@ export default function Settings() {
   const [msg, setMsg] = useState("");
   const [msgOk, setMsgOk] = useState(false);
   const [flagPrefix, setFlagPrefix] = useState("");
+  const [defaultValue, setDefaultValue] = useState("");
+  const [category, setCategory] = useState("");
   const [defaultsLoaded, setDefaultsLoaded] = useState(false);
   const [defaultsBusy, setDefaultsBusy] = useState(false);
   const [defaultsMsg, setDefaultsMsg] = useState("");
@@ -47,6 +50,8 @@ export default function Settings() {
     api<Defaults>("/settings/challenge-defaults").then(
       (defaults) => {
         setFlagPrefix(defaults.flag_prefix);
+        setDefaultValue(String(defaults.value));
+        setCategory(defaults.category);
         setDefaultsLoaded(true);
       },
       (e) => setDefaultsMsg(errorText(e)),
@@ -82,9 +87,11 @@ export default function Settings() {
     setDefaultsMsgOk(false);
     setDefaultsBusy(true);
     try {
-      const body = { flag_prefix: flagPrefix.trim() };
+      const body = { flag_prefix: flagPrefix.trim(), value: Number(defaultValue.trim()), category: category.trim() };
       const defaults = await api<Defaults>("/settings/challenge-defaults", jsonInit("PUT", body));
       setFlagPrefix(defaults.flag_prefix);
+      setDefaultValue(String(defaults.value));
+      setCategory(defaults.category);
       setDefaultsMsg(t("defaultsSaved"));
       setDefaultsMsgOk(true);
     } catch (e) {
@@ -113,6 +120,9 @@ export default function Settings() {
 
   const host = previewHost(listen, hostIp);
   const flagPrefixValid = isFlagPrefix(flagPrefix);
+  const defaultValueValid = isChallengeValue(defaultValue);
+  const categoryValid = isCategory(category);
+  const defaultsValid = flagPrefixValid && defaultValueValid && categoryValid;
   const waitSecondsValid = isWaitSeconds(waitSeconds);
   const listenProblem = checkListen(listen, hostIp);
 
@@ -150,8 +160,21 @@ export default function Settings() {
               <input id="flag-prefix" size={20} value={flagPrefix} onChange={(e) => setFlagPrefix(e.target.value)} />
               {!flagPrefixValid && <p className="error">{t("flagPrefixInvalid")}</p>}
               <p className="muted">{t("flagPrefixHint", { example: `${flagPrefix.trim()}{...}` })}</p>
+              <label htmlFor="default-value">{t("defaultValue")}</label>
+              <input
+                id="default-value"
+                inputMode="numeric"
+                size={8}
+                value={defaultValue}
+                onChange={(e) => setDefaultValue(e.target.value)}
+              />
+              {!defaultValueValid && <p className="error">{t("defaultValueInvalid")}</p>}
+              <label htmlFor="default-category">{t("defaultCategory")}</label>
+              <input id="default-category" size={20} value={category} onChange={(e) => setCategory(e.target.value)} />
+              {!categoryValid && <p className="error">{t("defaultCategoryInvalid")}</p>}
+              <p className="muted">{t("defaultsHint")}</p>
               <div className="row">
-                <button className="primary" onClick={saveDefaults} disabled={defaultsBusy || !flagPrefixValid}>
+                <button className="primary" onClick={saveDefaults} disabled={defaultsBusy || !defaultsValid}>
                   {t("save")}
                 </button>
               </div>

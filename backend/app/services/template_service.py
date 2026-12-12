@@ -36,14 +36,15 @@ def list_templates() -> list[TemplateInfo]:
     ]
 
 
-def instantiate(name: str, slug: str, title: str, flag_prefix: str) -> tuple[challenge_schema.ChallengeMeta, dict[str, bytes]]:
+def instantiate(name: str, slug: str, title: str, flag_prefix: str, value: int,
+                category: str) -> tuple[challenge_schema.ChallengeMeta, dict[str, bytes]]:
     path = _dir(name)
     spec = _spec(path)
     meta = challenge_schema.ChallengeMeta(
         slug=slug,
         name=title,
-        category=spec.get("category", "Web"),
-        value=100,
+        category=category,
+        value=value,
         template=name,
         scenario=spec["scenario"],
         flag=slug.replace("-", "_"),

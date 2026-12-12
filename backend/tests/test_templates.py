@@ -15,10 +15,11 @@ def test_lists_all_templates():
 
 @pytest.mark.parametrize("name", sorted(NAMES))
 def test_instantiate_roundtrip(name):
-    meta, files = template_service.instantiate(name, "my-chall", "My Chall", "CTF")
-    assert (meta.slug, meta.name, meta.template, meta.value) == ("my-chall", "My Chall", name, 100)
+    meta, files = template_service.instantiate(name, "my-chall", "My Chall", "CTF", 25, "Misc")
+    assert (meta.slug, meta.name, meta.template) == ("my-chall", "My Chall", name)
     assert (meta.flag, meta.tags, meta.description) == ("my_chall", [], "")
-    assert meta.category == ("Pwn" if name == "tcp" else "Web")
+    # the settings decide points and category for every template, tcp's old Pwn included
+    assert (meta.value, meta.category) == (25, "Misc")
     assert "template.yml" not in files
     for s in meta.services:
         if not s.image:
@@ -27,7 +28,7 @@ def test_instantiate_roundtrip(name):
 
 
 def test_nginx_php_db_shares_site_and_sql():
-    meta, files = template_service.instantiate("nginx-php-db", "x", "X", "CTF")
+    meta, files = template_service.instantiate("nginx-php-db", "x", "X", "CTF", 10, "Lab")
     assert {"shared/app/index.php", "shared/db/init.sql", "services/db/Dockerfile"} <= set(files)
     assert "services/php/index.php" not in files
     by = {s.name: s for s in meta.services}
@@ -38,7 +39,7 @@ def test_nginx_php_db_shares_site_and_sql():
 
 def test_unknown_template():
     with pytest.raises(KeyError):
-        template_service.instantiate("nope", "x", "X", "CTF")
+        template_service.instantiate("nope", "x", "X", "CTF", 10, "Lab")
 
 
 def test_route(client, db):
@@ -51,4 +52,4 @@ def test_route(client, db):
 @pytest.mark.parametrize("name", ["..", "php/../php", ".", "", "/etc"])
 def test_instantiate_rejects_path_tricks(name):
     with pytest.raises(KeyError):
-        template_service.instantiate(name, "x", "X", "CTF")
+        template_service.instantiate(name, "x", "X", "CTF", 10, "Lab")
