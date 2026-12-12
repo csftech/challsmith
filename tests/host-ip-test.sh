@@ -36,6 +36,7 @@ rm -f "$work/net/host-ip"
 {
   addr_line 3 docker0 172.17.0.1/16
   addr_line 4 br-1a2b 172.18.0.1/16
+  addr_line 7 chal-0123456789 172.16.0.1/24
   addr_line 2 ens33 192.168.56.20/24
 } > "$work/ip-output"
 run_script
@@ -59,6 +60,7 @@ echo 10.9.9.9 > "$work/net/host-ip"
 {
   addr_line 3 docker0 172.17.0.1/16
   addr_line 6 veth9 172.19.0.1/16
+  addr_line 7 chal-0123456789 172.16.0.1/24
 } > "$work/ip-output"
 run_script
 code=$?
