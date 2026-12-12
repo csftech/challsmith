@@ -202,7 +202,7 @@ RUN --mount=type=secret,id=https_proxy,env=https_proxy,required=false \
 
 There is no `http_proxy` secret, so only HTTPS URLs go through the proxy: an `http://` download in such a step still goes direct, which fails inside the company network.
 
-The step can read the proxy URL, so use a URL without a login. If it has one, the publish log masks the password (the user name stays visible).
+A proxy URL that carries a login is never given to builds: the `https_proxy` secret is then empty and the publish log says so. The proxy has to work without a login. The publish log still masks proxy passwords in other output (the user name stays visible).
 
 ## PHP challenges with PECL extensions
 
