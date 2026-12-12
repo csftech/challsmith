@@ -1,6 +1,6 @@
 # challsmith: challenge instances may reach only 192.168.0.0/16 (the LAN), nothing else.
 # Instance networks are Docker bridges named chal-* (see the scenarios), so iifname "chal-*" matches instance traffic only.
-# Allowed: replies, traffic inside one instance (Docker still isolates instances from each other) and 192.168.0.0/16,
+# Allowed: replies to their own connections, traffic inside one instance (Docker still isolates instances from each other) and 192.168.0.0/16,
 # the LAN. The company proxy and Nexus sit in 10.0.0.0/8, so the range is fixed and they stay out of reach.
 # install.sh keeps Docker's address pools in 172.16.0.0/12, so no Docker network lands inside 192.168.0.0/16.
 # Everything else is rejected so connections fail fast:
@@ -13,7 +13,11 @@ delete table inet challsmith_instances
 table inet challsmith_instances {
   chain forward {
     type filter hook forward priority -10; policy accept;
-    iifname "chal-*" ct state established,related accept
+    # a forged source address never leaves an instance network (reverse-path check)
+    iifname "chal-*" fib saddr . iif oif missing drop
+    # reply packets only: the instance's own packets meet the destination rules every time, so a reload also cuts
+    # connections opened while the table was missing
+    iifname "chal-*" ct state established,related ct direction reply accept
     # a packet conntrack marks invalid (say, out of window) is dropped, not reset: a reset could kill a player's connection
     iifname "chal-*" ct state invalid drop
     iifname "chal-*" oifname "chal-*" accept
@@ -27,7 +31,11 @@ table inet challsmith_instances {
   }
   chain input {
     type filter hook input priority -10; policy accept;
-    iifname "chal-*" ct state established,related accept
+    # a forged source address never leaves an instance network (reverse-path check)
+    iifname "chal-*" fib saddr . iif oif missing drop
+    # reply packets only: the instance's own packets meet the destination rules every time, so a reload also cuts
+    # connections opened while the table was missing
+    iifname "chal-*" ct state established,related ct direction reply accept
     # the same for replies to Docker's userland proxy, which carries the players' connections to 127.0.0.1
     iifname "chal-*" ct state invalid drop
     iifname "chal-*" udp dport 53 reject with icmpx admin-prohibited
