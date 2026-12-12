@@ -1,7 +1,9 @@
 # challsmith: challenge instances may reach only 192.168.0.0/16 (the LAN), nothing else.
 # Instance networks are Docker bridges named chal-* (see the scenarios), so iifname "chal-*" matches instance traffic only.
-# Allowed: replies, instance to instance, and 192.168.0.0/16 (Docker's address pools overflow into it, so the
-# instances' own networks and the LAN are reachable by design). Everything else is rejected so connections fail fast:
+# Allowed: replies, traffic inside one instance (Docker still isolates instances from each other) and 192.168.0.0/16,
+# the LAN. The company proxy and Nexus sit in 10.0.0.0/8, so the range is fixed and they stay out of reach.
+# install.sh keeps Docker's address pools in 172.16.0.0/12, so no Docker network lands inside 192.168.0.0/16.
+# Everything else is rejected so connections fail fast:
 # DNS (no lookups, no tunnelling), Docker's own networks (docker0, br-*: chall-manager, registry, CTFd), the internet.
 # The input chain does the same for traffic to the host itself; the ports listed are the host services instances must not touch.
 # Loaded by challsmith-instance-firewall.service before Docker starts. Rule order matters.
