@@ -211,9 +211,12 @@ def create_challenge(db: Session, slug: str, template: str, name: str) -> None:
         raise Conflict("slug already exists", code="slug_exists")
     if template not in {t.name for t in template_service.list_templates()}:
         raise BadRequest("unknown template", code="unknown_template")
-    flag_prefix = defaults_service.get_challenge_defaults(db)["flag_prefix"]
+    defaults = defaults_service.get_challenge_defaults(db)
     try:
-        meta, files = template_service.instantiate(template, slug, name, flag_prefix)
+        meta, files = template_service.instantiate(
+            template, slug, name,
+            flag_prefix=defaults["flag_prefix"], value=defaults["value"], category=defaults["category"],
+        )
     except ValueError as e:
         raise Unprocessable(str(e), code="invalid_challenge")
     try:

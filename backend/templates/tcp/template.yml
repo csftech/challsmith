@@ -1,5 +1,4 @@
 description: TCP service served by socat, one container
-category: Pwn
 scenario: single
 protocol: tcp
 services:

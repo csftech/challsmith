@@ -15,4 +15,4 @@ def get_challenge_defaults(db: Session = Depends(get_session)):
 
 @router.put("/settings/challenge-defaults")
 def put_challenge_defaults(body: ChallengeDefaultsBody, db: Session = Depends(get_session)):
-    return defaults_service.put_challenge_defaults(db, body.flag_prefix)
+    return defaults_service.put_challenge_defaults(db, body.flag_prefix, body.value, body.category)
