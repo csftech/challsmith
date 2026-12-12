@@ -27,7 +27,7 @@ You also need Docker Engine 27 or newer. The installer installs Docker and stops
    - installs the latest Burp Suite Desktop from PortSwigger. A re-run updates it when PortSwigger has released a newer version and otherwise skips the download.
 
    PortSwigger sends no checksum with the download, so the installer is not verified. On first launch Burp asks whether to use Professional or Community; trainees choose Community (no licence needed).
-   Upgrading from a version without the instance firewall restarts Docker once because of the address pools, so running instances are reset as after a reboot. Publish them again or open new ones.
+   Upgrading from a version without the instance firewall restarts Docker once because of the address pools, so running instances are reset as after a reboot. The challenges stay published, so players only start new instances from CTFd.
 3. Set the passwords: `sudo passwd aps` and `sudo passwd ops`.
 4. Open `http://127.0.0.1:8000` and log in to CTFd with the admin account (see step 1 for the password). The web app is at `http://127.0.0.1:3000`, with `WEB_ADMIN_USER` and `WEB_ADMIN_PASSWORD`.
 
