@@ -342,6 +342,26 @@ elif [ -z "$hip" ]; then
   echo "note: no global IPv4 address, 3000/5000 instance check skipped"
 fi
 
+# a challenge instance must sit only on chal-* networks, the ones the instance firewall matches,
+# and ask 127.0.0.1 for outside names like the scenarios set it, so those lookups fail
+check_instance_network() { # $1 = container name
+  local net bridge dns
+  for net in $(docker inspect -f '{{range $name, $endpoint := .NetworkSettings.Networks}}{{$name}} {{end}}' "$1"); do
+    bridge=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$net")
+    case $bridge in
+      chal-*) echo "ok   instance $1 network $net has bridge $bridge" ;;
+      *) echo "FAIL instance $1 network $net has no chal- bridge name${bridge:+ ($bridge)}"; fail=1 ;;
+    esac
+  done
+  dns=$(docker inspect -f '{{.HostConfig.Dns}}' "$1")
+  if [ "$dns" = "[127.0.0.1]" ]; then
+    echo "ok   instance $1 DNS $dns"
+  else
+    echo "FAIL instance $1 DNS $dns, want [127.0.0.1]"
+    fail=1
+  fi
+}
+
 # challenge instances: containers outside the compose project; published port open, container IP closed
 n=0
 for c in $(docker ps -q); do
@@ -349,6 +369,11 @@ for c in $(docker ps -q); do
   if [ "$project" = challsmith ]; then
     continue
   fi
+  name=$(docker inspect -f '{{.Name}}' "$c")
+  case $name in
+    /challenge-isocheck-*) ;; # this script's own probes; -ctl sits on the default bridge on purpose
+    /challenge-*) check_instance_network "${name#/}" ;;
+  esac
   while read -r cport _ host; do  # "80/tcp -> 127.0.0.1:32781"
     bind=${host%:*}
     port=${host##*:}

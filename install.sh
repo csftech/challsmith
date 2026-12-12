@@ -244,6 +244,29 @@ fi
 dc exec -T api python -u -m app.cli.scenarios \
   || { echo "Building the scenarios failed (see the output above), aborting." >&2; exit 1; }
 
+# 9c. Instances still on an old, unrestricted network (the instance firewall matches only chal-* bridges): started by
+# the old scenarios during this upgrade, before the push above, or left by an earlier run that stopped before the Docker restart.
+old_scenario_containers() { # prints how many running challenge containers use a network without a chal- bridge
+  local n=0 c net
+  # compose names its own containers challsmith-*, so this lists only instances
+  for c in $(docker ps -q --filter name=^challenge-); do
+    for net in $(docker inspect -f '{{range $name, $endpoint := .NetworkSettings.Networks}}{{$name}} {{end}}' "$c"); do
+      case "$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$net")" in
+        chal-*) ;;
+        *) n=$((n + 1)); break ;;
+      esac
+    done
+  done
+  echo "$n"
+}
+old="$(old_scenario_containers)"
+if [ "$old" -gt 0 ]; then
+  # the boot reset's script: it retries the instances-only cleanup until the restarted chall-manager answers
+  "$DEST/infra/boot/reset-instances.sh" </dev/null \
+    || { echo "Cannot reset the challenge instances (see above): run sudo $DEST/cleanup.sh --instances-only." >&2; exit 1; }
+  echo "Found $old challenge container(s) on the old, unrestricted network: reset every instance, so none keeps it."
+fi
+
 # 10. Burp Suite Desktop: one installer for Professional and Community; trainees choose Community at first launch.
 # Always the latest release. The download's content-disposition header names the installer, version included,
 # so a re-run reads only the headers and skips the 400+ MB download when that installer is already in place.
