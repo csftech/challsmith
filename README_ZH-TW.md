@@ -15,7 +15,7 @@ CTFd 搭配 ctfd-chall-manager plugin，每個題目 instance 都由 chall-manag
 - 每個 instance 都有各自的動態 flag，新人無法互相抄 flag。
 - 所有題目都支援 git 同步、備份與匯入。
 - 在公司網路內 build 時，可以選用公司 proxy 與 Nexus 套件來源。
-- 防火牆讓新人帳號 `ops` 連不到 container、registry 與 web app，但仍連得到 CTFd 與 instance 的 port。題目 instance 只連得到 VMware NAT 網段，連不到外網。
+- 防火牆讓新人帳號 `ops` 連不到 container、registry 與 web app，但仍連得到 CTFd 與 instance 的 port。題目 instance 只連得到 192.168.0.0/16（VMware NAT 網段與它後面的 192.168 網路），連不到外網。
 - 匯出 VM 給新人之前，只需要執行一次清理。
 
 ## 新人看到的畫面
@@ -67,5 +67,5 @@ Ubuntu 26.04 VM
 | [發佈前清理](docs/zh-TW/release.md) | 匯出 VM 之前的清理 |
 | [參考](docs/zh-TW/reference.md) | 手動建立題目、flag 如何讀取、`single` 與 `multi` 的鍵 |
 | [疑難排解](docs/zh-TW/troubleshooting.md) | 找出錯誤、已知限制 |
-| [安全性](docs/zh-TW/security.md) | port、`ops` 防火牆、題目 instance 的防火牆（只連得到 VMware NAT 網段，沒有外網）、web app 登入、隔離 |
+| [安全性](docs/zh-TW/security.md) | port、`ops` 防火牆、題目 instance 的防火牆（只連得到 192.168.0.0/16，沒有外網）、web app 登入、隔離 |
 | [開發](docs/zh-TW/development.md) | 服務、scenario、測試、文件檢查 |

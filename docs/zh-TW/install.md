@@ -80,7 +80,7 @@ image build 時安裝的套件（apk、pip、npm、Go module）仍然不經過 p
 |---|---|
 | `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、Burp Suite 的下載、CTFd plugin 的 `git clone`、web app 的 Git 同步，以及題目 build 的 proxy secret。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
 
-proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有 proxy 變數設為空值，scenario 對題目容器則設為空值，並把 `NO_PROXY` 與 `no_proxy` 設為 `*`，因為有些 client 例如 mongosh 會把空的 `ALL_PROXY` 當成 proxy），因此題目容器永遠拿不到 proxy 設定。題目容器只連得到 192.168.0.0/16（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)），而 proxy 在其他內網範圍，所以連不到 proxy。
+proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有 proxy 變數設為空值，scenario 對題目容器則設為空值，並把 `NO_PROXY` 與 `no_proxy` 設為 `*`，因為有些 client 例如 mongosh 會把空的 `ALL_PROXY` 當成 proxy），因此題目容器永遠拿不到 proxy 設定。題目容器只連得到 192.168.0.0/16（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)），而 proxy 在其他內網範圍，所以連不到 proxy。如果 `HTTP_PROXY`、`HTTPS_PROXY` 或 `NEXUS_*` 網址的主機解析到 192.168.0.0/16 之內，`install.sh` 會顯示警告（只顯示主機名稱），因為 instance 連得到那個位址。
 
 ### scenario 的建置
 

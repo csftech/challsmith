@@ -23,6 +23,21 @@ set -a; . "$SRC/challsmith.env"; set +a
 NO_PROXY_ALL="localhost,127.0.0.1,registry${NO_PROXY:+,$NO_PROXY}"
 [ -z "$HTTP_PROXY$HTTPS_PROXY" ] || export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" no_proxy="$NO_PROXY_ALL"
 
+# Challenge instances can reach 192.168.0.0/16, so a proxy or Nexus host there would be open to them
+warn_if_reachable_by_instances() {
+  local url host
+  for url in "$@"; do
+    [ -n "$url" ] || continue
+    host="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).hostname or "")' "$url")"
+    [ -n "$host" ] || continue
+    # the host name only: a proxy URL may carry a login
+    if getent ahostsv4 "$host" | awk '$1 ~ /^192\.168\./ { found = 1 } END { exit !found }'; then
+      echo "WARNING: $host is inside 192.168.0.0/16, which challenge instances can reach (docs/en/security.md)." >&2
+    fi
+  done
+}
+warn_if_reachable_by_instances "$HTTP_PROXY" "$HTTPS_PROXY" "${NEXUS_APK_URL:-}" "${NEXUS_PYPI_URL:-}" "${NEXUS_NPM_URL:-}" "${NEXUS_GOPROXY:-}"
+
 # 2. apt proxy
 if [ -n "$HTTP_PROXY$HTTPS_PROXY" ]; then
   {
@@ -65,6 +80,8 @@ systemctl daemon-reload
 systemctl enable challsmith-instance-firewall.service
 systemctl restart challsmith-instance-firewall.service
 systemctl enable --now docker
+# a run that stopped before the restart left daemon.json new and Docker on its old pools
+[ "$(docker info --format '{{json .DefaultAddressPools}}')" = '[{"Base":"172.16.0.0/12","Size":24}]' ] || changed=1
 [ "$changed" -eq 0 ] || systemctl restart docker
 # build secrets (Nexus logins) need BuildKit through buildx, and `--mount=type=secret,env=` needs the
 # Dockerfile 1.10 frontend built into Engine 27+ (no `# syntax=` line: pulling the frontend fails behind the proxy)
@@ -242,7 +259,11 @@ fi
 
 # The api builds the scenarios (BuildKit), pushes them to the registry and restarts chall-manager.
 dc exec -T api python -u -m app.cli.scenarios \
-  || { echo "Building the scenarios failed (see the output above), aborting." >&2; exit 1; }
+  || {
+    dc stop chall-manager
+    echo "Building the scenarios failed (see the output above). chall-manager is stopped, so no instance starts on an old, unrestricted network. Fix the cause and rerun sudo ./install.sh." >&2
+    exit 1
+  }
 
 # 9c. Instances still on an old, unrestricted network (the instance firewall matches only chal-* bridges): started by
 # the old scenarios during this upgrade, before the push above, or left by an earlier run that stopped before the Docker restart.

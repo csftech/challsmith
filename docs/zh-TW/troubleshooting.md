@@ -44,7 +44,7 @@ sudo nft list table inet challsmith_instances
 
 Docker 只在啟動時檢查規則表，在它執行期間，`nft flush ruleset`、`nft delete table inet challsmith_instances`，或是用 Ubuntu 預設的 `/etc/nftables.conf`（開頭就是 `flush ruleset`）啟動或重新啟動 `nftables.service`，都會刪掉規則表，執行中的 instance 就不再受限制。清空整個規則集也會刪掉 Docker 自己的規則與 `ops` 防火牆，所以請不要以預設設定啟用或啟動 `nftables.service`。要恢復規則，請執行下面的指令，再用 `sudo tests/ops-isolation.sh` 確認結果：
 
-- 只有 challsmith 的規則表（`inet challsmith_instances`、`inet challsmith_ops`）不見時，執行 `sudo systemctl restart challsmith-instance-firewall challsmith-ops-firewall`。
+- 只有 challsmith 的規則表（`inet challsmith_instances`、`inet challsmith_ops`）不見時，執行 `sudo systemctl restart challsmith-instance-firewall challsmith-ops-firewall`。規則表不見的期間，instance 或 `ops` 開的連線，在規則表重新載入時會被切斷。
 - 清空整個規則集或啟動過 `nftables.service` 之後，先執行上面的指令，再執行 `sudo systemctl restart docker`，這會重設執行中的 instance。
 
 題目需要外網是設計上不支援的情況（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)）。

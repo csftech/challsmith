@@ -15,7 +15,7 @@ CTFd runs with the ctfd-chall-manager plugin, and every challenge instance is st
 - A dynamic flag for every instance, so trainees cannot copy each other's flags.
 - Git sync, backup and import of all challenges.
 - Optional company proxy and Nexus package sources for builds inside a company network.
-- A firewall that keeps the trainee account `ops` away from the containers, the registry and the web app, while `ops` can still reach CTFd and the instance ports. Challenge instances reach only the VMware NAT segment, not the internet.
+- A firewall that keeps the trainee account `ops` away from the containers, the registry and the web app, while `ops` can still reach CTFd and the instance ports. Challenge instances reach only 192.168.0.0/16 (the VMware NAT segment and the 192.168 networks behind it), not the internet.
 - One cleanup before the VM is exported to trainees.
 
 ## What trainees see
@@ -67,5 +67,5 @@ Details, the company network and Nexus are in [install.md](docs/en/install.md).
 | [Release](docs/en/release.md) | Cleanup before the VM is exported |
 | [Reference](docs/en/reference.md) | Creating a challenge by hand, how the flag is read, `single` and `multi` keys |
 | [Troubleshooting](docs/en/troubleshooting.md) | Finding errors, known limitations |
-| [Security](docs/en/security.md) | Ports, the `ops` firewall, the instance firewall (only the VMware NAT segment, no internet), web app login, isolation |
+| [Security](docs/en/security.md) | Ports, the `ops` firewall, the instance firewall (only 192.168.0.0/16, no internet), web app login, isolation |
 | [Development](docs/en/development.md) | Services, scenarios, tests, the documentation check |
