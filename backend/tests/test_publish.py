@@ -1,3 +1,4 @@
+import base64
 import dataclasses
 import json
 import os
@@ -14,10 +15,11 @@ from app.models import Challenge, PublishRun
 from app.schemas import challenge_schema
 from app.services import challenge_service, publish_service
 from app.services.errors import BadRequest
-from app.utils import hash_util, nexus_util
+from app.utils import hash_util, nexus_util, proxy_secret_util
 from test_auth import admin_env, bearer, login  # noqa: F401  (fixture reused)
 
 PREFIX = "localhost:5000/challsmith"
+ALL_SECRET_IDS = set(nexus_util.SECRET_IDS) | set(proxy_secret_util.SECRET_IDS)
 
 
 class FakeDocker:
@@ -26,6 +28,8 @@ class FakeDocker:
 
     def build(self, context_dir, tag, log, secrets=None, proxy_env=None):
         self.secrets, self.proxy_env = secrets, proxy_env
+        # the secret directory is removed once the build returns, so read the files now
+        self.secret_values = {sid: path.read_text() for sid, path in (secrets or {}).items()}
         for line in self.leak:
             log(line)
         assert (context_dir / "Dockerfile").exists()
@@ -398,7 +402,7 @@ def test_build_log_has_no_credentials(db, monkeypatch, tmp_path):
                     "NEXUS_USER=u\nNEXUS_PASSWORD=s3cret\n")
     run, docker = _publish(db)
     assert run.status == "succeeded" and "s3cret" not in run.log
-    assert "no Nexus credentials found" not in run.log and set(docker.secrets) == set(nexus_util.SECRET_IDS)
+    assert "no Nexus credentials found" not in run.log and set(docker.secrets) == ALL_SECRET_IDS
 
 
 def test_build_output_is_masked(db, monkeypatch, tmp_path):
@@ -431,11 +435,31 @@ def test_build_gets_company_proxy(db, monkeypatch):
     assert docker.proxy_env == {"http_proxy": "", "https_proxy": "http://p:3128", "no_proxy": "n"}
 
 
+def test_build_gets_proxy_secrets(db, monkeypatch):
+    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy="http://p.example:3128",
+                               upstream_no_proxy="n.example", git_ssl_no_verify="true")
+    monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
+    _, docker = _publish(db)
+    assert set(docker.secrets) == ALL_SECRET_IDS
+    assert docker.secret_values["https_proxy"] == "http://p.example:3128"
+    assert docker.secret_values["no_proxy"] == "n.example" and docker.secret_values["git_ssl_no_verify"] == "true"
+
+
+def test_proxy_login_is_masked(db, monkeypatch):
+    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy="http://u:pr0xy%40pw@p.example:3128")
+    monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
+    auth = base64.b64encode(b"u:pr0xy@pw").decode()
+    run, _ = _publish(db, ["via http://u:pr0xy%40pw@p.example:3128", "password pr0xy@pw", f"Proxy-Authorization: Basic {auth}"])
+    assert run.status == "succeeded"
+    assert "pr0xy" not in run.log and auth not in run.log
+    assert "http://u:***@p.example:3128" in run.log
+
+
 def test_no_nexus_no_notice(db, monkeypatch, tmp_path):
     _nexus_settings(monkeypatch, tmp_path, {})
     run, docker = _publish(db)
     assert run.status == "succeeded" and "no Nexus credentials found" not in run.log
-    assert set(docker.secrets) == set(nexus_util.SECRET_IDS)
+    assert set(docker.secrets) == ALL_SECRET_IDS
 
 
 def test_bad_credentials_fail_publish(db, monkeypatch, tmp_path):

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.clients import ctfd_client, docker_client
 from app.clients.ctfd_client import CtfdNotFound
 from app.core.config import get_settings
-from app.utils import hash_util, nexus_util
+from app.utils import hash_util, nexus_util, proxy_secret_util
 from app.schemas import challenge_schema
 from app.repositories import challenge_repository, publish_run_repository
 from app.services import challenge_service, cleanup_service
@@ -158,6 +158,9 @@ def run_publish(
                 # the user name stays: masking a short one like "dev" would garble paths such as /dev/null
                 forms = {creds[1], quote(creds[1], safe=""), nexus_util.basic_auth(creds)}
                 masked.extend(sorted(forms, key=len, reverse=True))
+        proxy_forms = proxy_secret_util.login_forms(settings.upstream_http_proxy)
+        proxy_forms |= proxy_secret_util.login_forms(settings.upstream_https_proxy)
+        masked.extend(sorted(proxy_forms, key=len, reverse=True))
         images: dict[str, str] = {}
         for svc in meta.services:
             if svc.image:
@@ -173,6 +176,8 @@ def run_publish(
             with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as sec:
                 _write_context(Path(tmp), files, svc.name, svc.shared)
                 secrets = nexus_util.write_secrets(Path(sec), settings.nexus_env, creds)
+                secrets |= proxy_secret_util.write_secrets(
+                    Path(sec), settings.upstream_https_proxy, settings.upstream_no_proxy, settings.git_ssl_no_verify)
                 docker.build(Path(tmp), tag, log, secrets, settings.proxy_env)
             docker.push(tag, log)
             images[svc.name] = tag
