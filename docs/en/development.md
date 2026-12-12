@@ -65,7 +65,7 @@ The temporary network uses a `chal-` bridge name, so the instance firewall appli
 - the probe network's subnet is a /24 inside 172.16.0.0/12, which only the address pools that `install.sh` sets hand out;
 - `ops` still cannot reach a `chal-*` container IP (the published-port check covers it).
 
-Instances bound to `0.0.0.0` are checked on 127.0.0.1 and on the VM IP; other bindings are checked on their own address. Every running challenge instance must also be on `chal-*` networks only and have its Docker `dns` set to `127.0.0.1`.
+Instances bound to `0.0.0.0` are checked on 127.0.0.1 and on the VM IP; other bindings are checked on their own address. Every running challenge instance must also be on `chal-*` networks only and have its Docker `dns` set to `127.0.0.1` and its resolver options set to `timeout:1 attempts:1`. The check also times a lookup through the C library resolver, which must fail within 2 s.
 
 It also starts two temporary plain containers (not chall-manager instances) with container ports 3000 and 5000 to confirm that `ops` reaches them through the VM IP while the container IP stays blocked. The VM-IP checks are skipped when the VM has no global IPv4 address:
 

@@ -60,7 +60,7 @@ Blocked:
 
 Because the VM's own NAT address is inside 192.168.0.0/16, an instance can still reach services that listen on every address of the VM, such as sshd.
 
-Outside DNS is stopped in a second way. Docker's embedded DNS sends its upstream queries from the host, where the firewall cannot see them, so every instance container runs with Docker `dns` set to `127.0.0.1`. Outside names then fail at once, while service names inside the instance (for example `db`) still resolve.
+Outside DNS is stopped in a second way. Docker's embedded DNS sends its upstream queries from the host, where the firewall cannot see them, so every instance container runs with Docker `dns` set to `127.0.0.1`, with the resolver options `timeout:1 attempts:1`. Outside names then fail within about a second (without the options the C library resolver would wait 5 s), while service names inside the instance (for example `db`) still resolve.
 
 Docker does not start without the table: a drop-in for `docker.service` refuses to start Docker unless the table is loaded, so after a boot or a Docker restart no instance runs without the rules. Reloading the rules never restarts Docker. The drop-in checks only when Docker starts, though. While Docker runs, `nft flush ruleset`, `nft delete table inet challsmith_instances`, or a start or restart of `nftables.service` with Ubuntu's default `/etc/nftables.conf` (it starts with `flush ruleset`) removes the table, and running instances are unrestricted until it is loaded again. A full flush also removes Docker's own rules and the `ops` firewall. Do not enable or start `nftables.service` with its default configuration. [Docker does not start](troubleshooting.md#docker-does-not-start) shows how to restore the rules.
 

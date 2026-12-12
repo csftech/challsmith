@@ -63,7 +63,7 @@ tests/e2e/run.sh
 - 檢查用網路的網段是 172.16.0.0/12 裡的一個 /24，只有 `install.sh` 設定的位址池會切出 /24。
 - `ops` 仍然連不到 `chal-*` container 的 IP（由對外 port 的檢查涵蓋）。
 
-綁在 `0.0.0.0` 的 instance 會分別用 127.0.0.1 與 VM IP 檢查，綁在其他位址的就用它自己的位址檢查。每個執行中的題目 instance 也必須只接在 `chal-*` 網路上，而且 Docker 的 `dns` 設定是 `127.0.0.1`。
+綁在 `0.0.0.0` 的 instance 會分別用 127.0.0.1 與 VM IP 檢查，綁在其他位址的就用它自己的位址檢查。每個執行中的題目 instance 也必須只接在 `chal-*` 網路上，而且 Docker 的 `dns` 設定是 `127.0.0.1`、解析器選項是 `timeout:1 attempts:1`。檢查也會計時一次經 C 函式庫解析器的查詢，必須在 2 秒內失敗。
 
 另外還會啟動兩個暫時的一般 container（不是 chall-manager 的 instance），container port 分別是 3000 與 5000，確認 `ops` 經由 VM IP 連得到，而 container IP 仍然連不到。VM 沒有全域 IPv4 位址時，會略過 VM IP 的檢查：
 

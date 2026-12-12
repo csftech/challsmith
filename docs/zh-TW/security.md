@@ -60,7 +60,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 因為 VM 自己的 NAT 位址在 192.168.0.0/16 之內，instance 仍然連得到 VM 上綁在所有位址的服務，例如 sshd。
 
-外部 DNS 另外用第二個方法擋。Docker 內建的 DNS 會從主機送出往上游的查詢，防火牆看不到，所以每個 instance 容器的 Docker `dns` 都設成 `127.0.0.1`。這樣外部名稱會立刻查不到，instance 內的服務名稱（例如 `db`）照常解析。
+外部 DNS 另外用第二個方法擋。Docker 內建的 DNS 會從主機送出往上游的查詢，防火牆看不到，所以每個 instance 容器的 Docker `dns` 都設成 `127.0.0.1`，並加上解析器選項 `timeout:1 attempts:1`。這樣外部名稱約一秒內就會查不到（不加選項的話，C 函式庫的解析器要等 5 秒），instance 內的服務名稱（例如 `db`）照常解析。
 
 Docker 只在規則表已載入時才會啟動，因為 `docker.service` 的 drop-in 會先確認規則表存在，所以開機或 Docker 重新啟動之後，沒有規則就不會有 instance 在執行，重新載入規則也不會重新啟動 Docker。不過這項確認只在 Docker 啟動時進行，Docker 執行期間，`nft flush ruleset`、`nft delete table inet challsmith_instances`，或是用 Ubuntu 預設的 `/etc/nftables.conf`（開頭就是 `flush ruleset`）啟動或重新啟動 `nftables.service`，都會刪掉規則表，執行中的 instance 會一直不受限制，直到規則重新載入為止。清空整個規則集也會刪掉 Docker 自己的規則與 `ops` 防火牆，所以請不要以預設設定啟用或啟動 `nftables.service`。恢復規則的方法見 [Docker 起不來](troubleshooting.md#docker-起不來)。
 
