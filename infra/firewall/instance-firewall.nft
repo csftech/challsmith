@@ -1,0 +1,33 @@
+# challsmith: challenge instances may reach only 192.168.0.0/16 (the LAN), nothing else.
+# Instance networks are Docker bridges named chal-* (see the scenarios), so iifname "chal-*" matches instance traffic only.
+# Allowed: replies, instance to instance, and 192.168.0.0/16 (Docker's address pools overflow into it, so the
+# instances' own networks and the LAN are reachable by design). Everything else is rejected so connections fail fast:
+# DNS (no lookups, no tunnelling), Docker's own networks (docker0, br-*: chall-manager, registry, CTFd), the internet.
+# The input chain does the same for traffic to the host itself; the ports listed are the host services instances must not touch.
+# Loaded by challsmith-instance-firewall.service before Docker starts. Rule order matters.
+table inet challsmith_instances
+delete table inet challsmith_instances
+
+table inet challsmith_instances {
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    iifname "chal-*" ct state established,related accept
+    iifname "chal-*" oifname "chal-*" accept
+    iifname "chal-*" meta l4proto tcp th dport 53 reject with tcp reset
+    iifname "chal-*" udp dport 53 reject with icmpx admin-prohibited
+    iifname "chal-*" oifname "docker0" reject with icmpx admin-prohibited
+    iifname "chal-*" oifname "br-*" reject with icmpx admin-prohibited
+    iifname "chal-*" ip daddr 192.168.0.0/16 accept
+    iifname "chal-*" meta l4proto tcp reject with tcp reset
+    iifname "chal-*" reject with icmpx admin-prohibited
+  }
+  chain input {
+    type filter hook input priority -10; policy accept;
+    iifname "chal-*" ct state established,related accept
+    iifname "chal-*" udp dport 53 reject with icmpx admin-prohibited
+    iifname "chal-*" tcp dport { 53, 3000, 5000, 8000 } reject with tcp reset
+    iifname "chal-*" ip daddr 192.168.0.0/16 accept
+    iifname "chal-*" meta l4proto tcp reject with tcp reset
+    iifname "chal-*" reject with icmpx admin-prohibited
+  }
+}

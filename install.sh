@@ -57,7 +57,13 @@ fi
 install -d /etc/docker
 pools="$(python3 "$SRC/infra/firewall/docker_address_pools.py" /etc/docker/daemon.json)" || exit 1
 [ "$pools" != changed ] || changed=1
+# instance firewall: Docker refuses to start without it, so it is loaded first
+install -D -m 644 "$SRC/infra/firewall/instance-firewall.nft" /etc/challsmith/instance-firewall.nft
+install -m 644 "$SRC/infra/firewall/challsmith-instance-firewall.service" /etc/systemd/system/challsmith-instance-firewall.service
+install -D -m 644 "$SRC/infra/firewall/docker-instance-firewall.conf" /etc/systemd/system/docker.service.d/challsmith-instance-firewall.conf
 systemctl daemon-reload
+systemctl enable challsmith-instance-firewall.service
+systemctl restart challsmith-instance-firewall.service
 systemctl enable --now docker
 [ "$changed" -eq 0 ] || systemctl restart docker
 # build secrets (Nexus logins) need BuildKit through buildx, and `--mount=type=secret,env=` needs the

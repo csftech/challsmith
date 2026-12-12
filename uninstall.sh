@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Remove challsmith from this VM. Run: sudo ./uninstall.sh [--volumes] [--yes]
 #   Removes every Docker container, image and network and the build cache (all of Docker, not only
-#   challsmith's), the challsmith systemd units, the ops firewall, /etc/challsmith and /opt/challsmith.
-#   Docker volumes stay, and so does /opt/challsmith/challsmith.env, whose passwords match their data.
+#   challsmith's), the challsmith systemd units, the ops and instance firewalls, /etc/challsmith and /opt/challsmith.
+#   daemon.json keeps its address pools. Docker volumes stay, and so does /opt/challsmith/challsmith.env, whose passwords match their data.
 #   --volumes  also remove every Docker volume and that challsmith.env (cannot be undone)
 #   --yes      do not ask for confirmation
 set -euo pipefail
@@ -23,9 +23,9 @@ echo "This removes:"
 echo "  - every Docker container, image and network, and the build cache (all of Docker, not only challsmith)"
 if [ "$VOLUMES" -eq 1 ]; then
   echo "  - every Docker volume: the challenges, CTFd users and solves, the registry. This cannot be undone."
-  echo "  - $DEST, /etc/challsmith (including the Nexus login), the challsmith systemd units and the ops firewall"
+  echo "  - $DEST, /etc/challsmith (including the Nexus login), the challsmith systemd units and the ops and instance firewalls"
 else
-  echo "  - $DEST except challsmith.env, /etc/challsmith (including the Nexus login), the challsmith systemd units and the ops firewall"
+  echo "  - $DEST except challsmith.env, /etc/challsmith (including the Nexus login), the challsmith systemd units and the ops and instance firewalls"
 fi
 if [ "$YES" -eq 0 ]; then
   ans=; read -r -p "Type yes to continue: " ans || true
@@ -33,12 +33,14 @@ if [ "$YES" -eq 0 ]; then
 fi
 
 # units first, so the boot reset does not run against a half-removed stack
-for u in challsmith-boot-reset.service challsmith-ops-firewall.service; do
+for u in challsmith-boot-reset.service challsmith-ops-firewall.service challsmith-instance-firewall.service; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/$u"
 done
+rm -f /etc/systemd/system/docker.service.d/challsmith-instance-firewall.conf
 systemctl daemon-reload
 nft delete table inet challsmith_ops 2>/dev/null || true
+nft delete table inet challsmith_instances 2>/dev/null || true
 
 if [ "$DOCKER" -eq 1 ]; then
   ids="$(docker ps -aq)"

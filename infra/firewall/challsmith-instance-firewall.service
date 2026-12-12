@@ -1,0 +1,12 @@
+[Unit]
+Description=challsmith firewall for challenge instances
+After=network.target nftables.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/challsmith/instance-firewall.nft
+
+[Install]
+WantedBy=multi-user.target

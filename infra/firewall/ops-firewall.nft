@@ -10,8 +10,12 @@ table inet challsmith_ops {
     type filter hook output priority 0; policy accept;
     # everything below only matches sockets owned by ops; all other users are untouched
     # container networks: the compose network and every per-instance network the scenarios create
+    # replies stay open so the nc that ops listens with can answer a reverse shell connecting in from an instance;
+    # connections ops starts itself are still rejected below
+    meta skuid "ops" ct state established,related accept
     meta skuid "ops" oifname "docker0" reject
     meta skuid "ops" oifname "br-*" reject
+    meta skuid "ops" oifname "chal-*" reject
     # the registry has no auth (a push could replace a scenario that chall-manager runs with docker.sock) and trainees
     # never need the web app (blocking it also stops password guessing against its login page). Matched on the
     # interface, not the address, so every local address of the host (LAN, bridge, fe80, ::1) is covered, both families.
