@@ -19,7 +19,7 @@ done
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo ./uninstall.sh" >&2; exit 1; }
 DOCKER=0; ! docker info >/dev/null 2>&1 || DOCKER=1
 if [ "$DOCKER" -eq 0 ] && command -v docker >/dev/null; then
-  echo "Docker is installed but not running, so its containers would stay without their firewalls. Start it (sudo systemctl start challsmith-instance-firewall docker) and rerun. Nothing was changed." >&2
+  echo "Docker is installed but not running, so its containers would stay without their firewalls. Start it (sudo systemctl start challsmith-instance-firewall docker) and rerun. If Docker still does not start, see \"Docker does not start\" in docs/en/troubleshooting.md. Nothing was changed." >&2
   exit 1
 fi
 
