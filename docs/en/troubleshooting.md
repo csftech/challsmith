@@ -31,6 +31,17 @@ docker inspect -f '{{json .State.Health}}' <container>
 
 The first command finds the container. The second shows its health status and the output of the last checks.
 
+## Docker does not start
+
+Docker will not start unless the instance firewall is loaded. Check:
+
+```
+systemctl status challsmith-instance-firewall
+sudo nft list table inet challsmith_instances
+```
+
+Run `sudo ./install.sh` to install the unit and the rules again. A challenge that needs the internet is not supported, by design (see [The instance firewall](security.md#the-instance-firewall)).
+
 ## Known limitations
 
 1. Instances do not survive a VM reboot or a Docker restart, on purpose. Docker may give a restarted container a new host port, which would leave CTFd showing a dead connection URL.

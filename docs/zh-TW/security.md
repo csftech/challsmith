@@ -29,6 +29,8 @@ VM 本身連得到 container 的網路，所以用 nftables 的 `inet challsmith
 - `ops` 仍然連得到 127.0.0.1:8000 的 CTFd、instance 的 port（127.0.0.1 經過 Docker 以 root 執行的 port proxy，VM 自己的位址則經過 Docker 的位址轉換），以及 Burp proxy 這類本機監聽的服務。
 - 少了這道防火牆，`ops` 就能呼叫不需登入的 chall-manager API 讀到每個 instance 的 flag、讀取 redis 裡的 CTFd session，或是推一個 scenario 到 registry，讓 chall-manager 帶著 `docker.sock` 執行。
 - 預設拒絕也會擋掉軟體的遙測與更新檢查（Burp、Firefox）。DNS 查詢仍會經由本機的 stub（127.0.0.53，由其他使用者執行）解析，所以 `ops` 查得到名稱卻連不上。
+- `ops` 可以回應別人主動連進來的連線（`ct state established,related`），所以學員在 VM 上用 `nc -lvnp 4444` 這類指令監聽，就接得到 instance 送來的 reverse shell。`ops` 仍然不能主動連 container，`chal-*` 的 instance bridge 也在拒絕清單裡。附帶的效果是，NAT 網段上的主機也連得到 `ops` 在 VM 上開的監聽 port。
+- reverse shell 要連到 VM 在 NAT 網段的位址（`ip addr` 看得到的 192.168.x.y），或學員電腦在這個網段的位址，不能連 172.x 的 bridge 閘道位址（見[題目 instance 的防火牆](#題目-instance-的防火牆)）。
 - 代價是 `ops` 在這台 VM 上無法連上網際網路，不能瀏覽網頁，也不能使用 Burp 的 BApp Store 與更新或 Firefox 附加元件，公司內部網路同樣連不到。
 
 防火牆採失敗即關閉：`challsmith-ops-firewall.service` 先讓 `ops` 帳號過期，規則載入成功後才解鎖，所以載入失敗時 `ops` 無法登入（`aps` 不受影響）。
@@ -36,6 +38,35 @@ VM 本身連得到 container 的網路，所以用 nftables 的 `inet challsmith
 Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔開，`tests/ops-isolation.sh` 會驗證這點（見[測試](development.md#測試)）。
 
 這道防火牆要靠 Docker 預設的 userland proxy 才能運作。如果在 `daemon.json` 設了 `"userland-proxy": false`，loopback 上連往對外 port 的流量會被轉進 bridge，`ops` 連 CTFd 也會被擋，所以請維持預設值。
+
+## 題目 instance 的防火牆
+
+每個題目 instance 都有自己的 Docker 網路，bridge 介面名稱是 `chal-` 加上由 instance identity 算出的 10 個十六進位字元（單一容器的題目也不再使用 Docker 預設的 bridge）。nftables 的 `inet challsmith_instances` 表（`/etc/challsmith/instance-firewall.nft`，由 `challsmith-instance-firewall.service` 在 Docker 之前載入）只比對從 `chal-*` bridge 進來的流量，所以 build 與平台容器不受影響。
+
+放行的流量：
+
+- 回應連進 instance 的連線（玩家）的封包。
+- 同一個 instance 內部的流量，例如 php 連 `db`。
+- 目的位址在 192.168.0.0/16 的流量，包含 VM 自己的 NAT 位址、學員的電腦、同一個網段的其他 VM、NAT 閘道，以及閘道後面的其他 192.168 網路。
+
+擋掉的流量：
+
+- 外網與所有其他內網範圍。公司 proxy 與 Nexus 在 10.0.0.0/8，所以 instance 也連不到它們。
+- 經 bridge 閘道位址連主機，例如 `172.x.0.1` 上的 sshd。
+- 主機的 TCP port 8000、3000 與 5000（CTFd、web app 與 registry，它們本來就只開在 127.0.0.1）。
+- 其他 Docker 網路。
+- port 53，包含直接問 NAT 閘道的 DNS 查詢。
+- 所有 IPv6。
+
+因為 VM 自己的 NAT 位址在 192.168.0.0/16 之內，instance 仍然連得到 VM 上綁在所有位址的服務，例如 sshd。
+
+外部 DNS 另外用第二個方法擋。Docker 內建的 DNS 會從主機送出往上游的查詢，防火牆看不到，所以每個 instance 容器的 Docker `dns` 都設成 `127.0.0.1`。這樣外部名稱會立刻查不到，instance 內的服務名稱（例如 `db`）照常解析。
+
+防火牆採失敗即關閉。`docker.service` 的 drop-in 會在規則表沒載入時拒絕啟動 Docker，所以不會有不受限制的 instance。重新載入規則不會重新啟動 Docker。
+
+Docker 預設的位址池設為 172.16.0.0/12 切成 /24（`install.sh` 寫入 `/etc/docker/daemon.json`，並保留其他設定），所以 instance 的網路不會落在 192.168.0.0/16 之內，否則放行規則會連帶放行連到閘道與其他 Docker 網路的流量。升級到這一版時，Docker 會因為這個設定重新啟動一次，執行中的 instance 會像重新開機時一樣被重設。
+
+可以用 `sudo tests/ops-isolation.sh` 驗證（見 [ops 隔離檢查](development.md#ops-隔離檢查)）。
 
 ## web app 登入
 
@@ -54,7 +85,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 ## 題目 build 使用公司 proxy
 
-發佈時，掛載 proxy secret 的題目 build 步驟會拿到公司 proxy 的設定，可以經由 proxy 連上外部網路（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。`GIT_SSL_NO_VERIFY=true` 時，這些步驟裡的 git 也會略過 TLS 檢查。這些 secret 只是把設定交給步驟，build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它。題目內容會從 web app 的管理員直接進到 build，也會經由 Git 同步與備份匯入，從控制這些來源的人進到 build。Git 同步與備份匯入也會改動 Dockerfile 與 `composer.json`，所以不是管理員寫的內容，也可能在 build 時使用 proxy。含帳密的 proxy 網址絕不會交給題目 build，`https_proxy` secret 會是空的，發佈記錄也會說明，所以沒有任何 build 讀得到帳密。build 拿到的 proxy 一律不含帳密，所以這類步驟能做的，就是經由它連上外部網路。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽。執行中的題目容器則照舊拿不到 proxy。
+發佈時，掛載 proxy secret 的題目 build 步驟會拿到公司 proxy 的設定，可以經由 proxy 連上外部網路（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。`GIT_SSL_NO_VERIFY=true` 時，這些步驟裡的 git 也會略過 TLS 檢查。這些 secret 只是把設定交給步驟，build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它。題目內容會從 web app 的管理員直接進到 build，也會經由 Git 同步與備份匯入，從控制這些來源的人進到 build。Git 同步與備份匯入也會改動 Dockerfile 與 `composer.json`，所以不是管理員寫的內容，也可能在 build 時使用 proxy。含帳密的 proxy 網址絕不會交給題目 build，`https_proxy` secret 會是空的，發佈記錄也會說明，所以沒有任何 build 讀得到帳密。build 拿到的 proxy 一律不含帳密，所以這類步驟能做的，就是經由它連上外部網路。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽。執行中的題目容器則照舊拿不到 proxy，也連不到它（見[題目 instance 的防火牆](#題目-instance-的防火牆)）。
 
 ## 匯出 VM 之前
 

@@ -185,6 +185,12 @@ Keep `required=false` on every secret mount so the build runs when no secret is 
 
 On a file mount also keep `mode=0444`, which lets any `USER` read it (an `env=` mount, like the Go example, has no mode). A step that does not mount a secret goes to the official sources and fails inside the company network.
 
+## What challenge containers can reach
+
+Challenge containers have no internet access and no outside DNS. Service names inside the instance (for example `db`) resolve as usual. Whatever the challenge needs to download belongs in the build, which is not restricted. A challenge that needs the internet while it runs is not supported.
+
+A reverse shell must connect to the VM's address on the NAT segment (the 192.168.x.y that `ip addr` shows) or to the trainee's computer on that segment. The bridge gateway address (`172.x.0.1`) is blocked. A listener such as `nc -lvnp 4444` run by the trainee on the VM receives the shell. The rules are in [The instance firewall](security.md#the-instance-firewall).
+
 ## Using the company proxy in your own Dockerfile
 
 Publishing also passes three secrets for the company proxy to every service build: `https_proxy`, `no_proxy` and `git_ssl_no_verify`. How to configure the proxy is in [The proxy](install.md#the-proxy).

@@ -53,6 +53,16 @@ tests/e2e/run.sh
 - 暫時的 `challenge-isocheck` 網路上的 container 連得到任何平台服務。
 - `ops` 連不到 CTFd 與 instance 的對外 port。
 
+暫時的網路使用 `chal-` 開頭的 bridge 名稱，所以 instance 防火牆會套用在它上面。每一項「被擋」的檢查都有一個必須連得到的對照：
+
+- 外網位址的 443 port 被擋。
+- bridge 閘道上的 sshd 被擋。
+- reverse shell 連得到 VM 在 NAT 位址上由 root 與 `ops` 開的監聽 port。
+- 平台的 port（8000、3000、5000）被擋。
+- 外部 DNS 不論經由 Docker 內建的 DNS 或直接問 NAT 閘道都查不到。
+- 檢查用網路的網段不在 192.168.0.0/16 之內。
+- `ops` 仍然連不到 `chal-*` container 的 IP（由對外 port 的檢查涵蓋）。
+
 綁在 `0.0.0.0` 的 instance 會分別用 127.0.0.1 與 VM IP 檢查，綁在其他位址的就用它自己的位址檢查。
 
 另外還會啟動兩個暫時的一般 container（不是 chall-manager 的 instance），container port 分別是 3000 與 5000，確認 `ops` 經由 VM IP 連得到，而 container IP 仍然連不到。VM 沒有全域 IPv4 位址時，會略過 VM IP 的檢查：

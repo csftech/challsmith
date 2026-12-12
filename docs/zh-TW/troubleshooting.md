@@ -31,6 +31,17 @@ docker inspect -f '{{json .State.Health}}' <container>
 
 第一個指令用來找出 container，第二個會顯示它的健康狀態與最近幾次檢查的輸出。
 
+## Docker 起不來
+
+instance 防火牆沒有載入時，Docker 不會啟動。請檢查：
+
+```
+systemctl status challsmith-instance-firewall
+sudo nft list table inet challsmith_instances
+```
+
+重新執行 `sudo ./install.sh` 可以再安裝服務與規則。題目需要外網是設計上不支援的情況（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)）。
+
 ## 已知限制
 
 1. instance 不會在 VM 重開機或 Docker 重新啟動後保留，這是刻意的設計。Docker 可能替重新啟動的 container 分配新的對外 port，CTFd 就會顯示失效的連線網址。

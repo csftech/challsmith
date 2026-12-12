@@ -184,6 +184,12 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
 
 檔案形式的掛載另外要保留 `mode=0444`，讓任何 `USER` 都讀得到（像 Go 範例那樣的 `env=` 掛載沒有 mode）。沒有掛入 secret 的步驟會連官方來源，在公司網路內會失敗。
 
+## 題目容器連得到的範圍
+
+題目容器沒有外網，也沒有外部 DNS，instance 內的服務名稱（例如 `db`）照常解析。需要下載的東西請放在 build 階段，build 不受限制。執行時需要外網的題目不支援。
+
+reverse shell 要連到 VM 在 NAT 網段的位址（`ip addr` 看得到的 192.168.x.y），或學員電腦在這個網段的位址。bridge 閘道位址（`172.x.0.1`）會被擋。學員在 VM 上用 `nc -lvnp 4444` 這類指令監聽，就接得到 shell。規則見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)。
+
 ## 在自己的 Dockerfile 使用公司 proxy
 
 發佈時，每個服務的 build 還會收到三個公司 proxy 的 secret：`https_proxy`、`no_proxy` 與 `git_ssl_no_verify`。如何設定 proxy 見 [proxy](install.md#proxy)。

@@ -55,6 +55,16 @@ The `ops` isolation check runs as root. It fails if:
 - a container on a temporary `challenge-isocheck` network can reach any platform service;
 - `ops` cannot reach CTFd and the published instance ports.
 
+The temporary network uses a `chal-` bridge name, so the instance firewall applies to it. Each check that something is blocked has a control that must connect:
+
+- an internet address on port 443 is blocked;
+- sshd on the bridge gateway is blocked;
+- a reverse shell reaches a root listener and an `ops` listener on the VM's NAT address;
+- the platform ports (8000, 3000, 5000) are blocked;
+- outside DNS fails both through Docker's embedded DNS and directly at the NAT gateway;
+- the probe network's subnet is outside 192.168.0.0/16;
+- `ops` still cannot reach a `chal-*` container IP (the published-port check covers it).
+
 Instances bound to `0.0.0.0` are checked on 127.0.0.1 and on the VM IP; other bindings are checked on their own address.
 
 It also starts two temporary plain containers (not chall-manager instances) with container ports 3000 and 5000 to confirm that `ops` reaches them through the VM IP while the container IP stays blocked. The VM-IP checks are skipped when the VM has no global IPv4 address:

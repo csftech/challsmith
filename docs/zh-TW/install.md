@@ -20,7 +20,7 @@
 2. 執行 `sudo ./install.sh`，可以重複執行。它會做下列事情：
    - 安裝 Docker，並寫入 Docker daemon 的 proxy 設定。
    - 建立使用者 `aps`（docker 群組）與 `ops`（已存在的 `ops` 會被移出 docker、sudo、adm 與 lxd 群組）。
-   - 安裝 `ops` 的防火牆。
+   - 安裝 `ops` 的防火牆與 instance 的防火牆，並把 Docker 的位址池設為 172.16.0.0/12 切成 /24，寫入 `/etc/docker/daemon.json`（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)）。
    - 把 repo 複製到 `/opt/challsmith`（`frontend/` 與 `backend/` 會完全同步，repo 刪掉的檔案在那裡也會刪掉）。
    - 啟動 compose 專案，由 api build 並推送 scenario。
    - 安裝 PortSwigger 最新版的 Burp Suite Desktop，重新執行時 PortSwigger 有新版才會更新，否則略過下載。
@@ -50,13 +50,13 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 `sudo ./uninstall.sh` 會把 challsmith 從 VM 移除。它會先列出要刪除的項目，輸入 `yes` 才會執行（加 `--yes` 可略過確認）。會移除的項目有：
 
 - 所有 Docker 容器、image、network 與 build cache（範圍是整個 Docker，不只 challsmith 的部分，Docker 還有其他用途的機器請勿執行）。
-- challsmith 的 systemd 服務與 `ops` 防火牆。
+- challsmith 的 systemd 服務、`ops` 防火牆與 instance 防火牆（服務、Docker 的 drop-in 與 `inet challsmith_instances` 表）。
 - `/etc/challsmith`（含 Nexus 帳密）以及 `/opt/challsmith`。
 
 會保留的項目有：
 
 - Docker volume（題目、CTFd 的使用者與解題紀錄、存放 scenario 與題目 image 的 registry），以及 `/opt/challsmith/challsmith.env`，因為裡面自動產生的密碼要跟這些資料對得上。之後再執行 `sudo ./install.sh` 就能接回原本的資料（有使用 Nexus 的話，請先放回 `nexus.credentials`）。
-- Docker 本身、proxy 設定、Burp Suite 與使用者 `aps`、`ops`。腳本最後會列出所有保留的項目。
+- Docker 本身、proxy 設定、`/etc/docker/daemon.json` 裡的位址池、Burp Suite 與使用者 `aps`、`ops`。腳本最後會列出所有保留的項目。
 
 加上 `--volumes` 會連所有 Docker volume 與那份 `challsmith.env` 一起刪除，而且無法復原。
 
@@ -79,7 +79,7 @@ image build 時安裝的套件（apk、pip、npm、Go module）仍然不經過 p
 |---|---|
 | `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、Burp Suite 的下載、CTFd plugin 的 `git clone`、web app 的 Git 同步，以及題目 build 的 proxy secret。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
 
-proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有 proxy 變數設為空值，scenario 對題目容器則設為空值，並把 `NO_PROXY` 與 `no_proxy` 設為 `*`，因為有些 client 例如 mongosh 會把空的 `ALL_PROXY` 當成 proxy），因此題目容器永遠拿不到 proxy 設定。不過 instance 的網路不會過濾流量，題目如果知道 proxy 的位址，仍然連得上去，能擋住題目使用 proxy 的是 proxy 本身的登入。
+proxy 絕不會傳給本專案的服務容器或題目容器（compose 把所有 proxy 變數設為空值，scenario 對題目容器則設為空值，並把 `NO_PROXY` 與 `no_proxy` 設為 `*`，因為有些 client 例如 mongosh 會把空的 `ALL_PROXY` 當成 proxy），因此題目容器永遠拿不到 proxy 設定。題目容器只連得到 192.168.0.0/16（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)），而 proxy 在其他內網範圍，所以連不到 proxy。
 
 ### scenario 的建置
 
