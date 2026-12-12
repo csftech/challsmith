@@ -11,6 +11,7 @@
 - composer 透過公司代理伺服器連 GitHub。使用者的說法是「可直接利用公司 proxy，只是目前似乎沒有傳 git proxy 進去」。
 - PHP 預設用 8.6。
 - MongoDB 預設要帳密。
+- 2026-12-13：使用者問為什麼用 8.x 而不是 9.x，並要求評估後替換。MongoDB 9.0 已經推出，驗證後改用 `mongo:9`（見下方驗證結果）。
 - composer 只用 git clone，不用 GitHub API。API 下載需要 composer 自己處理被攔截的 TLS，匿名使用還有每小時 60 次的上限，公司共用一個對外 IP 很容易用完。
 - 安裝套件的 stage 用和執行時相同的 php-ext 映像。
 - 實作完成後要做資安檢查，範圍是代理伺服器 secret 的傳遞、發佈記錄的遮蔽，以及 nginx 擋 `vendor/` 與 composer 檔案的規則（範圍由我提議，使用者同意做檢查）。
@@ -23,7 +24,7 @@
   - `csftech/php-ext` 的 8.3 與 8.6 都有 mongodb 擴充 2.5.8 與 unzip，沒有 git 與 composer。composer 官方映像 `composer:2` 是 Composer 2.11.3，內含 git。
   - `mongodb/mongodb` 2.5.2 相依的套件只有 `psr/log`、`symfony/polyfill-php84` 與 `symfony/polyfill-php85`。停用 Packagist、四個套件都列成 GitHub 的 vcs repository 並設定 `"no-api": true` 時，`composer install --prefer-source` 只用 git clone，11 秒裝完，`MongoDB\Client` 可以載入。
   - 有 `composer.lock` 時只要 2 秒。composer.json 因為停用 Packagist 而跟 lock 的雜湊不同，只會出現 lock 過期的警告，安裝照常完成。
-  - `mongo:8` 初始化期間，執行初始化腳本的臨時 mongod 只聽 `127.0.0.1`，正式啟動後才聽所有位址。用容器 IP 連線，在初始化完成前都會失敗，完成後才成功，此時初始化寫入的資料已經存在。
+  - `mongo:8` 與 `mongo:9`（9.0.9，2026-12-13 驗證）初始化期間，執行初始化腳本的臨時 mongod 只聽 `127.0.0.1`，正式啟動後才聽所有位址。用容器 IP 連線，在初始化完成前都會失敗，完成後才成功，此時初始化寫入的資料已經存在。
 
 ## 做法
 
@@ -36,7 +37,7 @@
 | `template.yml` | `scenario: multi`、`protocol: http`、`instance.memory: 512m`。服務：`web`（port 80、`entry: true`、`mount: php:/app`），`php`（`shared: true`、`env: {DB_PASSWORD: change-me}`），`db`（`shared: true`、`env: {MONGO_INITDB_ROOT_USERNAME: root, MONGO_INITDB_ROOT_PASSWORD: change-me, MONGO_INITDB_DATABASE: app}`）。 |
 | `web/Dockerfile`、`web/default.conf` | nginx，同 `nginx-php-db`，另外不提供 `vendor/` 與 composer 檔案（見下文）。 |
 | `php/Dockerfile`、`php/entrypoint.sh` | 兩個 stage：先裝 composer 套件，再做成執行用的 PHP-FPM image。entrypoint 同 `nginx-php-db`，把 `FLAG` 寫進 `/flag.txt`。 |
-| `db/Dockerfile`、`db/healthcheck.sh` | `mongo:8`，加上初始化腳本與健康檢查。 |
+| `db/Dockerfile`、`db/healthcheck.sh` | `mongo:9`，加上初始化腳本與健康檢查。 |
 | `shared/app/index.php` | 範例頁面：用 `MongoDB\Client` 以 `root` 與 `DB_PASSWORD` 連 `mongodb://db:27017`（`authSource` 為 `admin`），列出 `app.notes` 的內容。 |
 | `shared/app/composer.json` | 停用 Packagist，四個 GitHub repository，`require` 為 `"mongodb/mongodb": "^2.5"`。 |
 | `shared/db/init.js` | 在 `app.notes` 寫入一筆範例資料。 |
@@ -67,7 +68,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 
 ### MongoDB 服務
 
-- `FROM mongo:8`，`COPY shared/db/ /docker-entrypoint-initdb.d/`。初始化腳本可以是 `.js` 或 `.sh`，`.js` 預設連到 `MONGO_INITDB_DATABASE`（`app`）。
+- `FROM mongo:9`，`COPY shared/db/ /docker-entrypoint-initdb.d/`。初始化腳本可以是 `.js` 或 `.sh`，`.js` 預設連到 `MONGO_INITDB_DATABASE`（`app`）。
 - 預設啟用認證，比照 `nginx-php-db` 的 MariaDB：db 服務以 `MONGO_INITDB_ROOT_USERNAME`（`root`）與 `MONGO_INITDB_ROOT_PASSWORD`（`change-me`）建立管理帳號，php 服務從 `DB_PASSWORD` 讀同一個密碼，連線時指定 `authSource` 為 `admin`。改密碼時兩個服務的值要一起改，文件要寫出來。
 - 初始化腳本由 entrypoint 以這個管理帳號執行，所以 `init.js` 可以直接寫入 `app`。
 - `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3`，執行 `healthcheck.sh`：用 bash 對 `hostname -i` 的第一個非 loopback 位址的 27017 埠做 TCP 連線，連得上才算成功，因此不需要登入，也不必帶帳密。不用 mongosh，是因為它在 0.5 CPU 下每次探測約耗 2 秒，而且 Docker 逾時只會殺掉 shell，mongosh 子行程會繼續跑。初始化期間只聽 `127.0.0.1`，所以 instance 的連結會等到初始化完成才出現，搭配 PR #28 的等候機制。
