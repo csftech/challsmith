@@ -97,8 +97,8 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 - templates-smoke：建立並啟動新範本，確認 db 變成 healthy、首頁回 200 且顯示初始化資料、`/vendor/autoload.php` 與 `/composer.json` 回 404。
 - e2e：比照 `nginx-php-db` 的前例，新增一項測試：從新範本建立並發佈題目，啟動 instance，連結出現的當下頁面就能讀到 MongoDB 的初始化資料。
 - 代理伺服器的實際路徑：dev VM 可以直接上網，上面的測試只涵蓋「沒有代理伺服器」的情況，所以另外在 VM 上做一次手動驗收。啟動一個會攔截 TLS、需要登入的代理伺服器容器（mitmproxy），用指向它的三個 secret 手動 build 新範本的 php 服務。要確認三件事：
-  - composer 經它成功安裝；
-  - 它的記錄裡看得到 github.com；
+  - composer 經它成功安裝。
+  - 它的記錄裡看得到 github.com。
   - 不帶 `GIT_SSL_NO_VERIFY` 時，build 會因為 TLS 檢查失敗，證明沒有預設跳過檢查。
 
   VM 安裝本身的代理伺服器設定不動。
