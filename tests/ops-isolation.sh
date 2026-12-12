@@ -302,8 +302,7 @@ if [ "$iso_ok" = 1 ]; then
     check_platform_ports
     check_dns
   fi
-  # ops must not reach containers on chal-* networks by IP, while root can (blocked tests both)
-  blocked "$(ips challenge-isocheck-srv)" 9999 isocheck-srv
+  # ops vs a chal-* container IP is covered by check_published_port below: Docker drops host connections to unpublished ports, so root could not serve as the control here
   check_address_pool
 fi
 
