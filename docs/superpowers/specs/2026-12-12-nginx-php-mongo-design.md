@@ -45,10 +45,10 @@
 
 php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-fpm-alpine`，讓 composer 依執行時的 PHP 版本與擴充挑選套件版本：
 
-1. vendor stage：從具名 stage `FROM composer:2 AS composer` 複製 composer 執行檔（寫在 `FROM` 那行，清除映像時才會保留 `composer:2`），用 Nexus 的 apk 來源安裝 git（寫法同 `tcp` 範本）。再複製 `shared/app/composer.json` 與存在時的 `composer.lock`，執行 `composer install --no-dev --no-interaction --no-progress --prefer-source --optimize-autoloader`，完成後刪掉 `vendor/` 底下所有 `.git` 資料夾。
-2. 執行 stage：設定 php-fpm 的 `clear_env = no`（同 `nginx-php-db`），複製 entrypoint、`shared/app/` 與 vendor stage 的 `/app/vendor/`。
+1. vendor stage：從具名 stage `FROM composer:2 AS composer` 複製 composer 執行檔（寫在 `FROM` 那行，清除映像時才會保留 `composer:2`），用 Nexus 的 apk 來源安裝 git（寫法同 `tcp` 範本）。再複製 `shared/app/composer.json` 與存在時的 `composer.lock`，執行 `composer install --no-dev --no-interaction --no-progress --prefer-source --no-autoloader`，完成後刪掉 `vendor/` 底下所有 `.git` 資料夾。接著把整個 `shared/app/` 複製到另一個資料夾，換上剛裝好的 `vendor/`（出題者上傳的 `vendor/` 不會用到），在那裡以 `RUN --network=none` 執行 `composer dump-autoload --no-dev --optimize --no-interaction`。這一步看得到網站自己的檔案，所以 `composer.json` 的 `autoload` 用 `classmap` 掃描網站的資料夾也沒問題。它不掛載 secret，也不連網路。
+2. 執行 stage：設定 php-fpm 的 `clear_env = no`（同 `nginx-php-db`），複製 entrypoint、`shared/app/`，以及 vendor stage 產生過 autoloader 的那份 `vendor/`。composer 產生的 autoload 檔案從自己所在的位置推算路徑，所以專案根目錄換成 `/app` 也能運作。
 
-`composer.json` 一定要存在。不需要任何套件的題目，留一個只停用 Packagist 的最小檔案即可，安裝不連網路，只會產生 `vendor/autoload.php`。composer 的那一層只在 composer.json 或 lock 改變時重做，只改 PHP 程式的重新發佈直接用快取，不會再連 GitHub。
+`composer.json` 一定要存在，不需要任何套件的題目，留一個只停用 Packagist 的最小檔案即可，安裝時不連網路，最後只會產生 `vendor/autoload.php`。安裝套件的那一層只在 composer.json 或 lock 改變時重做，只改 PHP 程式的重新發佈會沿用這一層的快取，只重跑離線產生 autoloader 的那一步，不會再連 GitHub。
 
 ### 公司代理伺服器的 BuildKit secret
 
@@ -83,6 +83,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 
 - 從 `nginx-php-mongo` 建立題目，PHP 程式放在 `shared/app/`，MongoDB 初始化腳本放在 `shared/db/`。
 - 需要其他套件時，在 `composer.json` 的 `require` 加上套件，並把它和每一個間接相依的套件都加成 GitHub 的 vcs repository（`"no-api": true`）。從舊 Lab 帶來的 `composer.lock` 可以一起放進 `shared/app/`，lock 裡已經記錄了每個套件的 GitHub 位址，安裝最快。
+- 舊 Lab 的 `composer.json` 如果用 `classmap` 載入網站自己資料夾裡的類別，可以直接沿用，因為 autoloader 是在看得到整個網站時才產生。安裝腳本（例如 `post-install-cmd`）則在安裝套件那一步執行，仍然看不到網站的程式。
 - flag 要寫進 MongoDB 時，用 `shared/db/` 裡的 `.sh` 讀 `FLAG`，和 `nginx-php-db` 的做法相同。
 
 ## 安全
@@ -100,7 +101,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 ## 測試與驗收
 
 - 後端：範本清單包含新範本，instantiate 的往返測試涵蓋它。三個代理伺服器 secret 的內容要測：`GIT_SSL_NO_VERIFY` 不是 `true` 時為空，沒有設定代理伺服器時為空。發佈記錄要能遮蔽代理伺服器網址裡的帳密。
-- templates-smoke：建立並啟動新範本，確認 db 變成 healthy、首頁回 200 且顯示初始化資料、`/vendor/autoload.php` 與 `/composer.json` 回 404。
+- templates-smoke：建立並啟動新範本，確認 db 變成 healthy、首頁回 200 且顯示初始化資料、`/vendor/autoload.php` 與 `/composer.json` 回 404。建置時另外在範本的 `composer.json` 加上以 `classmap` 掃描網站 `lib/` 資料夾的 `autoload`，再放一個使用其中類別的頁面，確認它回傳預期的文字。
 - e2e：比照 `nginx-php-db` 的前例，新增一項測試：從新範本建立並發佈題目，啟動 instance，連結出現的當下頁面就能讀到 MongoDB 的初始化資料。
 - 代理伺服器的實際路徑：dev VM 可以直接上網，上面的測試只涵蓋「沒有代理伺服器」的情況，所以另外在 VM 上做一次手動驗收。啟動一個會攔截 TLS、需要登入的代理伺服器容器（mitmproxy），用指向它的三個 secret 手動 build 新範本的 php 服務。要確認三件事：
   - composer 經它成功安裝。
