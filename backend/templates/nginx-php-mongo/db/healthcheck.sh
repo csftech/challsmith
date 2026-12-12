@@ -12,4 +12,5 @@ for candidate in $(hostname -i); do
 done
 # a loopback address would reach the init-time mongod, so without another one stay unhealthy
 [ -n "$address" ] || exit 1
+# the connect must end on its own before Docker's 5 s timeout, which kills only this shell
 timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/27017"' _ "$address"

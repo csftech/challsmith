@@ -121,9 +121,8 @@ def test_nginx_php_mongo_healthcheck_fails_while_nothing_listens(tmp_path):
     assert args is not None and code != 0
 
 
-def test_nginx_php_mongo_healthcheck_is_a_cheap_tcp_probe():
+def test_nginx_php_mongo_healthcheck_does_not_start_mongosh():
     _, files = template_service.instantiate("nginx-php-mongo", "x", "X", "CTF", 10, "Lab")
-    dockerfile = files["services/db/Dockerfile"].decode()
     commands = [line for line in files["services/db/healthcheck.sh"].decode().splitlines() if not line.startswith("#")]
     assert not any("mongosh" in line for line in commands)
 
