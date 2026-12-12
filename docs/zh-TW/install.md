@@ -26,7 +26,7 @@
    - 安裝 PortSwigger 最新版的 Burp Suite Desktop，重新執行時 PortSwigger 有新版才會更新，否則略過下載。
 
    PortSwigger 下載時不提供 checksum，所以安裝檔不會驗證。第一次開啟時，Burp 會讓使用者選擇 Professional 或 Community，新人選 Community 即可，不需要授權。
-   從沒有 instance 防火牆的版本升級時，Docker 會因為位址池的設定重新啟動一次，執行中的 instance 會像重新開機時一樣被重設，題目不受影響，玩家從 CTFd 重新啟動 instance 即可。
+   從沒有 instance 防火牆的版本升級時，Docker 會因為位址池的設定重新啟動一次，執行中的 instance 會像重新開機時一樣被重設，題目不受影響，玩家從 CTFd 重新啟動 instance 即可。安裝期間、新的 scenario 推送之前啟動的 instance 會留在舊的、不受限制的網路上，所以安裝程式推送之後如果找到這樣的 instance，會再重設所有 instance，並印出一行說明。
 3. 設定密碼：`sudo passwd aps` 與 `sudo passwd ops`。
 4. 開啟 `http://127.0.0.1:8000`，用管理者帳號登入 CTFd（密碼見步驟 1）。web app 在 `http://127.0.0.1:3000`，帳密是 `WEB_ADMIN_USER` 與 `WEB_ADMIN_PASSWORD`。
 

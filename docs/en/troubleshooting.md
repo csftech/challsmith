@@ -33,14 +33,21 @@ The first command finds the container. The second shows its health status and th
 
 ## Docker does not start
 
-Docker will not start unless the instance firewall is loaded. Check:
+Docker does not start unless the instance firewall's table is loaded. Check:
 
 ```
 systemctl status challsmith-instance-firewall
 sudo nft list table inet challsmith_instances
 ```
 
-Run `sudo ./install.sh` to install the unit and the rules again. A challenge that needs the internet is not supported, by design (see [The instance firewall](security.md#the-instance-firewall)).
+Run `sudo ./install.sh` to install the unit and the rules again.
+
+Docker checks the table only when it starts. While Docker runs, `nft flush ruleset`, `nft delete table inet challsmith_instances`, or a start or restart of `nftables.service` with Ubuntu's default `/etc/nftables.conf` (it starts with `flush ruleset`) removes the table, and running instances are no longer restricted. A full flush also removes Docker's own rules and the `ops` firewall. Do not enable or start `nftables.service` with its default configuration. To restore the rules, run the commands below, then check the result with `sudo tests/ops-isolation.sh`:
+
+- If only the challsmith tables (`inet challsmith_instances`, `inet challsmith_ops`) are gone, run `sudo systemctl restart challsmith-instance-firewall challsmith-ops-firewall`.
+- After a full flush or a start of `nftables.service`, run that command, then `sudo systemctl restart docker`, which resets running instances.
+
+A challenge that needs the internet is not supported, by design (see [The instance firewall](security.md#the-instance-firewall)).
 
 ## Known limitations
 

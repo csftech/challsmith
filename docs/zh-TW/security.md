@@ -23,9 +23,9 @@ instance 的 port 預設綁在 `0.0.0.0`，同一個網段的機器都連得到�
 VM 本身連得到 container 的網路，所以用 nftables 的 `inet challsmith_ops` 表限制 `ops`（`/etc/challsmith/ops-firewall.nft`，開機時由 `challsmith-ops-firewall.service` 載入）。
 
 - `ops` 的對外連線預設全部拒絕，只有 loopback 例外（只比對 `ops` 擁有的 socket，其他使用者不受影響）。
-- 規則先拒絕 `ops` 送進 Docker bridge（`docker0`、`br-*`，包含每個 instance 專屬的 network）的所有流量，以及送往本機所有位址上 registry port 5000 與 web app port 3000 的流量，接著放行其餘的 loopback，最後拒絕所有其他流量。
+- 規則先讓 `ops` 回應別人連進來的連線（見下方 reverse shell 那一項），再拒絕 `ops` 主動連進 Docker bridge（`docker0`、compose 網路的 `br-*` 與 instance 網路的 `chal-*`）的連線，以及連往本機所有位址上 registry port 5000 與 web app port 3000 的連線，接著放行其餘的 loopback，最後拒絕所有其他流量。
 - 比對 3000 與 5000 時看的是 `ops` 實際撥出的 port（`ct original proto-dst`），而不是轉換後的 port，所以 `ops` 仍然連得到 container port 是 3000 或 5000 的 instance 的對外 port，直接連 3000 或 5000 則依然被拒絕。
-- Docker 會在這道過濾之前，把連往 VM 自己位址與對外 port 的連線轉換掉，但過濾時看到的仍然是 loopback 流量，所以 `br-*` 的規則比對不到，規則必須用撥出的 port。
+- Docker 會在這道過濾之前，把連往 VM 自己位址與對外 port 的連線轉換掉，但過濾時看到的仍然是 loopback 流量，所以 bridge 的規則比對不到，規則必須用撥出的 port。
 - `ops` 仍然連得到 127.0.0.1:8000 的 CTFd、instance 的 port（127.0.0.1 經過 Docker 以 root 執行的 port proxy，VM 自己的位址則經過 Docker 的位址轉換），以及 Burp proxy 這類本機監聽的服務。
 - 少了這道防火牆，`ops` 就能呼叫不需登入的 chall-manager API 讀到每個 instance 的 flag、讀取 redis 裡的 CTFd session，或是推一個 scenario 到 registry，讓 chall-manager 帶著 `docker.sock` 執行。
 - 預設拒絕也會擋掉軟體的遙測與更新檢查（Burp、Firefox）。DNS 查詢仍會經由本機的 stub（127.0.0.53，由其他使用者執行）解析，所以 `ops` 查得到名稱卻連不上。
@@ -62,7 +62,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 外部 DNS 另外用第二個方法擋。Docker 內建的 DNS 會從主機送出往上游的查詢，防火牆看不到，所以每個 instance 容器的 Docker `dns` 都設成 `127.0.0.1`。這樣外部名稱會立刻查不到，instance 內的服務名稱（例如 `db`）照常解析。
 
-防火牆採失敗即關閉。`docker.service` 的 drop-in 會在規則表沒載入時拒絕啟動 Docker，所以不會有不受限制的 instance。重新載入規則不會重新啟動 Docker。
+Docker 只在規則表已載入時才會啟動，因為 `docker.service` 的 drop-in 會先確認規則表存在，所以開機或 Docker 重新啟動之後，沒有規則就不會有 instance 在執行，重新載入規則也不會重新啟動 Docker。不過這項確認只在 Docker 啟動時進行，Docker 執行期間，`nft flush ruleset`、`nft delete table inet challsmith_instances`，或是用 Ubuntu 預設的 `/etc/nftables.conf`（開頭就是 `flush ruleset`）啟動或重新啟動 `nftables.service`，都會刪掉規則表，執行中的 instance 會一直不受限制，直到規則重新載入為止。清空整個規則集也會刪掉 Docker 自己的規則與 `ops` 防火牆，所以請不要以預設設定啟用或啟動 `nftables.service`。恢復規則的方法見 [Docker 起不來](troubleshooting.md#docker-起不來)。
 
 Docker 預設的位址池設為 172.16.0.0/12 切成 /24（`install.sh` 寫入 `/etc/docker/daemon.json`，並保留其他設定），所以 instance 的網路不會落在 192.168.0.0/16 之內，否則放行規則會連帶放行連到閘道與其他 Docker 網路的流量。升級到這一版時，Docker 會因為這個設定重新啟動一次，執行中的 instance 會像重新開機時一樣被重設。
 

@@ -19,7 +19,7 @@ The two scenarios are written in Go (Go 1.27, pulumi-docker v5.3.0). The api bui
 
 The button rebuilds the scenario sources that are inside the api image, so after editing `infra/scenarios` rerun `sudo ./install.sh`.
 
-- `registry:5000/challsmith/scenarios/single:v1` starts one container.
+- `registry:5000/challsmith/scenarios/single:v1` starts one container on a per-instance Docker network.
 - `registry:5000/challsmith/scenarios/multi:v1` starts several containers on a per-instance Docker network, with one entry service.
 
 ## Tests
@@ -50,22 +50,22 @@ tests/e2e/run.sh
 
 The `ops` isolation check runs as root. It fails if:
 
-- `ops` can connect to any service container, to the container of an instance with a published port (the `br-*` firewall rule covers every container network, but the script only checks containers that have a published port), to chall-manager, to the registry or to the web app on 127.0.0.1:3000;
+- `ops` can connect to any service container, to the container of an instance with a published port (the firewall's bridge rules for `docker0`, `br-*` and `chal-*` cover every container network, but the script only checks containers that have a published port), to chall-manager, to the registry or to the web app on 127.0.0.1:3000;
 - `aps` cannot reach the web app;
 - a container on a temporary `challenge-isocheck` network can reach any platform service;
 - `ops` cannot reach CTFd and the published instance ports.
 
-The temporary network uses a `chal-` bridge name, so the instance firewall applies to it. Each check that something is blocked has a control that must connect:
+The temporary network uses a `chal-` bridge name, so the instance firewall applies to it. Each check that something is blocked has a control that must connect, except the platform ports: they listen on 127.0.0.1 only, so there is nothing to connect to on the other addresses. A blocked probe must also fail within 2 seconds, because the rules reject: a probe that runs into its timeout was dropped or hung, and that counts as a failure. The checks:
 
 - an internet address on port 443 is blocked;
 - sshd on the bridge gateway is blocked;
 - a reverse shell reaches a root listener and an `ops` listener on the VM's NAT address;
 - the platform ports (8000, 3000, 5000) are blocked;
-- outside DNS fails both through Docker's embedded DNS and directly at the NAT gateway;
-- the probe network's subnet is outside 192.168.0.0/16;
+- outside DNS fails both through Docker's embedded DNS and directly at the NAT gateway, while the probe still resolves a container name on its own network;
+- the probe network's subnet is a /24 inside 172.16.0.0/12, which only the address pools that `install.sh` sets hand out;
 - `ops` still cannot reach a `chal-*` container IP (the published-port check covers it).
 
-Instances bound to `0.0.0.0` are checked on 127.0.0.1 and on the VM IP; other bindings are checked on their own address.
+Instances bound to `0.0.0.0` are checked on 127.0.0.1 and on the VM IP; other bindings are checked on their own address. Every running challenge instance must also be on `chal-*` networks only and have its Docker `dns` set to `127.0.0.1`.
 
 It also starts two temporary plain containers (not chall-manager instances) with container ports 3000 and 5000 to confirm that `ops` reaches them through the VM IP while the container IP stays blocked. The VM-IP checks are skipped when the VM has no global IPv4 address:
 
