@@ -52,6 +52,10 @@ Stored only in `/etc/challsmith/secrets/nexus.credentials` (root, `0600`), never
 
 The cleanup deletes the file, so a later build needs the file back and `sudo ./install.sh`. The compose build secrets default to empty files, so a manual `docker compose up --build` builds from the official sources: run `sudo ./install.sh` to apply Nexus.
 
+## Company proxy in challenge builds
+
+A challenge build step can reach the internet through the company proxy, but only if it mounts the proxy secrets (see [Using the company proxy in your own Dockerfile](authoring.md#using-the-company-proxy-in-your-own-dockerfile)). Only the web app admin can change a Dockerfile. The publish log masks the password of a proxy URL that has a login. Running challenge containers still never get the proxy.
+
 ## Before exporting the VM
 
 Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanup CLI in the `api` container and asks for confirmation.

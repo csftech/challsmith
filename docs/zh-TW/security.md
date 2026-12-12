@@ -52,6 +52,10 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 發佈前清理會刪除這個檔案，之後要再 build，需要把檔案放回去並執行 `sudo ./install.sh`。compose 的 build secret 預設是空檔案，所以手動執行 `docker compose up --build` 會從官方來源 build，要套用 Nexus 請執行 `sudo ./install.sh`。
 
+## 題目 build 使用公司 proxy
+
+題目 build 的步驟可以經由公司 proxy 連上外部網路，前提是它掛載了 proxy secret（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。而能修改 Dockerfile 的只有 web app 的管理員。proxy 網址含帳密時，發佈記錄會遮蔽其中的密碼，執行中的題目容器則照舊拿不到 proxy。
+
 ## 匯出 VM 之前
 
 請先執行清理（見[發佈前清理](release.md)）。`sudo ./cleanup.sh` 會在 `api` container 內執行清理指令並要求確認。
