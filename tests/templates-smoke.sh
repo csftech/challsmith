@@ -42,7 +42,10 @@ build() { # template service -> image name; the context is a copy with the templ
 }
 run() { # name image [extra docker args]
   n=$1; i=$2; shift 2
-  docker run -d --label "cs-smoke=$sfx" --name "$n" --network "$net" "$@" "$i" >/dev/null
+  # the proxy variables mirror infra/scenarios/internal/scenario/env.go
+  docker run -d --label "cs-smoke=$sfx" --name "$n" --network "$net" \
+    -e HTTP_PROXY= -e HTTPS_PROXY= -e ALL_PROXY= -e http_proxy= -e https_proxy= -e all_proxy= \
+    -e NO_PROXY='*' -e no_proxy='*' "$@" "$i" >/dev/null
 }
 wait_for() { # tries cmd...
   tries=$1; shift

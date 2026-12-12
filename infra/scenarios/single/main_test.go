@@ -190,7 +190,7 @@ func TestSingleBlanksProxyEnv(t *testing.T) {
 		got = append(got, e.StringValue())
 	}
 	assert.Equal(t, scenario.ContainerEnv(nil, flags[0]), got)
-	for _, k := range []string{"HTTP_PROXY=", "HTTPS_PROXY=", "NO_PROXY=", "ALL_PROXY=", "http_proxy=", "https_proxy=", "no_proxy=", "all_proxy="} {
+	for _, k := range []string{"HTTP_PROXY=", "HTTPS_PROXY=", "ALL_PROXY=", "http_proxy=", "https_proxy=", "all_proxy=", "NO_PROXY=*", "no_proxy=*"} {
 		assert.Contains(t, got, k)
 	}
 }

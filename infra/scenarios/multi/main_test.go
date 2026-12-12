@@ -245,7 +245,7 @@ func TestMultiServiceEnvCannotSetProxy(t *testing.T) {
 	e := envs(containers(m)[0])
 	assert.Contains(t, e, "HTTP_PROXY=")
 	assert.Contains(t, e, "http_proxy=")
-	for _, k := range []string{"HTTPS_PROXY=", "NO_PROXY=", "ALL_PROXY=", "https_proxy=", "no_proxy=", "all_proxy="} {
+	for _, k := range []string{"HTTPS_PROXY=", "ALL_PROXY=", "https_proxy=", "all_proxy=", "NO_PROXY=*", "no_proxy=*"} {
 		assert.Contains(t, e, k)
 	}
 	assert.NotContains(t, e, "HTTP_PROXY=http://x:1")
