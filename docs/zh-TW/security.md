@@ -54,7 +54,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 ## 題目 build 使用公司 proxy
 
-題目 build 的步驟可以經由公司 proxy 連上外部網路，前提是它掛載了 proxy secret（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。而能修改 Dockerfile 的只有 web app 的管理員。proxy 網址含帳密時，發佈記錄會遮蔽其中的密碼，執行中的題目容器則照舊拿不到 proxy。
+發佈時，掛載 proxy secret 的題目 build 步驟會拿到公司 proxy 的設定，可以經由 proxy 連上外部網路（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。`GIT_SSL_NO_VERIFY=true` 時，這些步驟裡的 git 也會略過 TLS 檢查。這些 secret 只是把設定交給步驟，build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它，所以真正的限制是只有 web app 的管理員能修改 Dockerfile，以及 proxy 本身要求的帳密。proxy 網址含帳密時，發佈記錄會遮蔽其中的密碼，執行中的題目容器則照舊拿不到 proxy。
 
 ## 匯出 VM 之前
 
@@ -64,4 +64,4 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 「拿到 vmdk 的人都能取得 root」這類限制，列在[已知限制](troubleshooting.md#已知限制)。
 
-供應鏈方面的注意事項寫在[安裝](install.md)。Burp Suite 的安裝檔沒有驗證（[安裝](install.md#安裝-1)）。Pulumi plugin 的 checksum 只能發現檔案損毀，擋不住被入侵的下載來源（[Pulumi docker plugin](install.md#pulumi-docker-plugin)）。`GIT_SSL_NO_VERIFY` 會讓 CTFd plugin 的 clone 略過 TLS 檢查，而 http 的 Nexus 會以明碼傳送帳密（[Nexus 套件來源](install.md#nexus-套件來源)）。
+供應鏈方面的注意事項寫在[安裝](install.md)。Burp Suite 的安裝檔沒有驗證（[安裝](install.md#安裝-1)）。Pulumi plugin 的 checksum 只能發現檔案損毀，擋不住被入侵的下載來源（[Pulumi docker plugin](install.md#pulumi-docker-plugin)）。`GIT_SSL_NO_VERIFY` 會讓 CTFd plugin 的 clone 略過 TLS 檢查，掛載 proxy secret 的題目 build 步驟裡的 git 也一樣，而 http 的 Nexus 會以明碼傳送帳密（[Nexus 套件來源](install.md#nexus-套件來源)）。

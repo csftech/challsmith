@@ -21,7 +21,9 @@ class Settings:
     scenario_multi: str
     templates_dir: str
     data_dir: str
-    upstream_http_proxy: str  # company proxy: Git sync and the docker CLI of a build only
+    # company proxy: the Git sync and the docker CLI of a build; https and no_proxy also go, as BuildKit
+    # secrets, to the challenge build steps that mount them
+    upstream_http_proxy: str
     upstream_https_proxy: str
     upstream_no_proxy: str
     git_ssl_no_verify: str  # only the exact value "true" turns TLS checks off, in challenge builds

@@ -54,7 +54,7 @@ The cleanup deletes the file, so a later build needs the file back and `sudo ./i
 
 ## Company proxy in challenge builds
 
-A challenge build step can reach the internet through the company proxy, but only if it mounts the proxy secrets (see [Using the company proxy in your own Dockerfile](authoring.md#using-the-company-proxy-in-your-own-dockerfile)). Only the web app admin can change a Dockerfile. The publish log masks the password of a proxy URL that has a login. Running challenge containers still never get the proxy.
+Publishing gives the company proxy settings to the challenge build steps that mount the proxy secrets, and those steps can reach the internet through the proxy (see [Using the company proxy in your own Dockerfile](authoring.md#using-the-company-proxy-in-your-own-dockerfile)). With `GIT_SSL_NO_VERIFY=true`, git in those steps also skips TLS checks. The secrets only hand over the settings: nothing on the build network stops a step from using a proxy whose address it knows. What limits this is who can change a Dockerfile (only the web app admin) and the proxy's own login. The publish log masks the password of a proxy URL that has a login. Running challenge containers still never get the proxy.
 
 ## Before exporting the VM
 
@@ -64,4 +64,4 @@ Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanu
 
 Limits such as "anyone with the vmdk can get root" are listed in [Known limitations](troubleshooting.md#known-limitations).
 
-The supply-chain caveats are described in [Install](install.md): the Burp Suite installer is not verified ([Install](install.md#install-1)), the Pulumi plugin checksum detects corruption but not a compromised download host ([The Pulumi docker plugin](install.md#the-pulumi-docker-plugin)), and `GIT_SSL_NO_VERIFY` skips the TLS check for the CTFd plugin clone while a plain-http Nexus sends its login unencrypted ([Nexus package sources](install.md#nexus-package-sources)).
+The supply-chain caveats are described in [Install](install.md): the Burp Suite installer is not verified ([Install](install.md#install-1)), the Pulumi plugin checksum detects corruption but not a compromised download host ([The Pulumi docker plugin](install.md#the-pulumi-docker-plugin)), and `GIT_SSL_NO_VERIFY` skips the TLS check for the CTFd plugin clone and for git in the challenge build steps that mount the proxy secrets, while a plain-http Nexus sends its login unencrypted ([Nexus package sources](install.md#nexus-package-sources)).

@@ -142,13 +142,15 @@ Notes on `nginx-php-db`:
 
 Notes on `nginx-php-mongo`:
 
-- The PHP site and `composer.json` go in `shared/app/`, and the MongoDB init scripts go in `shared/db/`. `composer.json` must exist. If the challenge needs no packages, keep a minimal file that only disables Packagist.
+- The PHP site and `composer.json` go in `shared/app/`, and the MongoDB init scripts go in `shared/db/`. Keep at least one file in `shared/db/`, or the build fails. `composer.json` must exist. If the challenge needs no packages, keep a minimal file that only disables Packagist.
 - Packagist is disabled, because the company proxy does not serve it. Every package you need, direct or indirect, must be listed as a GitHub `vcs` repository with `"no-api": true`, so composer only uses `git clone`. The template's `composer.json` shows this for `mongodb/mongodb` and its three dependencies.
 - You can add the `composer.lock` of an old Lab to `shared/app/`. The warning that the lock file is out of date is harmless.
-- Players cannot read `vendor/`, `composer.json` or `composer.lock`: nginx answers 404 for them, and for the `.php` files under `vendor/` as well.
-- The account is `root` with the password `change-me`. To change the password, change it in the env of both the db and the php service.
+- composer installs the packages from `composer.json` and `composer.lock` alone, so that step is reused until one of them changes. The autoloader is written afterwards with the whole site, so a `classmap` over your own folders works, but install scripts (such as `post-install-cmd`) still run without your site's files.
+- Players cannot read `vendor/`, `composer.json` or `composer.lock`: nginx answers 404 for them, and for the `.php` files under `vendor/` as well. Every other file under `shared/app/` that does not end in `.php` is served as is, dotfiles such as `.git/` or `.env` included, so remove from a ported Lab whatever players should not see.
+- The account is `root` with the password `change-me`, and it lives in the `admin` database, so a connection string you write yourself needs `authSource=admin` (for example `mongodb://root:<password>@db/app?authSource=admin`). To change the password, change it in the env of both the db and the php service.
 - An init script can be `.js` or `.sh`. To write the flag into MongoDB, use a `.sh` that reads `FLAG`.
 - The db's Dockerfile has a `HEALTHCHECK`, so the instance link appears only after the db is healthy, or when the wait limit is reached.
+- MongoDB 5 and later needs a CPU with AVX, so the db cannot run on a VM whose host hides AVX from it.
 - For PHP 8.3, change both `FROM csftech/php-ext:8.6-fpm-alpine` lines in the php Dockerfile to `8.3`.
 
 ## Using Nexus in your own Dockerfile
@@ -196,6 +198,8 @@ RUN --mount=type=secret,id=https_proxy,env=https_proxy,required=false \
     [ "${GIT_SSL_NO_VERIFY:-}" = true ] || unset GIT_SSL_NO_VERIFY; \
     composer install --no-dev --no-interaction --no-progress --prefer-source --optimize-autoloader
 ```
+
+There is no `http_proxy` secret, so only HTTPS URLs go through the proxy: an `http://` download in such a step still goes direct, which fails inside the company network.
 
 The step can read the proxy URL, so use a URL without a login. If it has one, the publish log masks the password (the user name stays visible).
 

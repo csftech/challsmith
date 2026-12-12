@@ -66,12 +66,12 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它拉取 image。
 
-啟動 image build 的 docker client（安裝時的 compose、發佈題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟預設則看不到它。
-只有掛載下列 proxy secret 的步驟才會經過 proxy。
+啟動 image build 的 docker client（安裝時的 compose、發佈題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟預設則拿不到 proxy 的設定。
+只有掛載下列 proxy secret 的步驟才會拿到這些設定。
 
-除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）和 web app 的 Git 同步（`UPSTREAM_*`）。
+除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）、web app 的 Git 同步（`UPSTREAM_*`），以及透過下列 secret 提供給題目的 build。
 
-發佈題目時，每個服務的 build 都會收到三個 BuildKit secret：`https_proxy`（`HTTPS_PROXY`）、`no_proxy`（`NO_PROXY`）與 `git_ssl_no_verify`（只有 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時才是 `true`，否則是空的）。沒有設定 proxy 時它們是空檔案，只有掛載它們的 build 步驟才會經過 proxy。`nginx-php-mongo` 範本只在 composer 那一步掛載，用來連 GitHub，而 scenario 的 build 與安裝程式不會拿到這些 secret。要在自己的 Dockerfile 使用，見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)。
+發佈題目時，每個服務的 build 都會收到三個 BuildKit secret：`https_proxy`（`HTTPS_PROXY`）、`no_proxy`（`NO_PROXY`）與 `git_ssl_no_verify`（只有 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時才是 `true`，否則是空的）。沒有設定 proxy 時它們是空檔案，只有掛載它們的 build 步驟才會拿到 proxy 的設定，但 build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它。`nginx-php-mongo` 範本只在 composer 那一步掛載，用來連 GitHub，而 scenario 的 build 與安裝程式不會拿到這些 secret。要在自己的 Dockerfile 使用，見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)。
 
 image build 時安裝的套件（apk、pip、npm、Go module）仍然不經過 proxy，有設定 Nexus 時從 Nexus 取得（見 [Nexus 套件來源](#nexus-套件來源)），沒設定時就需要直接連上網際網路，所以在公司網路內請設定 Nexus。請在 `challsmith.env` 設定：
 

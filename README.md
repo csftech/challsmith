@@ -11,7 +11,7 @@ CTFd runs with the ctfd-chall-manager plugin, and every challenge instance is st
 ## Features
 
 - A web app on `http://127.0.0.1:3000` for authors: pick a template, edit the files and publish. The app builds the images and creates the CTFd challenge.
-- Single-container and multi-container challenges, with templates for PHP, nginx with PHP and MariaDB, Flask, Next.js and TCP services.
+- Single-container and multi-container challenges, with templates for PHP, nginx with PHP and MariaDB or MongoDB, Flask, Next.js and TCP services.
 - A dynamic flag for every instance, so trainees cannot copy each other's flags.
 - Git sync, backup and import of all challenges.
 - Optional company proxy and Nexus package sources for builds inside a company network.
