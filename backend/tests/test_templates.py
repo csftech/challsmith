@@ -84,6 +84,23 @@ def test_nginx_php_mongo_hides_composer_files():
         assert block.strip() == "return 404;"
 
 
+def run_db_healthcheck(tmp_path, addresses, connect_status=0):
+    """Run the db health check with stubbed hostname and timeout; returns (exit code, timeout args or None)."""
+    _, files = template_service.instantiate("nginx-php-mongo", "x", "X", "CTF", 10, "Lab")
+    script = tmp_path / "healthcheck.sh"
+    script.write_bytes(files["services/db/healthcheck.sh"])
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "hostname").write_text(f"#!/bin/sh\necho '{addresses}'\n")
+    (stubs / "timeout").write_text(f'#!/bin/sh\necho "$*" > "$TIMEOUT_ARGS"\nexit {connect_status}\n')
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    args_file = tmp_path / "timeout-args"
+    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "TIMEOUT_ARGS": str(args_file)}
+    result = subprocess.run(["bash", str(script)], env=env)
+    return result.returncode, args_file.read_text() if args_file.exists() else None
+
+
 @pytest.mark.parametrize("addresses, host", [
     ("172.18.0.3", "172.18.0.3"),
     ("127.0.0.1 172.18.0.3", "172.18.0.3"),
@@ -92,22 +109,24 @@ def test_nginx_php_mongo_hides_composer_files():
 ])
 def test_nginx_php_mongo_healthcheck_never_asks_loopback(tmp_path, addresses, host):
     # during init only a temporary mongod on 127.0.0.1 answers, so a loopback probe would pass too early
-    _, files = template_service.instantiate("nginx-php-mongo", "x", "X", "CTF", 10, "Lab")
-    script = tmp_path / "healthcheck.sh"
-    script.write_bytes(files["services/db/healthcheck.sh"])
-    stubs = tmp_path / "bin"
-    stubs.mkdir()
-    (stubs / "hostname").write_text(f"#!/bin/sh\necho '{addresses}'\n")
-    (stubs / "mongosh").write_text('#!/bin/sh\necho "$*" > "$MONGOSH_ARGS"\necho 1\n')
-    for stub in stubs.iterdir():
-        stub.chmod(0o755)
-    args_file = tmp_path / "mongosh-args"
-    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "MONGOSH_ARGS": str(args_file)}
-    result = subprocess.run(["sh", str(script)], env=env)
+    code, args = run_db_healthcheck(tmp_path, addresses)
     if host:
-        assert result.returncode == 0 and f"--host {host} " in args_file.read_text()
+        assert code == 0 and host in args and "27017" in args
     else:
-        assert result.returncode != 0 and not args_file.exists()
+        assert code != 0 and args is None
+
+
+def test_nginx_php_mongo_healthcheck_fails_while_nothing_listens(tmp_path):
+    code, args = run_db_healthcheck(tmp_path, "172.18.0.3", connect_status=1)
+    assert args is not None and code != 0
+
+
+def test_nginx_php_mongo_healthcheck_is_a_cheap_tcp_probe():
+    _, files = template_service.instantiate("nginx-php-mongo", "x", "X", "CTF", 10, "Lab")
+    dockerfile = files["services/db/Dockerfile"].decode()
+    assert 'CMD ["bash", "/usr/local/bin/healthcheck.sh"]' in dockerfile
+    commands = [line for line in files["services/db/healthcheck.sh"].decode().splitlines() if not line.startswith("#")]
+    assert not any("mongosh" in line for line in commands)
 
 
 def test_unknown_template():

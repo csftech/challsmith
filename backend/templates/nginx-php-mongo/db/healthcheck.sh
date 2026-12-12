@@ -1,6 +1,8 @@
-#!/bin/sh
-# While the init scripts run, the temporary mongod listens on 127.0.0.1 only. Asking through the
-# container's own address succeeds only after the real server is up. ping needs no login.
+#!/bin/bash
+# While the init scripts run, the temporary mongod listens on 127.0.0.1 only, so a connect to the
+# container's own address succeeds only after the real server is up. A TCP connect costs almost no
+# CPU or memory and needs no login; a mongosh probe costs about 2 s of the 0.5 CPU and stays running
+# when Docker's timeout kills only the probe's shell.
 address=
 for candidate in $(hostname -i); do
   case "$candidate" in
@@ -10,5 +12,4 @@ for candidate in $(hostname -i); do
 done
 # a loopback address would reach the init-time mongod, so without another one stay unhealthy
 [ -n "$address" ] || exit 1
-result="$(mongosh --quiet --host "$address" --eval 'db.adminCommand({ ping: 1 }).ok')"
-[ "$result" = 1 ]
+timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/27017"' _ "$address"
