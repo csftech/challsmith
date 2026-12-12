@@ -290,6 +290,10 @@ dns_must_fail() { # $1 = label, $2 = optional DNS server
 # unless the resolver options cap it, so the lookup is timed like the other blocked probes
 libc_dns_must_fail() {
   local s0
+  if ! timeout 5 docker exec challenge-isocheck-ctl getent hosts github.com >/dev/null 2>&1; then
+    echo "note: control container cannot resolve github.com through the C library, DNS check skipped"
+    return
+  fi
   s0=$(date +%s%N)
   if timeout 5 docker exec challenge-isocheck-c getent hosts github.com >/dev/null 2>&1; then
     echo "FAIL instance resolves github.com through the C library"
