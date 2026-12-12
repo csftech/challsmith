@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 
 import pytest
 
@@ -76,7 +78,36 @@ def test_nginx_php_mongo_php_build_guards_tls():
 def test_nginx_php_mongo_hides_composer_files():
     _, files = template_service.instantiate("nginx-php-mongo", "x", "X", "CTF", 10, "Lab")
     conf = files["services/web/default.conf"].decode()
-    assert "location ^~ /vendor/" in conf and r"location ~ ^/composer\.(json|lock)$" in conf
+    for location in ("location ^~ /vendor/ {", r"location ~ ^/composer\.(json|lock)$ {"):
+        assert location in conf
+        block = conf.split(location, 1)[1].split("}", 1)[0]
+        assert block.strip() == "return 404;"
+
+
+@pytest.mark.parametrize("addresses, host", [
+    ("172.18.0.3", "172.18.0.3"),
+    ("127.0.0.1 172.18.0.3", "172.18.0.3"),
+    ("::1", None),
+    ("", None),
+])
+def test_nginx_php_mongo_healthcheck_never_asks_loopback(tmp_path, addresses, host):
+    # during init only a temporary mongod on 127.0.0.1 answers, so a loopback probe would pass too early
+    _, files = template_service.instantiate("nginx-php-mongo", "x", "X", "CTF", 10, "Lab")
+    script = tmp_path / "healthcheck.sh"
+    script.write_bytes(files["services/db/healthcheck.sh"])
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "hostname").write_text(f"#!/bin/sh\necho '{addresses}'\n")
+    (stubs / "mongosh").write_text('#!/bin/sh\necho "$*" > "$MONGOSH_ARGS"\necho 1\n')
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    args_file = tmp_path / "mongosh-args"
+    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "MONGOSH_ARGS": str(args_file)}
+    result = subprocess.run(["sh", str(script)], env=env)
+    if host:
+        assert result.returncode == 0 and f"--host {host} " in args_file.read_text()
+    else:
+        assert result.returncode != 0 and not args_file.exists()
 
 
 def test_unknown_template():

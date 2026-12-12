@@ -6,7 +6,7 @@ sfx=$$
 fail=0
 net=cs-smoke-$sfx
 cleanup() {
-  docker ps -aq --filter "label=cs-smoke=$sfx" | xargs -r docker rm -f >/dev/null 2>&1
+  docker ps -aq --filter "label=cs-smoke=$sfx" | xargs -r docker rm -fv >/dev/null 2>&1
   docker volume ls -q --filter "label=cs-smoke=$sfx" | xargs -r docker volume rm -f >/dev/null 2>&1
   docker network rm "$net" >/dev/null 2>&1
   docker images -q --filter "label=cs-smoke=$sfx" | xargs -r docker rmi -f >/dev/null 2>&1
@@ -37,7 +37,8 @@ build() { # template service -> image name; the context is a copy with the templ
   [ -n "${extra:-}" ] && [ -d "$ctx/shared/app" ] && eval "$extra"
   docker build -q --secret id=nexus_apk,src="$sec/nexus_apk" --secret id=pip_conf,src="$sec/pip_conf" \
     --secret id=npmrc,src="$sec/npmrc" --secret id=https_proxy,src="$sec/https_proxy" \
-    --secret id=no_proxy,src="$sec/no_proxy" --secret id=git_ssl_no_verify,src="$sec/git_ssl_no_verify" --label "cs-smoke=$sfx" -t "cs-smoke-$1-$2:$sfx" "$ctx" >/dev/null
+    --secret id=no_proxy,src="$sec/no_proxy" --secret id=git_ssl_no_verify,src="$sec/git_ssl_no_verify" \
+    --label "cs-smoke=$sfx" -t "cs-smoke-$1-$2:$sfx" "$ctx" >/dev/null
 }
 run() { # name image [extra docker args]
   n=$1; i=$2; shift 2
@@ -103,10 +104,16 @@ else bad "nginx-php-db build"; fi
 extra=
 noflag nginx-php-db php
 
-# nginx-php-mongo
-extra=
+# nginx-php-mongo, as a ported Lab whose composer.json autoloads its own lib/ folder with a classmap
+classmap_site() {
+  mkdir "$ctx/shared/app/lib"
+  echo '<?php class SmokeGreeting { const TEXT = "classmap-ok"; }' > "$ctx/shared/app/lib/SmokeGreeting.php"
+  echo '<?php require __DIR__ . "/vendor/autoload.php"; echo SmokeGreeting::TEXT;' > "$ctx/shared/app/classmap.php"
+  sed -i 's|^{$|{ "autoload": { "classmap": ["lib/"] },|' "$ctx/shared/app/composer.json"
+}
+extra=classmap_site
 # both templates use the aliases web, php and db on one network: stop the nginx-php-db containers first
-docker rm -f cs-smoke-nx-web-$sfx cs-smoke-nx-php-$sfx cs-smoke-nx-db-$sfx >/dev/null 2>&1
+docker rm -fv cs-smoke-nx-web-$sfx cs-smoke-nx-php-$sfx cs-smoke-nx-db-$sfx >/dev/null 2>&1
 if build nginx-php-mongo web && build nginx-php-mongo php && build nginx-php-mongo db; then
   db=cs-smoke-nm-db-$sfx
   run "$db" "cs-smoke-nginx-php-mongo-db:$sfx" --network-alias db \
@@ -118,19 +125,21 @@ if build nginx-php-mongo web && build nginx-php-mongo php && build nginx-php-mon
   run cs-smoke-nm-web-$sfx "cs-smoke-nginx-php-mongo-web:$sfx" --network-alias web --mount "type=volume,src=$vol,dst=/app,readonly,volume-nocopy" -e FLAG='CTF{smoke}'
   healthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' "$db" 2>/dev/null)" = healthy ]; }
   wait_for 180 healthy && ok "nginx-php-mongo db becomes healthy" || { bad "nginx-php-mongo db becomes healthy"; docker logs "$db" 2>&1 | tail -5; }
-  home() { docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s --max-time 5 http://web/; }
-  wait_for 30 home
+  home() { docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -fs --max-time 5 http://web/; }
+  wait_for 30 home && ok "nginx-php-mongo home responds 200" || bad "nginx-php-mongo home responds 200"
   body=$(home)
   case $body in
     *'Replace this note with your challenge data.'*) ok "nginx-php-mongo home shows the note" ;;
     *) bad "nginx-php-mongo home shows the note"; echo "body: $body"; docker logs cs-smoke-nm-php-$sfx 2>&1 | tail -5 ;;
   esac
+  [ "$(probe http://web/classmap.php)" = classmap-ok ] && ok "nginx-php-mongo classmap autoload" || bad "nginx-php-mongo classmap autoload"
   for u in vendor/autoload.php vendor/composer/installed.json composer.json; do
     code=$(docker run --rm --network "$net" --label "cs-smoke=$sfx" curlimages/curl:latest -s --max-time 3 -o /dev/null -w '%{http_code}' "http://web/$u")
     [ "$code" = 404 ] && ok "nginx-php-mongo 404 /$u" || bad "nginx-php-mongo 404 /$u (got $code)"
   done
   docker exec cs-smoke-nm-php-$sfx cat /flag.txt 2>/dev/null | grep -qx 'CTF{smoke}' && ok "nginx-php-mongo flag.txt" || bad "nginx-php-mongo flag.txt"
 else bad "nginx-php-mongo build"; fi
+extra=
 noflag nginx-php-mongo php
 
 [ "$fail" -eq 0 ] && echo "ALL PASS" || echo "SOME FAILED"
