@@ -99,7 +99,7 @@ instance 啟動時，scenario 會在建立 container 之後、產生 instance �
 - VM 開機時會偵測自己的 IP（取第一張非 Docker 的網卡）並提供給 chall-manager，監聽位址是 `0.0.0.0` 時 CTFd 就會顯示 `VM-IP:<port>`。沒有偵測到 IP 時，CTFd 會顯示 `VM-IP` 這個佔位字樣，新人要自行代換。
 - IP 改變之後（DHCP、換了網路），請重新開機，或執行 `sudo systemctl restart challsmith-boot-reset`，這也會刪除執行中的 instance。
 
-第二個面板「題目預設值」可以設定 flag prefix（預設 `CTF`），之後從範本建立的題目都會用它開頭。已經建立的題目維持原本的 prefix，要在各題的編輯頁個別修改。沒有 `flag_prefix` 的 `challenge.yml` 一律視為 `CTF`，要保留舊的 flag，就在檔案裡加上 `flag_prefix: APS`。這只會影響經由 Git 或備份匯入的手寫檔案，challsmith 匯出的檔案一定有 `flag_prefix`。也可以先做一次 Git 匯出，challsmith 會把資料庫裡的 prefix（`APS`）寫進每個匯出的 `challenge.yml`。如果題目存著的 prefix 不符合新規則（英文字母、數字、`_` 與 `-`，長度 1 到 32 個字元），匯出仍然正常，但匯入時會被判定為無效，要先在編輯器修正 prefix。新人首頁寫了 flag 的格式，所以改了預設 prefix 時，也要修改 `infra/ctfd/index.md` 裡的 flag 格式（見 [CTFd 首頁](install.md#ctfd-首頁)）。
+第二個面板「題目預設值」設定之後從範本建立的題目會得到的值，包括 flag 開頭的 flag prefix（預設 `CTF`）、分數（預設 10）與分類（預設 `Lab`），`tcp` 範本也一樣。已經建立的題目維持原本的值，要在各題的編輯頁個別修改。沒有 `flag_prefix` 的 `challenge.yml` 一律視為 `CTF`，要保留舊的 flag，就在檔案裡加上 `flag_prefix: APS`。這只會影響經由 Git 或備份匯入的手寫檔案，challsmith 匯出的檔案一定有 `flag_prefix`。也可以先做一次 Git 匯出，challsmith 會把資料庫裡的 prefix（`APS`）寫進每個匯出的 `challenge.yml`。如果題目存著的 prefix 不符合新規則（英文字母、數字、`_` 與 `-`，長度 1 到 32 個字元），匯出仍然正常，但匯入時會被判定為無效，要先在編輯器修正 prefix。新人首頁寫了 flag 的格式，所以改了預設 prefix 時，也要修改 `infra/ctfd/index.md` 裡的 flag 格式（見 [CTFd 首頁](install.md#ctfd-首頁)）。
 
 「instance 啟動」面板可以設定「等候容器 healthy 的上限（秒）」，是 0 到 120 的整數，預設 30，0 代表不等候（見[等候容器 healthy](#等候容器-healthy)）。存檔後啟動的 instance 就會套用，不必重新發佈。題目重新發佈時，執行中 instance 的原地更新也會套用。
 
@@ -125,7 +125,7 @@ instance 啟動時，scenario 會在建立 container 之後、產生 instance �
 | `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container，db 帶有 `HEALTHCHECK`，所以連結會等它。請看表格下方的說明。 |
 | `python-flask` | single | Python 3.15 與 Flask web app，單一 container |
 | `node-nextjs` | single | Node.js 26 上的 Next.js 16 App Router app，單一 container |
-| `tcp` | single | 以 socat 提供的 TCP 服務，單一 container，分類為 Pwn |
+| `tcp` | single | 以 socat 提供的 TCP 服務，單一 container |
 
 `nginx-php-db` 的說明：
 
