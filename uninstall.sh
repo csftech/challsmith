@@ -39,8 +39,6 @@ for u in challsmith-boot-reset.service challsmith-ops-firewall.service challsmit
 done
 rm -f /etc/systemd/system/docker.service.d/challsmith-instance-firewall.conf
 systemctl daemon-reload
-nft delete table inet challsmith_ops 2>/dev/null || true
-nft delete table inet challsmith_instances 2>/dev/null || true
 
 if [ "$DOCKER" -eq 1 ]; then
   ids="$(docker ps -aq)"
@@ -51,6 +49,9 @@ else
   echo "WARNING: Docker is not running, so no Docker resources were removed." >&2
 fi
 
+# after the Docker block: if removing the containers fails, set -e stops the uninstall with the rules still loaded
+nft delete table inet challsmith_ops 2>/dev/null || true
+nft delete table inet challsmith_instances 2>/dev/null || true
 rm -rf /etc/challsmith /run/challsmith-build.*
 if [ "$VOLUMES" -eq 1 ]; then
   rm -rf "$DEST"

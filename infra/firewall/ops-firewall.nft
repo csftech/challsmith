@@ -9,10 +9,10 @@ table inet challsmith_ops {
   chain output {
     type filter hook output priority 0; policy accept;
     # everything below only matches sockets owned by ops; all other users are untouched
-    # container networks: the compose network and every per-instance network the scenarios create
     # replies stay open so the nc that ops listens with can answer a reverse shell connecting in from an instance;
     # connections ops starts itself are still rejected below
     meta skuid "ops" ct state established,related accept
+    # container networks: Docker's default bridge, the compose network (br-*) and every instance network (chal-*)
     meta skuid "ops" oifname "docker0" reject
     meta skuid "ops" oifname "br-*" reject
     meta skuid "ops" oifname "chal-*" reject
@@ -21,7 +21,7 @@ table inet challsmith_ops {
     # interface, not the address, so every local address of the host (LAN, bridge, fe80, ::1) is covered, both families.
     # Docker DNATs a connection to the host's own IP and a published port (nat output hook, priority -100) before this
     # filter (priority 0) runs, but the chain still sees the pre-DNAT oifname "lo". So such a connection is not matched
-    # by the br-* rule above, and tcp dport would already be the container port: it would block instances whose container
+    # by the chal-* rule above, and tcp dport would already be the container port: it would block instances whose container
     # port is 3000 (node-nextjs) or 5000 (python-flask). ct original proto-dst is the port as dialed.
     meta skuid "ops" oifname "lo" meta l4proto tcp ct original proto-dst { 3000, 5000 } reject with tcp reset
     # loopback is open: CTFd on 127.0.0.1:8000, instance ports (127.0.0.1 goes through Docker's userland proxy,
