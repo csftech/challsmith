@@ -166,6 +166,14 @@ func dnsOf(r rec) []string {
 	return out
 }
 
+func dnsOptsOf(r rec) []string {
+	var out []string
+	for _, e := range r.in["dnsOpts"].ArrayValue() {
+		out = append(out, e.StringValue())
+	}
+	return out
+}
+
 func TestMultiOneNetworkAllAttached(t *testing.T) {
 	m, _, _, err := run(t, base())
 	require.NoError(t, err)
@@ -180,6 +188,7 @@ func TestMultiOneNetworkAllAttached(t *testing.T) {
 	for _, c := range cs {
 		assert.True(t, c.deleteBeforeReplace, c.name)
 		assert.Equal(t, []string{"127.0.0.1"}, dnsOf(c), c.name)
+		assert.Equal(t, []string{"timeout:1", "attempts:1"}, dnsOptsOf(c), c.name)
 	}
 	for _, c := range cs {
 		na := c.in["networksAdvanced"].ArrayValue()

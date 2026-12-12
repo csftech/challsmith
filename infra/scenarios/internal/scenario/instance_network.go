@@ -34,9 +34,16 @@ func NewInstanceNetwork(ctx *pulumi.Context, identity string, opts ...pulumi.Res
 	}, opts...)
 }
 
-// ContainerDNS makes outside names fail at once. Docker's embedded DNS sends its upstream queries
+// ContainerDNS makes outside names fail fast. Docker's embedded DNS sends its upstream queries
 // from the host, and nothing listens on the host's 127.0.0.1:53, while service names on the
 // instance network still resolve.
 func ContainerDNS() pulumi.StringArray {
 	return pulumi.StringArray{pulumi.String("127.0.0.1")}
+}
+
+// ContainerDNSOptions caps how long the C library resolver waits for an outside name. Docker's
+// embedded DNS answers SERVFAIL at once, but musl keeps waiting for its 5 s timeout after that;
+// one second and one attempt end it sooner, and service names are answered at once anyway.
+func ContainerDNSOptions() pulumi.StringArray {
+	return pulumi.StringArray{pulumi.String("timeout:1"), pulumi.String("attempts:1")}
 }

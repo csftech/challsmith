@@ -102,6 +102,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 				Restart: pulumi.String("no"),
 				Rm:      pulumi.Bool(false),
 				Dns:     scenario.ContainerDNS(),
+				DnsOpts: scenario.ContainerDNSOptions(),
 				NetworksAdvanced: docker.ContainerNetworksAdvancedArray{&docker.ContainerNetworksAdvancedArgs{
 					Name:    net.Name,
 					Aliases: pulumi.StringArray{pulumi.String(s.Name)},

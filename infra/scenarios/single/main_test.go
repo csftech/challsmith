@@ -150,6 +150,14 @@ func dnsOf(r rec) []string {
 	return out
 }
 
+func dnsOptsOf(r rec) []string {
+	var out []string
+	for _, e := range r.in["dnsOpts"].ArrayValue() {
+		out = append(out, e.StringValue())
+	}
+	return out
+}
+
 func TestSingleOwnNetwork(t *testing.T) {
 	m, _, _, err := run(t, base())
 	require.NoError(t, err)
@@ -164,6 +172,7 @@ func TestSingleOwnNetwork(t *testing.T) {
 	assert.Equal(t, "challenge-"+identity, attached[0].ObjectValue()["name"].StringValue())
 	assert.True(t, c.deleteBeforeReplace)
 	assert.Equal(t, []string{"127.0.0.1"}, dnsOf(c))
+	assert.Equal(t, []string{"timeout:1", "attempts:1"}, dnsOptsOf(c))
 }
 
 func TestSingleCreatesLockedDownContainer(t *testing.T) {
