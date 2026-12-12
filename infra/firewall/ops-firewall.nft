@@ -9,9 +9,10 @@ table inet challsmith_ops {
   chain output {
     type filter hook output priority 0; policy accept;
     # everything below only matches sockets owned by ops; all other users are untouched
-    # replies to instances stay open, only on the instance bridges, so the nc that ops listens with can answer a reverse
-    # shell connecting in from an instance (the replies leave through that instance's chal-* bridge); everywhere else
-    # ops cannot answer, so it cannot serve on the host's addresses and connections it starts itself are rejected below
+    # replies stay open only on the instance bridges, so the nc that ops listens with can answer a reverse shell
+    # connecting in from an instance (the replies leave through that instance's chal-* bridge). ops cannot answer hosts
+    # outside the VM or containers on docker0 and br-*; local clients on loopback are still answered, except on 3000,
+    # 5000 and 8000 (below). Connections ops starts itself are rejected below.
     meta skuid "ops" oifname "chal-*" ct direction reply ct state established,related accept
     # container networks: Docker's default bridge, the compose network (br-*) and every instance network (chal-*)
     meta skuid "ops" oifname "docker0" reject
