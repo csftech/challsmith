@@ -201,7 +201,7 @@ RUN --mount=type=secret,id=https_proxy,env=https_proxy,required=false \
 
 沒有 `http_proxy` 這個 secret，所以只有 HTTPS 網址會經過 proxy，這類步驟裡的 `http://` 下載仍會直接連線，在公司網路內會失敗。
 
-含帳密的 proxy 網址絕不會交給 build，此時 `https_proxy` secret 是空的，發佈記錄也會說明。所以 proxy 必須不需要帳密。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽（使用者名稱仍會顯示）。
+含帳密的 proxy 網址絕不會交給 build，此時 `https_proxy` secret 是空的，發佈記錄也會說明。因此 proxy 必須能在不需要帳密的情況下使用。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽（使用者名稱仍會顯示）。
 
 ## 需要 PECL extension 的 PHP 題目
 

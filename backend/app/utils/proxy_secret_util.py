@@ -32,6 +32,7 @@ def _split_login(proxy_url: str) -> tuple[str, bool]:
 
 
 def has_login(proxy_url: str) -> bool:
+    """Whether a proxy URL carries a login. A user name alone counts."""
     return _split_login(proxy_url)[1]
 
 

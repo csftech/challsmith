@@ -54,7 +54,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 ## 題目 build 使用公司 proxy
 
-發佈時，掛載 proxy secret 的題目 build 步驟會拿到公司 proxy 的設定，可以經由 proxy 連上外部網路（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。`GIT_SSL_NO_VERIFY=true` 時，這些步驟裡的 git 也會略過 TLS 檢查。這些 secret 只是把設定交給步驟，build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它，所以真正的限制是只有 web app 的管理員能修改 Dockerfile，以及 proxy 本身要求的帳密。Git 同步與備份匯入也會改動 Dockerfile 與 `composer.json`，所以不是管理員寫的內容，也可能在 build 時使用 proxy。含帳密的 proxy 網址絕不會交給題目 build，`https_proxy` secret 會是空的，發佈記錄也會說明，所以沒有任何 build 讀得到帳密。使用不需要帳密的 proxy 時，剩下的風險是這類步驟可以經由它連上外部網路。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽。執行中的題目容器則照舊拿不到 proxy。
+發佈時，掛載 proxy secret 的題目 build 步驟會拿到公司 proxy 的設定，可以經由 proxy 連上外部網路（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。`GIT_SSL_NO_VERIFY=true` 時，這些步驟裡的 git 也會略過 TLS 檢查。這些 secret 只是把設定交給步驟，build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它，題目內容會從 web app 的管理員直接進到 build，也會經由 Git 同步與備份匯入，從控制這些來源的人進到 build。Git 同步與備份匯入也會改動 Dockerfile 與 `composer.json`，所以不是管理員寫的內容，也可能在 build 時使用 proxy。含帳密的 proxy 網址絕不會交給題目 build，`https_proxy` secret 會是空的，發佈記錄也會說明，所以沒有任何 build 讀得到帳密。build 拿到的 proxy 一律不含帳密，所以這類步驟能做的，就是經由它連上外部網路。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽。執行中的題目容器則照舊拿不到 proxy。
 
 ## 匯出 VM 之前
 
