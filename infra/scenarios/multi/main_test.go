@@ -158,6 +158,14 @@ func envs(r rec) []string {
 	return out
 }
 
+func dnsOf(r rec) []string {
+	var out []string
+	for _, e := range r.in["dns"].ArrayValue() {
+		out = append(out, e.StringValue())
+	}
+	return out
+}
+
 func TestMultiOneNetworkAllAttached(t *testing.T) {
 	m, _, _, err := run(t, base())
 	require.NoError(t, err)
@@ -165,8 +173,14 @@ func TestMultiOneNetworkAllAttached(t *testing.T) {
 	require.Len(t, nets, 1)
 	assert.Equal(t, "challenge-"+identity, nets[0].in["name"].StringValue())
 	assert.False(t, nets[0].in["internal"].BoolValue())
+	assert.Equal(t, "chal-9f9f5111f7", nets[0].in["options"].ObjectValue()["com.docker.network.bridge.name"].StringValue())
+	assert.True(t, nets[0].deleteBeforeReplace)
 	cs := containers(m)
 	require.Len(t, cs, 3)
+	for _, c := range cs {
+		assert.True(t, c.deleteBeforeReplace, c.name)
+		assert.Equal(t, []string{"127.0.0.1"}, dnsOf(c), c.name)
+	}
 	for _, c := range cs {
 		na := c.in["networksAdvanced"].ArrayValue()
 		require.Len(t, na, 1)
@@ -363,7 +377,7 @@ func TestMultiMountSharesOneVolume(t *testing.T) {
 	}
 	db := container(m, "db")
 	assert.Empty(t, db.replaceOnChanges)
-	assert.False(t, db.deleteBeforeReplace)
+	assert.True(t, db.deleteBeforeReplace)
 	// the image id in the state goes stale when Docker collects the old image, the tag does not
 	tags := map[string]string{"web": "w:1", "cache": "c:1", "php": "p:1", "db": "d:1"}
 	for svc, tag := range tags {
@@ -407,7 +421,7 @@ func TestMultiNoMountNoVolume(t *testing.T) {
 		assert.False(t, c.in.HasValue("volumes"), c.name)
 		assert.False(t, c.in.HasValue("mounts"), c.name)
 		assert.Empty(t, c.replaceOnChanges, c.name)
-		assert.False(t, c.deleteBeforeReplace, c.name)
+		assert.True(t, c.deleteBeforeReplace, c.name)
 		// every container starts from its image tag, mount or not
 		assert.Equal(t, tags[c.name], imageInput(c), c.name)
 	}

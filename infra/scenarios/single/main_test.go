@@ -79,13 +79,19 @@ type mocks struct {
 	recs []rec
 }
 type rec struct {
-	typ string
-	in  resource.PropertyMap
+	typ                 string
+	name                string
+	in                  resource.PropertyMap
+	deleteBeforeReplace bool
 }
 
 func (m *mocks) NewResource(a pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
 	m.mu.Lock()
-	m.recs = append(m.recs, rec{a.TypeToken, a.Inputs})
+	r := rec{typ: a.TypeToken, name: a.Name, in: a.Inputs}
+	if a.RegisterRPC != nil {
+		r.deleteBeforeReplace = a.RegisterRPC.GetDeleteBeforeReplace()
+	}
+	m.recs = append(m.recs, r)
 	m.mu.Unlock()
 	out := a.Inputs.Copy()
 	if a.TypeToken == "docker:index/container:Container" {
@@ -122,14 +128,42 @@ func base() map[string]string {
 	return map[string]string{"image": "localhost:5000/x:1", "flag": "secret"}
 }
 
-func containers(m *mocks) []rec {
+func ofType(m *mocks, typ string) []rec {
 	var out []rec
 	for _, r := range m.recs {
-		if r.typ == "docker:index/container:Container" {
+		if r.typ == typ {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+func containers(m *mocks) []rec { return ofType(m, "docker:index/container:Container") }
+
+func networks(m *mocks) []rec { return ofType(m, "docker:index/network:Network") }
+
+func dnsOf(r rec) []string {
+	var out []string
+	for _, e := range r.in["dns"].ArrayValue() {
+		out = append(out, e.StringValue())
+	}
+	return out
+}
+
+func TestSingleOwnNetwork(t *testing.T) {
+	m, _, _, err := run(t, base())
+	require.NoError(t, err)
+	nets := networks(m)
+	require.Len(t, nets, 1)
+	assert.Equal(t, "challenge-"+identity, nets[0].in["name"].StringValue())
+	assert.Equal(t, "chal-9f9f5111f7", nets[0].in["options"].ObjectValue()["com.docker.network.bridge.name"].StringValue())
+	assert.True(t, nets[0].deleteBeforeReplace)
+	c := containers(m)[0]
+	attached := c.in["networksAdvanced"].ArrayValue()
+	require.Len(t, attached, 1)
+	assert.Equal(t, "challenge-"+identity, attached[0].ObjectValue()["name"].StringValue())
+	assert.True(t, c.deleteBeforeReplace)
+	assert.Equal(t, []string{"127.0.0.1"}, dnsOf(c))
 }
 
 func TestSingleCreatesLockedDownContainer(t *testing.T) {

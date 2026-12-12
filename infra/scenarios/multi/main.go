@@ -42,10 +42,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 	id := req.Config.Identity
 	flag := scenario.BuildFlag(id, cfg.Common)
 
-	net, err := docker.NewNetwork(req.Ctx, "network", &docker.NetworkArgs{
-		Name:     pulumi.String("challenge-" + id),
-		Internal: pulumi.BoolPtr(false),
-	}, opts...)
+	net, err := scenario.NewInstanceNetwork(req.Ctx, id, opts...)
 	if err != nil {
 		return err
 	}
@@ -104,6 +101,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 				Cpus:    pulumi.String(strconv.FormatFloat(cfg.CPUs, 'f', -1, 64)),
 				Restart: pulumi.String("no"),
 				Rm:      pulumi.Bool(false),
+				Dns:     scenario.ContainerDNS(),
 				NetworksAdvanced: docker.ContainerNetworksAdvancedArray{&docker.ContainerNetworksAdvancedArgs{
 					Name:    net.Name,
 					Aliases: pulumi.StringArray{pulumi.String(s.Name)},
@@ -116,7 +114,8 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 					Protocol: pulumi.String("tcp"),
 				}}
 			}
-			copts := opts
+			// The container name is fixed, hence delete first when it is replaced.
+			copts := append(slices.Clone(opts), pulumi.DeleteBeforeReplace(true))
 			if m := s.Mount; m != nil {
 				// NoCopy: only the source fills the volume; Docker copying this image into it would race the running source.
 				args.Mounts = docker.ContainerMountArray{&docker.ContainerMountArgs{
@@ -126,7 +125,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 					ReadOnly:      pulumi.Bool(!m.RW),
 					VolumeOptions: &docker.ContainerMountVolumeOptionsArgs{NoCopy: pulumi.Bool(true)},
 				}}
-				copts = append(slices.Clone(opts), pulumi.DependsOn([]pulumi.Resource{byName[m.From]}))
+				copts = append(copts, pulumi.DependsOn([]pulumi.Resource{byName[m.From]}))
 				copts = append(copts, replaceOnMountChange()...)
 			} else if paths := slices.Sorted(maps.Keys(vols[s.Name])); len(paths) > 0 {
 				var vs docker.ContainerVolumeArray
@@ -137,7 +136,7 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 					})
 				}
 				args.Volumes = vs
-				copts = append(slices.Clone(opts), replaceOnMountChange()...)
+				copts = append(copts, replaceOnMountChange()...)
 			}
 			c, err := docker.NewContainer(req.Ctx, "container-"+s.Name, args, copts...)
 			if err != nil {
@@ -176,10 +175,6 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 }
 
 // Docker cannot change a container's mounts, so a new volume must re-create the containers using it.
-// The container names are fixed, hence delete first: create first would collide on the name.
 func replaceOnMountChange() []pulumi.ResourceOption {
-	return []pulumi.ResourceOption{
-		pulumi.ReplaceOnChanges([]string{"mounts", "volumes"}),
-		pulumi.DeleteBeforeReplace(true),
-	}
+	return []pulumi.ResourceOption{pulumi.ReplaceOnChanges([]string{"mounts", "volumes"})}
 }
