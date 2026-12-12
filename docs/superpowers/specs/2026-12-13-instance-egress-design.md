@@ -46,7 +46,7 @@ nginx-php-mongo 分支的資安檢查發現，題目 instance 連得到 VM 能�
 
 1. 已建立或相關的連線（`ct state established,related`）放行，也就是回應玩家連線的封包，例如學員電腦經 VM 位址連進來的連線。
 2. 出口也是 `chal-*` 的封包放行，也就是同一個 instance 內部的連線，例如 php 連 db。不同 instance 的網路之間照舊由 Docker 隔開。
-3. 目的 port 是 53（TCP 與 UDP）的封包拒絕，擋掉外部 DNS。
+3. 目的 port 是 53（TCP 與 UDP）的封包拒絕，擋掉容器直接查詢的外部 DNS（內建 DNS 的部分見「安全」一節）。
 4. 出口是 `docker0` 或 `br-*` 的封包拒絕，也就是轉進其他 Docker 網路的流量，即使目的位址在 192.168.0.0/16 也一樣。
 5. 目的位址在 192.168.0.0/16 的封包放行，涵蓋學員的電腦、同一個 NAT 網段的其他 VM 與 NAT 閘道。
 6. 其他封包一律拒絕。TCP 回 reset，其他協定回 ICMP admin-prohibited，讓連線立刻失敗，不會卡到逾時。
@@ -90,7 +90,7 @@ instance 網路沒有啟用 IPv6。192.168.0.0/16 那條規則只比對 IPv4，�
 - 192.168.0.0/16 包含 VM 自己的 NAT 位址，所以 instance 仍連得到 VM 上綁在所有位址的服務，例如 sshd 的 22 port。CTFd、web app 與 registry 只開在 127.0.0.1，另外也有明確的規則擋住。
 - 公司 proxy 與 Nexus 在 10.0.0.0/8，不在放行範圍內，所以 instance 連不到它們，也就沒辦法經由它們上外網或連公司內網。如果 VMware 主機的 vmnet8 位址上剛好跑著 proxy 之類的轉送服務，instance 仍然連得到，這在放行範圍的設計之內。
 - 192.168.0.0/16 也包含 NAT 閘道之後的其他 192.168 網路，例如學員家中路由器的網段。這在使用者接受的範圍內，因為使用者說的是「至少」192.168.0.0/16。
-- 擋掉 port 53 以後，instance 查不到外部名稱，也沒辦法經 VMware NAT 閘道的 DNS 代查做 DNS tunnel。Docker 內建 DNS 往上游查詢時，封包是從容器的網路命名空間送出，還是由主機送出，實作者要在 VM 上確認。如果是由主機送出，防火牆認不出來源，就改由 scenario 把容器的上游 DNS 設成一個連不到的位址，達到同樣的效果。
+- 外部 DNS 分兩條路擋。2026-12-13 在 dev VM 實測，Docker 內建 DNS 往上游的查詢由主機送出，不經過 instance 的 bridge，所以 port 53 的規則只擋得住容器直接問外部 DNS 伺服器，例如 VMware NAT 閘道（實測有規則時立刻失敗，沒有規則時查得到）。另一條路由 scenario 處理：每個容器的上游 DNS（Docker 的 `dns` 設定）設成 `127.0.0.1`，內建 DNS 就會在主機上問 127.0.0.1:53，那裡沒有服務，外部名稱立刻查不到（實測含啟動容器約 0.6 秒），服務名稱照常由內建 DNS 直接回答。改用連不到的位址（例如 192.0.2.1）要等到逾時才失敗（實測 5.3 秒），所以不採用。如果主機日後在 127.0.0.1:53 跑了 DNS 服務，instance 就能經由它查外部名稱，隔離檢查會抓到。
 - ops 的例外只放行回應的封包，ops 主動對外與對容器的新連線照舊被擋，附帶的效果是 NAT 網段上的主機也能連到 ops 在 VM 上開的監聽 port。
 - 失效時封閉，規則沒載入就沒有 instance。
 - build（`docker0`）與平台容器（compose 網路）不受影響，所以 Git 同步、composer 經 proxy 下載等照舊運作。
@@ -145,6 +145,7 @@ instance 網路沒有啟用 IPv6。192.168.0.0/16 那條規則只比對 IPv4，�
 - input 鏈另外明確擋 8000、3000、5000。
 - ops 的例外寫成 `ct state established,related`，並把 `chal-*` 加進 ops 的拒絕清單。
 - 單一容器的題目也改用專屬網路。
+- 每個容器的上游 DNS 設成 `127.0.0.1`，讓內建 DNS 查不到外部名稱。
 - Docker 的位址池避開 192.168.0.0/16，代價是這次升級要重新啟動 Docker，執行中的 instance 會被重設。
 - forward 鏈另外拒絕轉進其他 Docker 網路的封包。
 - 實作排在 nginx-php-mongo 合併之後，分支名稱 `feat/instance-egress`。
@@ -155,5 +156,4 @@ instance 網路沒有啟用 IPv6。192.168.0.0/16 那條規則只比對 IPv4，�
 - nftables 鏈的 priority 與 reject 的類型。
 - 失效時封閉的實作方式，例如 `docker.service` 的 drop-in，只要重新載入規則時不會重新啟動 Docker。
 - 原地更新換網路時的 Pulumi 寫法，例如網路先刪後建，或改用新的資源名稱，只要在 VM 上驗證過。
-- Docker 內建 DNS 往上游查詢時的來源，以及對應的擋法。
 - 隔離測試要放在 `ops-isolation.sh`，還是另外開一個檔案。
