@@ -9,6 +9,11 @@
 - 採方案一：新增範本 `nginx-php-mongo`，內含 nginx、PHP-FPM 與 MongoDB，composer 內建在範本裡，`nginx-php-db` 不動。
 - 範本裡的 composer 預設停用 Packagist，範例示範從 GitHub 取得套件。
 - composer 透過公司代理伺服器連 GitHub。使用者的說法是「可直接利用公司 proxy，只是目前似乎沒有傳 git proxy 進去」。
+- PHP 預設用 8.6。
+- MongoDB 預設要帳密。
+- composer 只用 git clone，不用 GitHub API。API 下載需要 composer 自己處理被攔截的 TLS，匿名使用還有每小時 60 次的上限，公司共用一個對外 IP 很容易用完。
+- 安裝套件的 stage 用和執行時相同的 php-ext 映像。
+- 實作完成後要做資安檢查，範圍是代理伺服器 secret 的傳遞、發佈記錄的遮蔽，以及 nginx 擋 `vendor/` 與 composer 檔案的規則（範圍由我提議，使用者同意做檢查）。
 
 ## 現況與驗證結果
 
@@ -28,11 +33,11 @@
 
 | 檔案 | 內容 |
 |---|---|
-| `template.yml` | `scenario: multi`、`protocol: http`、`instance.memory: 512m`。服務：`web`（port 80、`entry: true`、`mount: php:/app`），`php`（`shared: true`），`db`（`shared: true`、`env: {MONGO_INITDB_DATABASE: app}`）。 |
+| `template.yml` | `scenario: multi`、`protocol: http`、`instance.memory: 512m`。服務：`web`（port 80、`entry: true`、`mount: php:/app`），`php`（`shared: true`、`env: {DB_PASSWORD: change-me}`），`db`（`shared: true`、`env: {MONGO_INITDB_ROOT_USERNAME: root, MONGO_INITDB_ROOT_PASSWORD: change-me, MONGO_INITDB_DATABASE: app}`）。 |
 | `web/Dockerfile`、`web/default.conf` | nginx，同 `nginx-php-db`，另外不提供 `vendor/` 與 composer 檔案（見下文）。 |
 | `php/Dockerfile`、`php/entrypoint.sh` | 兩個 stage：先裝 composer 套件，再做成執行用的 PHP-FPM image。entrypoint 同 `nginx-php-db`，把 `FLAG` 寫進 `/flag.txt`。 |
 | `db/Dockerfile`、`db/healthcheck.sh` | `mongo:8`，加上初始化腳本與健康檢查。 |
-| `shared/app/index.php` | 範例頁面：用 `MongoDB\Client` 連 `mongodb://db:27017`，列出 `app.notes` 的內容。 |
+| `shared/app/index.php` | 範例頁面：用 `MongoDB\Client` 以 `root` 與 `DB_PASSWORD` 連 `mongodb://db:27017`（`authSource` 為 `admin`），列出 `app.notes` 的內容。 |
 | `shared/app/composer.json` | 停用 Packagist，四個 GitHub repository，`require` 為 `"mongodb/mongodb": "^2.5"`。 |
 | `shared/db/init.js` | 在 `app.notes` 寫入一筆範例資料。 |
 
@@ -63,8 +68,9 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 ### MongoDB 服務
 
 - `FROM mongo:8`，`COPY shared/db/ /docker-entrypoint-initdb.d/`。初始化腳本可以是 `.js` 或 `.sh`，`.js` 預設連到 `MONGO_INITDB_DATABASE`（`app`）。
-- 預設不啟用認證：連線字串是 `mongodb://db:27017`，不需要帳密。題目需要認證時，在 db 服務加上 `MONGO_INITDB_ROOT_USERNAME` 與 `MONGO_INITDB_ROOT_PASSWORD`，並修改連線字串，文件要寫出做法。
-- `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3`，執行 `healthcheck.sh`：用 `hostname -i` 的第一個位址，以 mongosh 執行 `db.adminCommand("ping")`，回傳 1 才算成功。初始化期間只聽 `127.0.0.1`，所以 instance 的連結會等到初始化完成才出現，搭配 PR #28 的等候機制。
+- 預設啟用認證，比照 `nginx-php-db` 的 MariaDB：db 服務以 `MONGO_INITDB_ROOT_USERNAME`（`root`）與 `MONGO_INITDB_ROOT_PASSWORD`（`change-me`）建立管理帳號，php 服務從 `DB_PASSWORD` 讀同一個密碼，連線時指定 `authSource` 為 `admin`。改密碼時兩個服務的值要一起改，文件要寫出來。
+- 初始化腳本由 entrypoint 以這個管理帳號執行，所以 `init.js` 可以直接寫入 `app`。
+- `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3`，執行 `healthcheck.sh`：用 `hostname -i` 的第一個位址，以 mongosh 執行 `db.adminCommand("ping")`，回傳 1 才算成功。`ping` 不需要登入，所以健康檢查不必帶帳密，templates-smoke 要實際確認這一點。初始化期間只聽 `127.0.0.1`，所以 instance 的連結會等到初始化完成才出現，搭配 PR #28 的等候機制。
 
 ### nginx
 
@@ -103,6 +109,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 
   VM 安裝本身的代理伺服器設定不動。
 - 使用者在公司環境發佈一次新範本的題目，做最後確認。
+- 資安檢查：實作與驗收完成後，對整個分支做一次資安檢查，涵蓋「使用者已決定的事」列出的範圍，發現的問題修正後才開 PR。
 
 ## 不做
 
@@ -110,13 +117,12 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 - 不提供 Packagist 鏡像或 Nexus 的 composer 來源。
 - composer 只走 git clone，不使用 GitHub API 下載 zip。
 
-## 我做的決定（請使用者確認）
+## 我做的決定
 
-- PHP 用 `csftech/php-ext:8.6-fpm-alpine`，依版本政策選最新穩定版。舊程式需要 8.3 時，把兩個 stage 的 `FROM` 一起改掉即可，文件會寫出來。
-- MongoDB 預設不啟用認證，理由是舊 Lab 多半直接連線，移植最省事。
-- composer 只用 git clone，不用 GitHub API：API 下載需要 composer 自己處理被攔截的 TLS，匿名使用還有每小時 60 次的上限，公司共用一個對外 IP 很容易用完。
-- vendor stage 用和執行時相同的 php-ext 映像，不直接用 `composer:2`。`composer:2` 是 PHP 8.5、沒有 mongodb 擴充，挑選的套件版本可能和執行環境不合。
+- PHP 映像用 `csftech/php-ext:8.6-fpm-alpine`。舊程式需要 8.3 時，把兩個 stage 的 `FROM` 一起改掉即可，文件會寫出來。
+- 安裝套件的 stage 不直接用 `composer:2`，因為它是 PHP 8.5、沒有 mongodb 擴充，挑選的套件版本可能和執行環境不合。
 - 代理伺服器的實際路徑用 VM 上的 mitmproxy 容器手動驗收，不修改 VM 安裝本身的代理伺服器設定。
+- MongoDB 的帳號名稱與密碼比照 MariaDB 範本，用 `root` 與 `change-me`。
 
 ## 留給實作者決定的
 
