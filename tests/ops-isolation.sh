@@ -116,13 +116,13 @@ trap 'iso_clean; lis_clean' EXIT
 IMG=${ISOCHECK_IMAGE:-alpine:3.24}
 iso_ok=1
 # the chal- bridge name puts the probe network under the instance firewall, like a real instance;
-# --dns 127.0.0.1 makes the probe resolve names the way a scenario container does;
+# --dns and --dns-opt make the probe resolve names the way a scenario container does;
 # -ctl sits on Docker's default bridge, which the instance rules do not match, so it is the "open" control;
 # srv uses nc -k so it never has a respawn gap that would look like a closed port
 if ! docker network create -o com.docker.network.bridge.name=chal-isocheck challenge-isocheck >/dev/null \
   || ! docker run -d --name challenge-isocheck-srv --network challenge-isocheck "$IMG" \
     nc -lk -p 9999 -e cat >/dev/null \
-  || ! docker run -d --name challenge-isocheck-c --network challenge-isocheck --dns 127.0.0.1 "$IMG" sleep infinity >/dev/null \
+  || ! docker run -d --name challenge-isocheck-c --network challenge-isocheck --dns 127.0.0.1 --dns-opt timeout:1 --dns-opt attempts:1 "$IMG" sleep infinity >/dev/null \
   || ! docker run -d --name challenge-isocheck-ctl --network bridge "$IMG" sleep infinity >/dev/null; then
   echo "FAIL cannot start the challenge-isocheck containers"
   fail=1
@@ -286,6 +286,19 @@ dns_must_fail() { # $1 = label, $2 = optional DNS server
   fi
 }
 
+# challenge code resolves through the C library (musl), which waits for its timeout on a SERVFAIL
+# unless the resolver options cap it, so the lookup is timed like the other blocked probes
+libc_dns_must_fail() {
+  local s0
+  s0=$(date +%s%N)
+  if timeout 5 docker exec challenge-isocheck-c getent hosts github.com >/dev/null 2>&1; then
+    echo "FAIL instance resolves github.com through the C library"
+    fail=1
+  else
+    failed_fast "instance C library cannot resolve github.com via the built-in DNS" "$s0"
+  fi
+}
+
 check_dns() {
   local nat_gw
   # the built-in DNS must still answer for names on the probe's own network; the trailing dot stops
@@ -293,6 +306,7 @@ check_dns() {
   if resolves_in challenge-isocheck-c challenge-isocheck-srv.; then
     echo "ok   instance DNS control: probe resolves challenge-isocheck-srv on its own network"
     dns_must_fail "the built-in DNS"
+    libc_dns_must_fail
   else
     echo "FAIL instance DNS control: probe cannot resolve challenge-isocheck-srv on its own network"
     fail=1
@@ -375,7 +389,7 @@ fi
 # a challenge instance must sit only on chal-* networks, the ones the instance firewall matches,
 # and ask 127.0.0.1 for outside names like the scenarios set it, so those lookups fail
 check_instance_network() { # $1 = container name
-  local net bridge dns
+  local net bridge dns dnsopts
   for net in $(docker inspect -f '{{range $name, $endpoint := .NetworkSettings.Networks}}{{$name}} {{end}}' "$1"); do
     bridge=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$net")
     case $bridge in
@@ -383,11 +397,18 @@ check_instance_network() { # $1 = container name
       *) echo "FAIL instance $1 network $net has no chal- bridge name${bridge:+ ($bridge)}"; fail=1 ;;
     esac
   done
+  dnsopts=$(docker inspect -f '{{.HostConfig.DnsOptions}}' "$1")
   dns=$(docker inspect -f '{{.HostConfig.Dns}}' "$1")
   if [ "$dns" = "[127.0.0.1]" ]; then
     echo "ok   instance $1 DNS $dns"
   else
     echo "FAIL instance $1 DNS $dns, want [127.0.0.1]"
+    fail=1
+  fi
+  if [ "$dnsopts" = "[timeout:1 attempts:1]" ]; then
+    echo "ok   instance $1 DNS options $dnsopts"
+  else
+    echo "FAIL instance $1 DNS options $dnsopts, want [timeout:1 attempts:1]"
     fail=1
   fi
 }
