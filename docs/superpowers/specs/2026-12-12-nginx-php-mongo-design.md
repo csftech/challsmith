@@ -88,7 +88,7 @@ php 的 Dockerfile 分兩個 stage，兩個都用同一個 `csftech/php-ext:8.6-
 
 ## 安全
 
-- 公司代理伺服器只進到有掛載這些 secret 的 build 步驟。執行中的題目容器照舊完全拿不到，只會得到空的 proxy 變數，以及設為 `*` 的 `NO_PROXY` 與 `no_proxy`，`docs/en/install.md` 那句「a challenge instance cannot reach or be steered through the company proxy」維持成立。
+- 公司代理伺服器只進到有掛載這些 secret 的 build 步驟。執行中的題目容器照舊完全拿不到，只會得到空的 proxy 變數，以及設為 `*` 的 `NO_PROXY` 與 `no_proxy`。題目容器拿不到 proxy 設定，但 instance 的網路不會過濾流量，知道 proxy 位址的題目仍然連得上去，能擋住它使用 proxy 的是 proxy 本身的登入，`docs/en/install.md` 已照此說明。
 - 任何題目的 Dockerfile 都能掛載這些 secret，因此 build 時可以經代理伺服器連上外部網路。能修改 Dockerfile 的只有 web app 的管理員，文件要寫清楚。
 - secret 不會進到映像層、`docker history` 或 build 快取的 metadata，比 CTFd 外掛用的 build arg 安全。代理伺服器網址如果含帳密，build 步驟讀得到，文件建議使用不含帳密的網址。
 

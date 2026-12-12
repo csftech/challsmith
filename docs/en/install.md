@@ -85,7 +85,7 @@ They come from Nexus when it is configured (see [Nexus package sources](#nexus-p
 |---|---|
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release download of the Pulumi plugin, the Burp Suite download, the `git clone` of the CTFd plugin, the web app's Git sync and the proxy secrets of challenge builds. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
 
-The proxy is never passed to the stack's service containers or to challenge containers (compose sets every proxy variable to empty, and the scenarios set them to empty in challenge containers with `NO_PROXY` and `no_proxy` set to `*`, because some clients, such as mongosh, treat an empty `ALL_PROXY` as a proxy), so a challenge instance cannot reach or be steered through the company proxy.
+The proxy is never passed to the stack's service containers or to challenge containers (compose sets every proxy variable to empty, and the scenarios set them to empty in challenge containers with `NO_PROXY` and `no_proxy` set to `*`, because some clients, such as mongosh, treat an empty `ALL_PROXY` as a proxy), so challenge containers are never given the proxy settings. The instance networks do not filter traffic, though, so a challenge that knows the proxy's address can still connect to it. What stops a challenge from using the proxy is the proxy's own login.
 
 ### Scenario builds
 

@@ -145,6 +145,7 @@ instance 啟動時，scenario 會在建立 container 之後、產生 instance �
 - PHP 網站與 `composer.json` 放在 `shared/app/`，MongoDB 的初始化腳本放在 `shared/db/`，`shared/db/` 至少要留一個檔案，否則 build 會失敗。`composer.json` 一定要存在，題目不需要任何套件時，留一個只停用 Packagist 的最小檔案即可。
 - Packagist 已停用，因為公司 proxy 不支援它。需要的每個套件，不論直接或間接相依，都要列成 GitHub 的 `vcs` repository 並設定 `"no-api": true`，composer 才會只用 `git clone`。範本的 `composer.json` 示範了 `mongodb/mongodb` 與它的三個相依套件。
 - 舊 Lab 的 `composer.lock` 可以一起放進 `shared/app/`，lock 過期的警告無害。
+- 設了 `GIT_SSL_NO_VERIFY=true` 時，題目應保留自己的 `composer.lock`。composer 會依 lock 檔 checkout 確切的 commit，git 以雜湊值驗證，所以攔截 TLS 的路徑無法換掉程式碼。沒有 lock 檔的話，composer 會直接採用網路回傳的版本。
 - composer 只依 `composer.json` 與 `composer.lock` 安裝套件，所以這兩個檔案沒變時，會直接沿用這一步的結果。autoloader 則是之後連同整個網站一起產生，所以用 `classmap` 載入自己資料夾裡的類別也能正常運作，但安裝腳本（例如 `post-install-cmd`）執行時仍看不到網站的檔案。
 - 玩家讀不到 `vendor/`、`composer.json` 與 `composer.lock`，nginx 對它們回 404，`vendor/` 底下的 `.php` 檔案也一樣。`shared/app/` 底下其他不以 `.php` 結尾的檔案都會原樣提供，包含 `.git/`、`.env` 這類以點開頭的檔案，所以移植舊 Lab 時，請先移除不想讓玩家看到的內容。
 - 帳號是 `root`，密碼是 `change-me`，這個帳號建立在 `admin` 資料庫，所以自己寫連線字串時要加上 `authSource=admin`（例如 `mongodb://root:<密碼>@db/app?authSource=admin`）。要改密碼時，db 與 php 兩個服務的 env 要一起改。
