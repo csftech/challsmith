@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 # While the init scripts run, the temporary mongod listens on 127.0.0.1 only, so a connect to the
 # container's own address succeeds only after the real server is up. A TCP connect costs almost no
 # CPU or memory and needs no login; a mongosh probe costs about 2 s of the 0.5 CPU and stays running

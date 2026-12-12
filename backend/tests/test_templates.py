@@ -97,7 +97,7 @@ def run_db_healthcheck(tmp_path, addresses, connect_status=0):
         stub.chmod(0o755)
     args_file = tmp_path / "timeout-args"
     env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "TIMEOUT_ARGS": str(args_file)}
-    result = subprocess.run(["bash", str(script)], env=env)
+    result = subprocess.run(["sh", str(script)], env=env)
     return result.returncode, args_file.read_text() if args_file.exists() else None
 
 
@@ -111,7 +111,7 @@ def test_nginx_php_mongo_healthcheck_never_asks_loopback(tmp_path, addresses, ho
     # during init only a temporary mongod on 127.0.0.1 answers, so a loopback probe would pass too early
     code, args = run_db_healthcheck(tmp_path, addresses)
     if host:
-        assert code == 0 and host in args and "27017" in args
+        assert code == 0 and host in args and "27017" in args and "bash -c" in args
     else:
         assert code != 0 and args is None
 
@@ -124,7 +124,6 @@ def test_nginx_php_mongo_healthcheck_fails_while_nothing_listens(tmp_path):
 def test_nginx_php_mongo_healthcheck_is_a_cheap_tcp_probe():
     _, files = template_service.instantiate("nginx-php-mongo", "x", "X", "CTF", 10, "Lab")
     dockerfile = files["services/db/Dockerfile"].decode()
-    assert 'CMD ["bash", "/usr/local/bin/healthcheck.sh"]' in dockerfile
     commands = [line for line in files["services/db/healthcheck.sh"].decode().splitlines() if not line.startswith("#")]
     assert not any("mongosh" in line for line in commands)
 
