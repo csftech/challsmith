@@ -21,9 +21,12 @@ class Settings:
     scenario_multi: str
     templates_dir: str
     data_dir: str
-    upstream_http_proxy: str  # company proxy: Git sync and the docker CLI of a build only
+    # company proxy: the Git sync and the docker CLI of a build; https and no_proxy also go, as BuildKit
+    # secrets, to the challenge build steps that mount them
+    upstream_http_proxy: str
     upstream_https_proxy: str
     upstream_no_proxy: str
+    git_ssl_no_verify: str  # only the exact value "true" turns TLS checks off, in challenge builds
     nexus_env: dict[str, str]
     secrets_dir: str
     scenarios_dir: str
@@ -56,6 +59,7 @@ def get_settings() -> Settings:
         upstream_http_proxy=e("UPSTREAM_HTTP_PROXY", ""),
         upstream_https_proxy=e("UPSTREAM_HTTPS_PROXY", ""),
         upstream_no_proxy=e("UPSTREAM_NO_PROXY", ""),
+        git_ssl_no_verify=e("UPSTREAM_GIT_SSL_NO_VERIFY", ""),
         nexus_env={k: os.environ[k] for k in NEXUS_VARS if os.environ.get(k)},
         secrets_dir=e("SECRETS_DIR", "/run/challsmith-secrets"),
         scenarios_dir=e("SCENARIOS_DIR", "/app/scenarios"),

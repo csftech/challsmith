@@ -123,6 +123,7 @@ instance 啟動時，scenario 會在建立 container 之後、產生 instance �
 |---|---|---|
 | `php` | single | PHP 8.6 內建 web server，單一 container |
 | `nginx-php-db` | multi | nginx、PHP-FPM 與 MariaDB，三個 container，db 帶有 `HEALTHCHECK`，所以連結會等它。請看表格下方的說明。 |
+| `nginx-php-mongo` | multi | nginx、帶有 composer 的 PHP-FPM 與 MongoDB，三個 container，db 帶有 `HEALTHCHECK`，所以連結會等它。請看表格下方的說明。 |
 | `python-flask` | single | Python 3.15 與 Flask web app，單一 container |
 | `node-nextjs` | single | Node.js 26 上的 Next.js 16 App Router app，單一 container |
 | `tcp` | single | 以 socat 提供的 TCP 服務，單一 container |
@@ -138,6 +139,20 @@ instance 啟動時，scenario 會在建立 container 之後、產生 instance �
   ```dockerfile
   HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3 CMD ["healthcheck.sh", "--connect", "--innodb_initialized"]
   ```
+
+`nginx-php-mongo` 的說明：
+
+- PHP 網站與 `composer.json` 放在 `shared/app/`，MongoDB 的初始化腳本放在 `shared/db/`，`shared/db/` 至少要留一個檔案，否則 build 會失敗。`composer.json` 一定要存在，題目不需要任何套件時，留一個只停用 Packagist 的最小檔案即可。
+- Packagist 已停用，因為公司 proxy 不支援它。需要的每個套件，不論直接或間接相依，都要列成 GitHub 的 `vcs` repository 並設定 `"no-api": true`，composer 才會只用 `git clone`。範本的 `composer.json` 示範了 `mongodb/mongodb` 與它的三個相依套件。
+- 舊 Lab 的 `composer.lock` 可以一起放進 `shared/app/`，lock 過期的警告無害。
+- 設了 `GIT_SSL_NO_VERIFY=true` 時，題目應保留自己的 `composer.lock`。composer 會依 lock 檔 checkout 確切的 commit，git 以雜湊值驗證，所以攔截 TLS 的路徑無法換掉程式碼。沒有 lock 檔的話，composer 會直接採用網路回傳的版本。
+- composer 只依 `composer.json` 與 `composer.lock` 安裝套件，所以這兩個檔案沒變時，會直接沿用這一步的結果。autoloader 則是之後連同整個網站一起產生，所以用 `classmap` 載入自己資料夾裡的類別也能正常運作，但安裝腳本（例如 `post-install-cmd`）執行時仍看不到網站的檔案。
+- 玩家讀不到 `vendor/`、`composer.json`、`composer.lock` 與 `auth.json`（composer 存放 token 的檔案），nginx 對它們回 404，`vendor/` 底下的 `.php` 檔案也一樣。`shared/app/` 底下其他不以 `.php` 結尾的檔案都會原樣提供，包含 `.git/`、`.env` 這類以點開頭的檔案，所以移植舊 Lab 時，請先移除不想讓玩家看到的內容。
+- 帳號是 `root`，密碼是 `change-me`，這個帳號建立在 `admin` 資料庫，所以自己寫連線字串時要加上 `authSource=admin`（例如 `mongodb://root:<密碼>@db/app?authSource=admin`）。要改密碼時，db 與 php 兩個服務的 env 要一起改。
+- 初始化腳本可以是 `.js` 或 `.sh`。要把 flag 寫進 MongoDB 時，用 `.sh` 讀 `FLAG`。
+- db 的 Dockerfile 帶有 `HEALTHCHECK`，所以 instance 連結要等 db healthy 才會出現，或達到等候上限時出現。
+- MongoDB 5 以後的版本需要支援 AVX 的 CPU，主機沒有把 AVX 提供給 VM 時，db 無法執行。
+- 需要 PHP 8.3 時，把 php Dockerfile 裡兩個 `FROM csftech/php-ext:8.6-fpm-alpine` 一起改成 `8.3`。
 
 ## 在自己的 Dockerfile 使用 Nexus
 
@@ -168,6 +183,25 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
 每個 secret 掛載都請保留 `required=false`，讓沒有提供 secret 時 build 照常進行。
 
 檔案形式的掛載另外要保留 `mode=0444`，讓任何 `USER` 都讀得到（像 Go 範例那樣的 `env=` 掛載沒有 mode）。沒有掛入 secret 的步驟會連官方來源，在公司網路內會失敗。
+
+## 在自己的 Dockerfile 使用公司 proxy
+
+發佈時，每個服務的 build 還會收到三個公司 proxy 的 secret：`https_proxy`、`no_proxy` 與 `git_ssl_no_verify`。如何設定 proxy 見 [proxy](install.md#proxy)。
+
+沒有設定 proxy 時，這三個 secret 都是空的，掛載它們的步驟會直接連線。要像 `nginx-php-mongo` 的 composer 步驟那樣經過 proxy 連到網路，請在該行 `RUN` 掛載全部三個：
+
+```dockerfile
+# git 只要看到 GIT_SSL_NO_VERIFY 存在（連空字串也算）就會略過 TLS 檢查，所以只在值為 true 時保留它
+RUN --mount=type=secret,id=https_proxy,env=https_proxy,required=false \
+    --mount=type=secret,id=no_proxy,env=no_proxy,required=false \
+    --mount=type=secret,id=git_ssl_no_verify,env=GIT_SSL_NO_VERIFY,required=false \
+    [ "${GIT_SSL_NO_VERIFY:-}" = true ] || unset GIT_SSL_NO_VERIFY; \
+    composer install --no-dev --no-interaction --no-progress --prefer-source --optimize-autoloader
+```
+
+沒有 `http_proxy` 這個 secret，所以只有 HTTPS 網址會經過 proxy，這類步驟裡的 `http://` 下載仍會直接連線，在公司網路內會失敗。
+
+含帳密的 proxy 網址絕不會交給 build，此時 `https_proxy` secret 是空的，發佈記錄也會說明。因此 proxy 必須能在不需要帳密的情況下使用。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽（使用者名稱仍會顯示）。
 
 ## 需要 PECL extension 的 PHP 題目
 

@@ -1,0 +1,12 @@
+{
+    "require": {
+        "mongodb/mongodb": "^2.5"
+    },
+    "repositories": [
+        { "packagist.org": false },
+        { "type": "vcs", "url": "https://github.com/mongodb/mongo-php-library.git", "no-api": true },
+        { "type": "vcs", "url": "https://github.com/php-fig/log.git", "no-api": true },
+        { "type": "vcs", "url": "https://github.com/symfony/polyfill-php84.git", "no-api": true },
+        { "type": "vcs", "url": "https://github.com/symfony/polyfill-php85.git", "no-api": true }
+    ]
+}

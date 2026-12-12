@@ -123,6 +123,7 @@ The panel "Instance start" sets "Longest wait for healthy containers (seconds)":
 |---|---|---|
 | `php` | single | PHP 8.6 built-in web server, one container |
 | `nginx-php-db` | multi | nginx, PHP-FPM and MariaDB, three containers; the db has a `HEALTHCHECK`, so the link waits for it. See the notes below the table. |
+| `nginx-php-mongo` | multi | nginx, PHP-FPM with composer and MongoDB, three containers; the db has a `HEALTHCHECK`, so the link waits for it. See the notes below the table. |
 | `python-flask` | single | Python 3.15 and Flask web app, one container |
 | `node-nextjs` | single | Next.js 16 App Router app on Node.js 26, one container |
 | `tcp` | single | TCP service served by socat, one container |
@@ -138,6 +139,20 @@ Notes on `nginx-php-db`:
   ```dockerfile
   HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3 CMD ["healthcheck.sh", "--connect", "--innodb_initialized"]
   ```
+
+Notes on `nginx-php-mongo`:
+
+- The PHP site and `composer.json` go in `shared/app/`, and the MongoDB init scripts go in `shared/db/`. Keep at least one file in `shared/db/`, or the build fails. `composer.json` must exist. If the challenge needs no packages, keep a minimal file that only disables Packagist.
+- Packagist is disabled, because the company proxy does not serve it. Every package you need, direct or indirect, must be listed as a GitHub `vcs` repository with `"no-api": true`, so composer only uses `git clone`. The template's `composer.json` shows this for `mongodb/mongodb` and its three dependencies.
+- You can add the `composer.lock` of an old Lab to `shared/app/`. The warning that the lock file is out of date is harmless.
+- With `GIT_SSL_NO_VERIFY=true`, a challenge should keep its `composer.lock`. composer then checks out the exact locked commits and git verifies them by their hashes, so a path that intercepts TLS cannot swap the code. Without a lock file, composer takes whatever versions the network returns.
+- composer installs the packages from `composer.json` and `composer.lock` alone, so that step is reused until one of them changes. The autoloader is written afterwards with the whole site, so a `classmap` over your own folders works, but install scripts (such as `post-install-cmd`) still run without your site's files.
+- Players cannot read `vendor/`, `composer.json`, `composer.lock` or `auth.json` (composer's token file): nginx answers 404 for them, and for the `.php` files under `vendor/` as well. Every other file under `shared/app/` that does not end in `.php` is served as is, dotfiles such as `.git/` or `.env` included, so remove from a ported Lab whatever players should not see.
+- The account is `root` with the password `change-me`, and it lives in the `admin` database, so a connection string you write yourself needs `authSource=admin` (for example `mongodb://root:<password>@db/app?authSource=admin`). To change the password, change it in the env of both the db and the php service.
+- An init script can be `.js` or `.sh`. To write the flag into MongoDB, use a `.sh` that reads `FLAG`.
+- The db's Dockerfile has a `HEALTHCHECK`, so the instance link appears only after the db is healthy, or when the wait limit is reached.
+- MongoDB 5 and later needs a CPU with AVX, so the db cannot run on a VM whose host hides AVX from it.
+- For PHP 8.3, change both `FROM csftech/php-ext:8.6-fpm-alpine` lines in the php Dockerfile to `8.3`.
 
 ## Using Nexus in your own Dockerfile
 
@@ -169,6 +184,25 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
 Keep `required=false` on every secret mount so the build runs when no secret is given.
 
 On a file mount also keep `mode=0444`, which lets any `USER` read it (an `env=` mount, like the Go example, has no mode). A step that does not mount a secret goes to the official sources and fails inside the company network.
+
+## Using the company proxy in your own Dockerfile
+
+Publishing also passes three secrets for the company proxy to every service build: `https_proxy`, `no_proxy` and `git_ssl_no_verify`. How to configure the proxy is in [The proxy](install.md#the-proxy).
+
+When no proxy is configured, all three are empty. A step that mounts them then connects directly. To reach the internet through the proxy, as the composer step of `nginx-php-mongo` does, mount all three on that `RUN`:
+
+```dockerfile
+# git skips TLS checks whenever GIT_SSL_NO_VERIFY is set at all (even empty), so keep it only for "true"
+RUN --mount=type=secret,id=https_proxy,env=https_proxy,required=false \
+    --mount=type=secret,id=no_proxy,env=no_proxy,required=false \
+    --mount=type=secret,id=git_ssl_no_verify,env=GIT_SSL_NO_VERIFY,required=false \
+    [ "${GIT_SSL_NO_VERIFY:-}" = true ] || unset GIT_SSL_NO_VERIFY; \
+    composer install --no-dev --no-interaction --no-progress --prefer-source --optimize-autoloader
+```
+
+There is no `http_proxy` secret, so only HTTPS URLs go through the proxy: an `http://` download in such a step still goes direct, which fails inside the company network.
+
+A proxy URL that carries a login is never given to builds: the `https_proxy` secret is then empty and the publish log says so. The proxy has to work without a login. The publish log still masks proxy passwords in other output (the user name stays visible).
 
 ## PHP challenges with PECL extensions
 

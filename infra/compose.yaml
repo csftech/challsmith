@@ -167,10 +167,13 @@ services:
       NEXUS_NPM_URL: ${NEXUS_NPM_URL:-}
       NEXUS_GOPROXY: ${NEXUS_GOPROXY:-}
       NEXUS_GOSUMDB: ${NEXUS_GOSUMDB:-}
-      # company proxy: only for the Git sync's git and the build's docker CLI (registry tokens), never for RUN steps or service containers
+      # company proxy: the Git sync's git, the build's docker CLI (registry tokens) and, as BuildKit secrets,
+      # the challenge build RUN steps that mount them (https and no_proxy only); never service containers
       UPSTREAM_HTTP_PROXY: ${HTTP_PROXY:-}
       UPSTREAM_HTTPS_PROXY: ${HTTPS_PROXY:-}
       UPSTREAM_NO_PROXY: ${NO_PROXY:-}
+      # prefixed: git disables TLS checks when GIT_SSL_NO_VERIFY exists at all, even empty
+      UPSTREAM_GIT_SSL_NO_VERIFY: ${GIT_SSL_NO_VERIFY:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - app-data:/var/lib/challsmith

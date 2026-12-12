@@ -11,7 +11,7 @@ CTFd 搭配 ctfd-chall-manager plugin，每個題目 instance 都由 chall-manag
 ## 功能重點
 
 - 出題者在 `http://127.0.0.1:3000` 的 web app 裡製作題目：選範本、編輯檔案、發佈，由 app 建置 image 並建立 CTFd 題目。
-- 支援單一 container 與多 container 的題目，範本有 PHP、nginx 搭配 PHP 和 MariaDB、Flask、Next.js 與 TCP 服務。
+- 支援單一 container 與多 container 的題目，範本有 PHP、nginx 搭配 PHP 和 MariaDB 或 MongoDB、Flask、Next.js 與 TCP 服務。
 - 每個 instance 都有各自的動態 flag，新人無法互相抄 flag。
 - 所有題目都支援 git 同步、備份與匯入。
 - 在公司網路內 build 時，可以選用公司 proxy 與 Nexus 套件來源。

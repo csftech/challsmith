@@ -70,10 +70,10 @@ def render(env: Mapping[str, str], creds: tuple[str, str] | None) -> dict[str, s
     }
 
 
-def write_secrets(out_dir: Path, env: Mapping[str, str], creds: tuple[str, str] | None) -> dict[str, Path]:
+def write_files(out_dir: Path, contents: Mapping[str, str]) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = {}
-    for sid, content in render(env, creds).items():
+    for sid, content in contents.items():
         path = out_dir / sid
         # create 0600 up front so the content is never briefly world-readable
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -82,6 +82,10 @@ def write_secrets(out_dir: Path, env: Mapping[str, str], creds: tuple[str, str] 
             f.write(content)
         paths[sid] = path
     return paths
+
+
+def write_secrets(out_dir: Path, env: Mapping[str, str], creds: tuple[str, str] | None) -> dict[str, Path]:
+    return write_files(out_dir, render(env, creds))
 
 
 def main(argv: list[str]) -> int:

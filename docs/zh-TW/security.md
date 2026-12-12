@@ -52,6 +52,10 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 發佈前清理會刪除這個檔案，之後要再 build，需要把檔案放回去並執行 `sudo ./install.sh`。compose 的 build secret 預設是空檔案，所以手動執行 `docker compose up --build` 會從官方來源 build，要套用 Nexus 請執行 `sudo ./install.sh`。
 
+## 題目 build 使用公司 proxy
+
+發佈時，掛載 proxy secret 的題目 build 步驟會拿到公司 proxy 的設定，可以經由 proxy 連上外部網路（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。`GIT_SSL_NO_VERIFY=true` 時，這些步驟裡的 git 也會略過 TLS 檢查。這些 secret 只是把設定交給步驟，build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它。題目內容會從 web app 的管理員直接進到 build，也會經由 Git 同步與備份匯入，從控制這些來源的人進到 build。Git 同步與備份匯入也會改動 Dockerfile 與 `composer.json`，所以不是管理員寫的內容，也可能在 build 時使用 proxy。含帳密的 proxy 網址絕不會交給題目 build，`https_proxy` secret 會是空的，發佈記錄也會說明，所以沒有任何 build 讀得到帳密。build 拿到的 proxy 一律不含帳密，所以這類步驟能做的，就是經由它連上外部網路。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽。執行中的題目容器則照舊拿不到 proxy。
+
 ## 匯出 VM 之前
 
 請先執行清理（見[發佈前清理](release.md)）。`sudo ./cleanup.sh` 會在 `api` container 內執行清理指令並要求確認。
@@ -60,4 +64,4 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 「拿到 vmdk 的人都能取得 root」這類限制，列在[已知限制](troubleshooting.md#已知限制)。
 
-供應鏈方面的注意事項寫在[安裝](install.md)。Burp Suite 的安裝檔沒有驗證（[安裝](install.md#安裝-1)）。Pulumi plugin 的 checksum 只能發現檔案損毀，擋不住被入侵的下載來源（[Pulumi docker plugin](install.md#pulumi-docker-plugin)）。`GIT_SSL_NO_VERIFY` 會讓 CTFd plugin 的 clone 略過 TLS 檢查，而 http 的 Nexus 會以明碼傳送帳密（[Nexus 套件來源](install.md#nexus-套件來源)）。
+供應鏈方面的注意事項寫在[安裝](install.md)。Burp Suite 的安裝檔沒有驗證（[安裝](install.md#安裝-1)）。Pulumi plugin 的 checksum 只能發現檔案損毀，擋不住被入侵的下載來源（[Pulumi docker plugin](install.md#pulumi-docker-plugin)）。`GIT_SSL_NO_VERIFY` 會讓 CTFd plugin 的 clone 略過 TLS 檢查，掛載 proxy secret 的題目 build 步驟裡的 git 也一樣，而 http 的 Nexus 會以明碼傳送帳密（[Nexus 套件來源](install.md#nexus-套件來源)）。

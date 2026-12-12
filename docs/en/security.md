@@ -52,6 +52,10 @@ Stored only in `/etc/challsmith/secrets/nexus.credentials` (root, `0600`), never
 
 The cleanup deletes the file, so a later build needs the file back and `sudo ./install.sh`. The compose build secrets default to empty files, so a manual `docker compose up --build` builds from the official sources: run `sudo ./install.sh` to apply Nexus.
 
+## Company proxy in challenge builds
+
+Publishing gives the company proxy settings to the challenge build steps that mount the proxy secrets, and those steps can reach the internet through the proxy (see [Using the company proxy in your own Dockerfile](authoring.md#using-the-company-proxy-in-your-own-dockerfile)). With `GIT_SSL_NO_VERIFY=true`, git in those steps also skips TLS checks. The secrets only hand over the settings: nothing on the build network stops a step from using a proxy whose address it knows. Challenge content reaches a build from the web app admin directly and, through Git sync and backup imports, from whoever controls those sources. Git sync and backup imports also change Dockerfiles and `composer.json`, so content the admin did not write can use the proxy during a build. A proxy URL that carries a login is never given to challenge builds: the `https_proxy` secret is empty and the publish log says so, so no build can read the login. Builds only ever get a login-free proxy, so what such a step can do is reach the internet through it. The publish log still masks proxy passwords in any other output. Running challenge containers still never get the proxy.
+
 ## Before exporting the VM
 
 Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanup CLI in the `api` container and asks for confirmation.
@@ -60,4 +64,4 @@ Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanu
 
 Limits such as "anyone with the vmdk can get root" are listed in [Known limitations](troubleshooting.md#known-limitations).
 
-The supply-chain caveats are described in [Install](install.md): the Burp Suite installer is not verified ([Install](install.md#install-1)), the Pulumi plugin checksum detects corruption but not a compromised download host ([The Pulumi docker plugin](install.md#the-pulumi-docker-plugin)), and `GIT_SSL_NO_VERIFY` skips the TLS check for the CTFd plugin clone while a plain-http Nexus sends its login unencrypted ([Nexus package sources](install.md#nexus-package-sources)).
+The supply-chain caveats are described in [Install](install.md): the Burp Suite installer is not verified ([Install](install.md#install-1)), the Pulumi plugin checksum detects corruption but not a compromised download host ([The Pulumi docker plugin](install.md#the-pulumi-docker-plugin)), and `GIT_SSL_NO_VERIFY` skips the TLS check for the CTFd plugin clone and for git in the challenge build steps that mount the proxy secrets, while a plain-http Nexus sends its login unencrypted ([Nexus package sources](install.md#nexus-package-sources)).

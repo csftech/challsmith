@@ -83,6 +83,21 @@ def test_multi_template_publish(web, admin, new_challenge, register_user):
     assert css.status_code == 200 and "text/css" in css.headers["Content-Type"]
 
 
+def test_mongo_template_publish(web, admin, new_challenge, register_user):
+    slug = new_challenge("nginx-php-mongo")
+    cid = published(web, admin, slug)["id"]
+    user = register_user("erin")
+    url = start_instance(user, cid)
+    wait_seconds = check(web.get(f"{WEB}/api/settings/instance-start"))["wait_seconds"]
+    assert wait_seconds > 0, "the Settings page wait must be above 0 for this check"
+    # the link only appears once db is healthy, so the init script has run: one request, no retry
+    page = requests.get(url + "/", timeout=30)
+    assert page.status_code == 200 and "Replace this note with your challenge data." in page.text, \
+        f"/ -> {page.status_code} {page.text[:80]!r}"
+    composer = requests.get(url + "/composer.json", timeout=30)
+    assert composer.status_code == 404, f"/composer.json -> {composer.status_code}"
+
+
 def test_republish_updates_same_challenge(web, admin, new_challenge):
     slug = new_challenge("php")
     first = published(web, admin, slug)
