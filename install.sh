@@ -53,6 +53,10 @@ Environment=\"NO_PROXY=$NO_PROXY_ALL\""
 elif [ -f "$dropin" ]; then
   rm "$dropin"; changed=1
 fi
+# Docker moves on to 192.168.0.0/16 once 172.17-172.31 are used up, and the firewall lets instances reach it
+install -d /etc/docker
+pools="$(python3 "$SRC/infra/firewall/docker_address_pools.py" /etc/docker/daemon.json)" || exit 1
+[ "$pools" != changed ] || changed=1
 systemctl daemon-reload
 systemctl enable --now docker
 [ "$changed" -eq 0 ] || systemctl restart docker
