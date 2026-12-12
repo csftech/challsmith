@@ -32,5 +32,11 @@ def test_login_forms_without_password(url):
 
 
 def test_login_forms_with_password():
-    forms = proxy_secret_util.login_forms("http://u%40x:p%40ss%3A1@p.example:3128")
-    assert {"p%40ss%3A1", "p@ss:1", base64.b64encode(b"u@x:p@ss:1").decode()} <= forms
+    # lowercase escapes, so the raw form differs from the re-quoted one (quote() writes %3A)
+    forms = proxy_secret_util.login_forms("http://u%40x:p%40ss%3a1@p.example:3128")
+    assert forms == {"p%40ss%3a1", "p@ss:1", "p%40ss%3A1", base64.b64encode(b"u@x:p@ss:1").decode()}
+
+
+def test_login_forms_without_scheme():
+    forms = proxy_secret_util.login_forms("u:s3cret@p.example:3128")
+    assert forms == {"s3cret", base64.b64encode(b"u:s3cret").decode()}

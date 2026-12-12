@@ -445,8 +445,9 @@ def test_build_gets_proxy_secrets(db, monkeypatch):
     assert docker.secret_values["no_proxy"] == "n.example" and docker.secret_values["git_ssl_no_verify"] == "true"
 
 
-def test_proxy_login_is_masked(db, monkeypatch):
-    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy="http://u:pr0xy%40pw@p.example:3128")
+@pytest.mark.parametrize("setting", ["upstream_http_proxy", "upstream_https_proxy"])
+def test_proxy_login_is_masked(db, monkeypatch, setting):
+    stub = dataclasses.replace(publish_service.get_settings(), **{setting: "http://u:pr0xy%40pw@p.example:3128"})
     monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
     auth = base64.b64encode(b"u:pr0xy@pw").decode()
     run, _ = _publish(db, ["via http://u:pr0xy%40pw@p.example:3128", "password pr0xy@pw", f"Proxy-Authorization: Basic {auth}"])

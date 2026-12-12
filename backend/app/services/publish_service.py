@@ -157,7 +157,7 @@ def run_publish(
             else:
                 # the user name stays: masking a short one like "dev" would garble paths such as /dev/null
                 forms = {creds[1], quote(creds[1], safe=""), nexus_util.basic_auth(creds)}
-                masked.extend(sorted(forms, key=len, reverse=True))
+                masked.extend(forms)
         proxy_forms = proxy_secret_util.login_forms(settings.upstream_http_proxy)
         proxy_forms |= proxy_secret_util.login_forms(settings.upstream_https_proxy)
         masked.extend(proxy_forms)

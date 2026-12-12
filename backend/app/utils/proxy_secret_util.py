@@ -1,4 +1,3 @@
-import base64
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
@@ -19,12 +18,14 @@ def write_secrets(out_dir: Path, https_proxy: str, no_proxy: str, git_ssl_no_ver
 
 def login_forms(proxy_url: str) -> set[str]:
     """Every way the password of a proxy URL can show up in build output. The user name is not included."""
+    if "://" not in proxy_url:
+        # tools also take user:pass@proxy:3128, where urlsplit would read "user" as the scheme
+        proxy_url = "http://" + proxy_url
     parts = urlsplit(proxy_url)
     if not parts.password:
         return set()
     user = unquote(parts.username or "")
     password = unquote(parts.password)
-    basic_auth = base64.b64encode(f"{user}:{password}".encode()).decode()
-    forms = {parts.password, password, quote(password, safe=""), basic_auth}
+    forms = {parts.password, password, quote(password, safe=""), nexus_util.basic_auth((user, password))}
     forms.discard("")
     return forms
