@@ -106,6 +106,21 @@ else
   else echo "FAIL loopback listener did not start on $lport"; fail=1; fi
 fi
 
+# ops must not answer on the web app, registry and CTFd ports. Compose binds them on 127.0.0.1 only, so [::1] is free:
+# a listener there is up (ss shows it), and root's connection is refused only if the firewall rejects ops' replies
+for p in 3000 5000 8000; do
+  sudo -u ops python3 -m http.server "$p" --bind ::1 --directory "$ldir" >/dev/null 2>&1 &
+  sleep 1
+  if ! ss -ltnH "sport = :$p" | grep -q '\[::1\]'; then
+    echo "FAIL ops listener did not start on [::1]:$p, cannot test"; fail=1
+  elif open_as root ::1 "$p"; then
+    echo "FAIL ops serves [::1]:$p"; fail=1
+  else
+    echo "ok   ops cannot serve [::1]:$p"
+  fi
+  pkill -u ops -f "http.server $p" 2>/dev/null || true
+done
+
 # instance networks: a container on a challenge-* network must not reach any platform service
 iso_clean() {
   docker rm -f challenge-isocheck-c challenge-isocheck-ctl challenge-isocheck-srv challenge-isocheck-p3000 challenge-isocheck-p5000 >/dev/null 2>&1

@@ -63,7 +63,8 @@ The temporary network uses a `chal-` bridge name, so the instance firewall appli
 - the platform ports (8000, 3000, 5000) are blocked;
 - outside DNS fails both through Docker's embedded DNS and directly at the NAT gateway, while the probe still resolves a container name on its own network;
 - the probe network's subnet is a /24 inside 172.16.0.0/12, which only the address pools that `install.sh` sets hand out;
-- `ops` still cannot reach a `chal-*` container IP (the published-port check covers it).
+- `ops` still cannot reach a `chal-*` container IP (the published-port check covers it);
+- `ops` cannot serve on `[::1]` ports 3000, 5000 and 8000: the check starts an `ops` listener on each, confirms with `ss` that it listens, and root's connection must fail.
 
 Instances bound to `0.0.0.0` are checked on 127.0.0.1 and on the VM IP; other bindings are checked on their own address. Every running challenge instance must also be on `chal-*` networks only and have its Docker `dns` set to `127.0.0.1` and its resolver options set to `timeout:1 attempts:1`. The check also times a lookup through the C library resolver, which must fail within 2 s.
 

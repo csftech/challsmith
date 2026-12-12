@@ -29,7 +29,7 @@ VM 本身連得到 container 的網路，所以用 nftables 的 `inet challsmith
 - `ops` 仍然連得到 127.0.0.1:8000 的 CTFd、instance 的 port（127.0.0.1 經過 Docker 以 root 執行的 port proxy，VM 自己的位址則經過 Docker 的位址轉換），以及 Burp proxy 這類本機監聽的服務。
 - 少了這道防火牆，`ops` 就能呼叫不需登入的 chall-manager API 讀到每個 instance 的 flag、讀取 redis 裡的 CTFd session，或是推一個 scenario 到 registry，讓 chall-manager 帶著 `docker.sock` 執行。
 - 預設拒絕也會擋掉軟體的遙測與更新檢查（Burp、Firefox）。DNS 查詢仍會經由本機的 stub（127.0.0.53，由其他使用者執行）解析，所以 `ops` 查得到名稱卻連不上。
-- `ops` 可以回應別人主動連進來的連線（`ct state established,related`），所以學員在 VM 上用 `nc -lvnp 4444` 這類指令監聽，就接得到 instance 送來的 reverse shell。`ops` 仍然不能主動連 container，`chal-*` 的 instance bridge 也在拒絕清單裡。附帶的效果是，NAT 網段上的主機也連得到 `ops` 在 VM 上開的監聽 port。
+- `ops` 只能回應 instance 主動連進來的連線：這個例外只涵蓋從 `chal-*` instance bridge 送出的回應封包（`ct direction reply ct state established,related`），所以學員在 VM 上用 `nc -lvnp 4444` 這類指令監聽，就接得到 instance 送來的 reverse shell。`ops` 仍然不能主動連 container，`ops` 自己發起的連線，`chal-*` 的 instance bridge 也還在拒絕清單裡。其他地方 `ops` 都不能回應，所以它不能在 VM 的位址或 NAT 網段上提供服務，也不能在 `::1` 的 3000、5000 或 8000 提供服務（compose 只把這些 port 開在 127.0.0.1，如果 `ops` 在那裡架假的 web app、registry 或 CTFd，會接到用 `::1` 解析 `localhost` 的 client）。`ops` 仍然以 client 的身分使用 8000 的 CTFd。
 - reverse shell 要連到 VM 在 NAT 網段的位址（`ip addr` 看得到的 192.168.x.y），或學員電腦在這個網段的位址，不能連 172.x 的 bridge 閘道位址（見[題目 instance 的防火牆](#題目-instance-的防火牆)）。
 - 代價是 `ops` 在這台 VM 上無法連上網際網路，不能瀏覽網頁，也不能使用 Burp 的 BApp Store 與更新或 Firefox 附加元件，公司內部網路同樣連不到。
 
@@ -51,6 +51,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 擋掉的流量：
 
+- 來源位址不屬於該 instance 網路的封包（反向路徑檢查，偽造的來源位址送不出去）。
 - 外網與所有其他內網範圍。公司 proxy 與 Nexus 在 10.0.0.0/8，所以 instance 也連不到它們。
 - 經 bridge 閘道位址連主機，例如 `172.x.0.1` 上的 sshd。
 - 主機的 TCP port 8000、3000 與 5000（CTFd、web app 與 registry，它們本來就只開在 127.0.0.1）。
@@ -58,7 +59,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 - port 53，包含直接問 NAT 閘道的 DNS 查詢。
 - 所有 IPv6。
 
-因為 VM 自己的 NAT 位址在 192.168.0.0/16 之內，instance 仍然連得到 VM 上綁在所有位址的服務，例如 sshd。
+因為 VM 自己的 NAT 位址在 192.168.0.0/16 之內，instance 仍然連得到 VM 上綁在所有位址的服務，例如 sshd。其他 instance 對外開的 port 也一樣：Docker 讓各 instance 的網路彼此隔離，但別的 instance 對外開的 port，仍然連得到 VM 的 NAT 位址上的那個 port。
 
 外部 DNS 另外用第二個方法擋。Docker 內建的 DNS 會從主機送出往上游的查詢，防火牆看不到，所以每個 instance 容器的 Docker `dns` 都設成 `127.0.0.1`，並加上解析器選項 `timeout:1 attempts:1`。這樣外部名稱約一秒內就會查不到（不加選項的話，C 函式庫的解析器要等 5 秒），instance 內的服務名稱（例如 `db`）照常解析。
 

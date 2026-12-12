@@ -29,7 +29,7 @@ The VM itself can reach the container networks, so `ops` is confined by an nftab
 - `ops` still reaches CTFd on 127.0.0.1:8000, the instance ports (127.0.0.1 through Docker's root-owned port proxy, the VM's own address through Docker's address translation), and local listeners such as Burp's proxy.
 - Without this, `ops` could call the unauthenticated chall-manager API and read every instance flag, read the CTFd sessions in redis, or push a scenario to the registry that chall-manager would run with `docker.sock`.
 - The default deny also stops software telemetry and update checks (Burp, Firefox). DNS lookups still resolve through the local stub (127.0.0.53, run by another user), so `ops` can resolve names but not connect.
-- `ops` may answer connections that others open (`ct state established,related`), so a listener such as `nc -lvnp 4444` run by the trainee on the VM receives reverse shells from instances. `ops` still cannot open new connections to containers, and the `chal-*` instance bridges are in the reject list. A side effect: hosts on the NAT segment can also connect to a listener that `ops` runs on the VM.
+- `ops` may answer connections that instances open, and only those: the exception covers replies that leave through a `chal-*` instance bridge (`ct direction reply ct state established,related`), so a listener such as `nc -lvnp 4444` run by the trainee on the VM receives reverse shells from instances. `ops` still cannot open new connections to containers, and the `chal-*` instance bridges stay in the reject list for connections `ops` starts. Everywhere else `ops` cannot answer, so it cannot serve on the VM's addresses or the NAT segment, and it cannot serve on 3000, 5000 or 8000 on `::1` (compose publishes those ports on 127.0.0.1 only, so a fake web app, registry or CTFd there would catch clients that try `::1` for `localhost`). `ops` still uses CTFd on 8000 as a client.
 - A reverse shell must target the VM's address on the NAT segment (the 192.168.x.y that `ip addr` shows) or the trainee's computer on that segment, not a 172.x bridge gateway (see [The instance firewall](#the-instance-firewall)).
 - Consequence: `ops` has no internet access from the VM (no web browsing, no Burp BApp Store or updates, no Firefox add-ons), and the company intranet is unreachable too.
 
@@ -45,12 +45,13 @@ Every challenge instance gets its own Docker network, and its bridge interface i
 
 Allowed:
 
-- replies to connections made into the instance (players);
+- replies to connections made into the instance (players). Only reply packets pass this rule, so the instance's own packets meet the destination rules every time, and a connection it opened while the table was missing is cut when the table is loaded again;
 - traffic inside one instance (for example php to `db`);
 - any destination in 192.168.0.0/16: the VM's own NAT address, the trainee's computer, other VMs on that segment, the NAT gateway, and the other 192.168 networks behind it.
 
 Blocked:
 
+- packets whose source address does not belong to the instance network (a reverse-path check, so a forged source address never leaves);
 - the internet and every other private range. The company proxy and Nexus are in 10.0.0.0/8, so instances cannot reach them either;
 - the host through the bridge gateway addresses (for example sshd on `172.x.0.1`);
 - the host's TCP ports 8000, 3000 and 5000 (CTFd, the web app and the registry, which listen on 127.0.0.1 only anyway);
@@ -58,7 +59,7 @@ Blocked:
 - port 53, which includes direct DNS queries to the NAT gateway;
 - all IPv6.
 
-Because the VM's own NAT address is inside 192.168.0.0/16, an instance can still reach services that listen on every address of the VM, such as sshd.
+Because the VM's own NAT address is inside 192.168.0.0/16, an instance can still reach services that listen on every address of the VM, such as sshd. The same holds for the ports that other instances publish: Docker keeps instance networks apart, but `<the VM's NAT address>:<published port>` of another instance is reachable.
 
 Outside DNS is stopped in a second way. Docker's embedded DNS sends its upstream queries from the host, where the firewall cannot see them, so every instance container runs with Docker `dns` set to `127.0.0.1`, with the resolver options `timeout:1 attempts:1`. Outside names then fail within about a second (without the options the C library resolver would wait 5 s), while service names inside the instance (for example `db`) still resolve.
 
