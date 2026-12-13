@@ -5,8 +5,8 @@ dir="${HOST_IP_DIR:-/etc/challsmith/net}"
 wait_seconds="${HOST_IP_WAIT:-30}"
 
 find_address() {
-  # Docker's own interfaces are skipped; the first remaining line is the primary NIC
-  ip -4 -o addr show scope global | awk '$2 !~ /^(docker0|br-|veth)/ { sub("/.*", "", $4); print $4; exit }'
+  # Docker's own interfaces (instance networks are chal-*) are skipped; the first remaining line is the primary NIC
+  ip -4 -o addr show scope global | awk '$2 !~ /^(docker0|br-|veth|chal-)/ { sub("/.*", "", $4); print $4; exit }'
 }
 
 mkdir -p "$dir" && chmod 755 "$dir"

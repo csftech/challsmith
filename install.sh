@@ -23,6 +23,48 @@ set -a; . "$SRC/challsmith.env"; set +a
 NO_PROXY_ALL="localhost,127.0.0.1,registry${NO_PROXY:+,$NO_PROXY}"
 [ -z "$HTTP_PROXY$HTTPS_PROXY" ] || export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" no_proxy="$NO_PROXY_ALL"
 
+# temp dirs, some holding rendered credentials, are removed on any exit
+chk= tmp= BUILD_SECRETS=
+scenarios_pushed=0
+# On an upgrade from a version without the firewall, chall-manager still serves the old, unrestricted scenarios until
+# this run pushes the new ones. A failure before that point must not leave it running. Docker may be absent or down
+# (a fresh install failing at apt), and set -e must not cut the handler short.
+on_exit() {
+  local rc=$? ids
+  set +e
+  rm -rf ${chk:+"$chk"} ${tmp:+"$tmp"} ${BUILD_SECRETS:+"$BUILD_SECRETS"}
+  if [ "$rc" -ne 0 ] && [ "$scenarios_pushed" -eq 0 ]; then
+    ids="$(docker ps -q --filter label=com.docker.compose.project=challsmith --filter label=com.docker.compose.service=chall-manager 2>/dev/null)"
+    if [ -n "$ids" ] && docker stop $ids >/dev/null 2>&1; then
+      echo "chall-manager is stopped, so no instance starts on an old, unrestricted network. Fix the cause and rerun sudo ./install.sh." >&2
+    fi
+  fi
+  exit "$rc"
+}
+trap on_exit EXIT
+trap 'exit 1' INT TERM HUP
+
+# Challenge instances can reach 192.168.0.0/16, so a proxy or Nexus host there would be open to them
+warn_if_reachable_by_instances() {
+  local url host
+  for url in "$@"; do
+    [ -n "$url" ] || continue
+    # through the environment: a command line is readable in /proc, and a proxy URL may carry a login
+    host="$(URL="$url" python3 -c '
+import os, urllib.parse
+try:
+    print(urllib.parse.urlsplit(os.environ["URL"]).hostname or "")
+except ValueError:
+    print("")
+')"
+    [ -n "$host" ] || continue
+    # the host name only: a proxy URL may carry a login
+    if getent ahostsv4 "$host" | awk '$1 ~ /^192\.168\./ { found = 1 } END { exit !found }'; then
+      echo "WARNING: $host is inside 192.168.0.0/16, which challenge instances can reach (docs/en/security.md)." >&2
+    fi
+  done
+}
+
 # 2. apt proxy
 if [ -n "$HTTP_PROXY$HTTPS_PROXY" ]; then
   {
@@ -39,6 +81,8 @@ if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
 else
   apt-get install -y docker.io docker-compose-v2 docker-buildx
 fi
+# needs python3 from the apt step above
+warn_if_reachable_by_instances "$HTTP_PROXY" "$HTTPS_PROXY" "${NEXUS_APK_URL:-}" "${NEXUS_PYPI_URL:-}" "${NEXUS_NPM_URL:-}" "${NEXUS_GOPROXY:-}"
 
 # 4. docker daemon config; restart only when something changed
 changed=0
@@ -53,8 +97,21 @@ Environment=\"NO_PROXY=$NO_PROXY_ALL\""
 elif [ -f "$dropin" ]; then
   rm "$dropin"; changed=1
 fi
+# Docker moves on to 192.168.0.0/16 once 172.17-172.31 are used up, and the firewall lets instances reach it
+install -d /etc/docker
+pools="$(python3 "$SRC/infra/firewall/docker_address_pools.py" /etc/docker/daemon.json)" || exit 1
+[ "$pools" != changed ] || changed=1
+# instance firewall: Docker refuses to start without it, so it is loaded first
+install -D -m 644 "$SRC/infra/firewall/instance-firewall.nft" /etc/challsmith/instance-firewall.nft
+install -m 644 "$SRC/infra/firewall/challsmith-instance-firewall.service" /etc/systemd/system/challsmith-instance-firewall.service
+install -D -m 644 "$SRC/infra/firewall/docker-instance-firewall.conf" /etc/systemd/system/docker.service.d/challsmith-instance-firewall.conf
 systemctl daemon-reload
+systemctl enable challsmith-instance-firewall.service
+systemctl restart challsmith-instance-firewall.service
 systemctl enable --now docker
+# a run that stopped before the restart left daemon.json new and Docker on its old pools;
+# the expected JSON is POOLS in infra/firewall/docker_address_pools.py, in the format docker info prints
+[ "$(docker info --format '{{json .DefaultAddressPools}}')" = '[{"Base":"172.16.0.0/12","Size":24}]' ] || changed=1
 [ "$changed" -eq 0 ] || systemctl restart docker
 # build secrets (Nexus logins) need BuildKit through buildx, and `--mount=type=secret,env=` needs the
 # Dockerfile 1.10 frontend built into Engine 27+ (no `# syntax=` line: pulling the frontend fails behind the proxy)
@@ -93,10 +150,6 @@ install -d -m 755 /etc/challsmith/net
 NEXUS_UTIL="$SRC/backend/app/utils/nexus_util.py"
 CREDS=/etc/challsmith/secrets/nexus.credentials
 install -d -m 700 /etc/challsmith/secrets
-# temp dirs, some holding rendered credentials, are removed on any exit
-chk= tmp= BUILD_SECRETS=
-trap 'rm -rf ${chk:+"$chk"} ${tmp:+"$tmp"} ${BUILD_SECRETS:+"$BUILD_SECRETS"}' EXIT
-trap 'exit 1' INT TERM HUP
 if [ -f "$SRC/nexus.credentials" ]; then
   chk="$(mktemp -d)"
   rc=0; python3 "$NEXUS_UTIL" "$chk" "$SRC/nexus.credentials" || rc=$?
@@ -232,7 +285,31 @@ fi
 
 # The api builds the scenarios (BuildKit), pushes them to the registry and restarts chall-manager.
 dc exec -T api python -u -m app.cli.scenarios \
-  || { echo "Building the scenarios failed (see the output above), aborting." >&2; exit 1; }
+  || { echo "Building the scenarios failed (see the output above)." >&2; exit 1; }
+scenarios_pushed=1
+
+# 9c. Instances still on an old, unrestricted network (the instance firewall matches only chal-* bridges): started by
+# the old scenarios during this upgrade, before the push above, or left by an earlier run that stopped before the Docker restart.
+old_scenario_containers() { # prints how many running challenge containers use a network without a chal- bridge
+  local n=0 c net
+  # compose names its own containers challsmith-*, so this lists only instances
+  for c in $(docker ps -q --filter name=^challenge-); do
+    for net in $(docker inspect -f '{{range $name, $endpoint := .NetworkSettings.Networks}}{{$name}} {{end}}' "$c"); do
+      case "$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$net")" in
+        chal-*) ;;
+        *) n=$((n + 1)); break ;;
+      esac
+    done
+  done
+  echo "$n"
+}
+old="$(old_scenario_containers)"
+if [ "$old" -gt 0 ]; then
+  # the boot reset's script: it retries the instances-only cleanup until the restarted chall-manager answers
+  "$DEST/infra/boot/reset-instances.sh" </dev/null \
+    || { echo "Cannot reset the challenge instances (see above): run sudo $DEST/cleanup.sh --instances-only." >&2; exit 1; }
+  echo "Found $old challenge container(s) on the old, unrestricted network: reset every instance, so none keeps it."
+fi
 
 # 10. Burp Suite Desktop: one installer for Professional and Community; trainees choose Community at first launch.
 # Always the latest release. The download's content-disposition header names the installer, version included,

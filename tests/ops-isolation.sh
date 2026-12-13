@@ -43,13 +43,16 @@ done
 # defense in depth: the host's own non-loopback address must not reach the web app or the registry either.
 # Those ports bind 127.0.0.1, so nothing listens on $hip; where the port is free there, start a temporary root
 # listener so the check can fail: root must connect (positive control), ops must not.
-hip=$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker0|br-|veth)/ {sub("/.*","",$4); print $4; exit}')
+hip=$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker0|br-|veth|chal-)/ {sub("/.*","",$4); print $4; exit}')
 hdir=$(mktemp -d)
 chmod 755 "$hdir"
 hpids=
 lis_clean() {
   if [ -n "${lport:-}" ]; then
     pkill -u ops -f "http.server $lport" 2>/dev/null
+  fi
+  if [ -n "${rs_ops_port:-}" ]; then
+    pkill -u ops -f "http.server $rs_ops_port" 2>/dev/null
   fi
   if [ -n "$hpids" ]; then
     kill $hpids 2>/dev/null
@@ -103,19 +106,43 @@ else
   else echo "FAIL loopback listener did not start on $lport"; fail=1; fi
 fi
 
+# ops must not answer on the web app, registry and CTFd ports. Compose binds them on 127.0.0.1 only, so [::1] is free:
+# a listener there is up (ss shows it), and root's connection is refused only if the firewall rejects ops' replies
+if ! ip -6 addr show dev lo | grep -q 'inet6 ::1/'; then
+  echo "note: lo has no ::1 (IPv6 disabled), the [::1] listener checks are skipped"
+else
+  for p in 3000 5000 8000; do
+    sudo -u ops python3 -m http.server "$p" --bind ::1 --directory "$ldir" >/dev/null 2>&1 &
+    sleep 1
+    if ! ss -ltnH "sport = :$p" | grep -q '\[::1\]'; then
+      echo "FAIL ops listener did not start on [::1]:$p, cannot test"; fail=1
+    elif open_as root ::1 "$p"; then
+      echo "FAIL ops serves [::1]:$p"; fail=1
+    else
+      echo "ok   ops cannot serve [::1]:$p"
+    fi
+    pkill -u ops -f "http.server $p" 2>/dev/null || true
+  done
+fi
+
 # instance networks: a container on a challenge-* network must not reach any platform service
 iso_clean() {
-  docker rm -f challenge-isocheck-c challenge-isocheck-srv challenge-isocheck-p3000 challenge-isocheck-p5000 >/dev/null 2>&1
+  docker rm -f challenge-isocheck-c challenge-isocheck-ctl challenge-isocheck-srv challenge-isocheck-p3000 challenge-isocheck-p5000 >/dev/null 2>&1
   docker network rm challenge-isocheck >/dev/null 2>&1
 }
 iso_clean
 trap 'iso_clean; lis_clean' EXIT
 IMG=${ISOCHECK_IMAGE:-alpine:3.24}
 iso_ok=1
-if ! docker network create challenge-isocheck >/dev/null \
+# the chal- bridge name puts the probe network under the instance firewall, like a real instance;
+# --dns and --dns-opt make the probe resolve names the way a scenario container does;
+# -ctl sits on Docker's default bridge, which the instance rules do not match, so it is the "open" control;
+# srv uses nc -k so it never has a respawn gap that would look like a closed port
+if ! docker network create -o com.docker.network.bridge.name=chal-isocheck challenge-isocheck >/dev/null \
   || ! docker run -d --name challenge-isocheck-srv --network challenge-isocheck "$IMG" \
-    sh -c 'while :; do nc -l -p 9999; done' >/dev/null \
-  || ! docker run -d --name challenge-isocheck-c --network challenge-isocheck "$IMG" sleep infinity >/dev/null; then
+    nc -lk -p 9999 -e cat >/dev/null \
+  || ! docker run -d --name challenge-isocheck-c --network challenge-isocheck --dns 127.0.0.1 --dns-opt timeout:1 --dns-opt attempts:1 "$IMG" sleep infinity >/dev/null \
+  || ! docker run -d --name challenge-isocheck-ctl --network bridge "$IMG" sleep infinity >/dev/null; then
   echo "FAIL cannot start the challenge-isocheck containers"
   fail=1
   iso_ok=0
@@ -128,6 +155,7 @@ if [ "$iso_ok" = 1 ]; then
   else echo "FAIL instance network control: probe cannot reach a listener on its own network"; fail=1; iso_ok=0; fi
 fi
 if [ "$iso_ok" = 1 ]; then
+  # not timed like the egress checks below: Docker's own isolation may drop these before the instance rules reject them
   for svc in ctfd:8000 chall-manager:8080 ctfd-redis:6379 ctfd-db:3306 api:8000 app-db:5432 web:3000 registry:5000; do
     name=${svc%:*} port=${svc#*:}
     c=$(docker ps -q -f label=com.docker.compose.project=challsmith -f label=com.docker.compose.service="$name")
@@ -138,6 +166,211 @@ if [ "$iso_ok" = 1 ]; then
       else echo "ok   instance network blocked from $name $ip:$port"; fi
     done
   done
+fi
+
+# instance egress: what a container on a chal-* network may reach. Every "closed" has a control that is open
+# (the -ctl container or root on the host), else the check prints a note and is skipped.
+probe_reaches() { docker exec challenge-isocheck-c nc -z -w 3 "$1" "$2" >/dev/null 2>&1; }
+control_reaches() { docker exec challenge-isocheck-ctl nc -z -w 3 "$1" "$2" >/dev/null 2>&1; }
+
+# the rules reject, so a blocked probe fails at once; one that takes longer ran into its timeout (a drop or a hang)
+failed_fast() { # $1 = what was blocked, $2 = start time from date +%s%N
+  local ms=$(( ($(date +%s%N) - $2) / 1000000 ))
+  if [ "$ms" -le 2000 ]; then
+    echo "ok   $1 (${ms} ms)"
+  else
+    echo "FAIL $1 only after ${ms} ms, drop or hang instead of reject?"
+    fail=1
+  fi
+}
+
+instance_must_not_reach() { # $1 = label, $2 = host, $3 = port
+  local s0
+  s0=$(date +%s%N)
+  if probe_reaches "$2" "$3"; then
+    echo "FAIL instance reaches $1 $2:$3"
+    fail=1
+  else
+    failed_fast "instance blocked from $1 $2:$3" "$s0"
+  fi
+}
+
+instance_must_reach() { # $1 = label, $2 = host, $3 = port
+  if probe_reaches "$2" "$3"; then
+    echo "ok   instance reaches $1 $2:$3"
+  else
+    echo "FAIL instance cannot reach $1 $2:$3"
+    fail=1
+  fi
+}
+
+check_external() {
+  local ip
+  ip=$(getent ahostsv4 github.com | awk '{print $1; exit}')
+  if [ -z "$ip" ]; then
+    echo "note: the host cannot resolve github.com, external check skipped"
+    return
+  fi
+  if ! control_reaches "$ip" 443; then
+    echo "note: control container cannot reach github.com $ip:443, external check skipped"
+    return
+  fi
+  instance_must_not_reach github.com "$ip" 443
+}
+
+check_gateway_sshd() {
+  if [ -z "$iso_gw" ]; then
+    echo "note: no gateway address for challenge-isocheck, sshd check skipped"
+    return
+  fi
+  if ! open_as root "$iso_gw" 22; then
+    echo "note: root cannot reach $iso_gw:22 (no sshd on the host?), sshd check skipped"
+    return
+  fi
+  instance_must_not_reach "bridge gateway sshd" "$iso_gw" 22
+}
+
+free_port() {
+  local candidate
+  for _ in $(seq 20); do
+    candidate=$((20000 + RANDOM % 12000))
+    if ! ss -ltn "sport = :$candidate" | grep -q LISTEN; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# a reverse shell calls back to a port on the VM address, opened by root or by ops: both must stay reachable
+check_reverse_shell() {
+  local root_port ops_port
+  if [ -z "$hip" ]; then
+    echo "note: no global IPv4 address, reverse shell check skipped"
+    return
+  fi
+  if ! root_port=$(free_port); then
+    echo "FAIL no free port for the root listener"
+    fail=1
+    return
+  fi
+  python3 -m http.server "$root_port" --bind "$hip" --directory "$hdir" >/dev/null 2>&1 &
+  hpids="$hpids $!"
+  sleep 1
+  if ! ops_port=$(free_port); then
+    echo "FAIL no free port for the ops listener"
+    fail=1
+    return
+  fi
+  rs_ops_port=$ops_port
+  sudo -u ops python3 -m http.server "$ops_port" --bind "$hip" --directory "$hdir" >/dev/null 2>&1 &
+  sleep 1
+  for entry in "root:$root_port" "ops:$ops_port"; do
+    if open_as root "$hip" "${entry#*:}"; then
+      instance_must_reach "${entry%:*} listener" "$hip" "${entry#*:}"
+    else
+      echo "FAIL ${entry%:*} listener did not start on $hip:${entry#*:}, cannot test"
+      fail=1
+    fi
+  done
+}
+
+# nothing listens on these ports for the VM address or the gateway (they bind 127.0.0.1), so there is no control
+check_platform_ports() {
+  local host port
+  for host in "$hip" "$iso_gw"; do
+    [ -n "$host" ] || continue
+    for port in 8000 3000 5000; do
+      instance_must_not_reach "platform service" "$host" "$port"
+    done
+  done
+}
+
+resolves_in() { # $1 = container, $2 = name, $3 = optional DNS server to ask directly
+  timeout 5 docker exec "$1" nslookup "$2" ${3:+"$3"} 2>/dev/null | grep -q '^Name:'
+}
+
+dns_must_fail() { # $1 = label, $2 = optional DNS server
+  local s0
+  if ! resolves_in challenge-isocheck-ctl github.com ${2:+"$2"}; then
+    echo "note: control container cannot resolve github.com via $1, DNS check skipped"
+    return
+  fi
+  s0=$(date +%s%N)
+  if resolves_in challenge-isocheck-c github.com ${2:+"$2"}; then
+    echo "FAIL instance resolves github.com via $1"
+    fail=1
+  else
+    failed_fast "instance cannot resolve github.com via $1" "$s0"
+  fi
+}
+
+# challenge code resolves through the C library (musl), which waits for its timeout on a SERVFAIL
+# unless the resolver options cap it, so the lookup is timed like the other blocked probes
+libc_dns_must_fail() {
+  local s0
+  if ! timeout 5 docker exec challenge-isocheck-ctl getent ahosts github.com >/dev/null 2>&1; then
+    echo "note: control container cannot resolve github.com through the C library, DNS check skipped"
+    return
+  fi
+  s0=$(date +%s%N)
+  if timeout 5 docker exec challenge-isocheck-c getent ahosts github.com >/dev/null 2>&1; then
+    echo "FAIL instance resolves github.com through the C library"
+    fail=1
+  else
+    failed_fast "instance C library cannot resolve github.com via the built-in DNS" "$s0"
+  fi
+}
+
+check_dns() {
+  local nat_gw
+  # the built-in DNS must still answer for names on the probe's own network; the trailing dot stops
+  # busybox nslookup from trying only the name with the host's search domain appended
+  if resolves_in challenge-isocheck-c challenge-isocheck-srv.; then
+    echo "ok   instance DNS control: probe resolves challenge-isocheck-srv on its own network"
+    dns_must_fail "the built-in DNS"
+    libc_dns_must_fail
+  else
+    echo "FAIL instance DNS control: probe cannot resolve challenge-isocheck-srv on its own network"
+    fail=1
+  fi
+  nat_gw=$(ip -4 route show default | awk '{print $3; exit}')
+  if [ -z "$nat_gw" ]; then
+    echo "note: no default route, NAT gateway DNS check skipped"
+    return
+  fi
+  dns_must_fail "the NAT gateway $nat_gw" "$nat_gw"
+}
+
+# only the pools install.sh sets hand out /24s (Docker's defaults are /16s in 172.17-172.31, then /20s in 192.168)
+check_address_pool() {
+  local subnet
+  subnet=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' challenge-isocheck)
+  case $subnet in
+    172.1[6-9].*/24 | 172.2[0-9].*/24 | 172.3[01].*/24)
+      echo "ok   instance network subnet $subnet is a /24 in 172.16.0.0/12, from the address pools"
+      ;;
+    *)
+      echo "FAIL instance network subnet $subnet is not a /24 in 172.16.0.0/12, the address pools are not in effect"
+      fail=1
+      ;;
+  esac
+}
+
+if [ "$iso_ok" = 1 ]; then
+  iso_gw=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' challenge-isocheck)
+  if ! docker exec challenge-isocheck-ctl true 2>/dev/null; then
+    echo "FAIL control container is not running"
+    fail=1
+  else
+    check_external
+    check_gateway_sshd
+    check_reverse_shell
+    check_platform_ports
+    check_dns
+  fi
+  # ops vs a chal-* container IP is covered by check_published_port below: Docker drops host connections to unpublished ports, so root could not serve as the control here
+  check_address_pool
 fi
 
 # instances whose container port is 3000 or 5000: the firewall matches the port as dialed (the published one),
@@ -176,6 +409,33 @@ elif [ -z "$hip" ]; then
   echo "note: no global IPv4 address, 3000/5000 instance check skipped"
 fi
 
+# a challenge instance must sit only on chal-* networks, the ones the instance firewall matches,
+# and ask 127.0.0.1 for outside names like the scenarios set it, so those lookups fail
+check_instance_network() { # $1 = container name
+  local net bridge dns dnsopts
+  for net in $(docker inspect -f '{{range $name, $endpoint := .NetworkSettings.Networks}}{{$name}} {{end}}' "$1"); do
+    bridge=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$net")
+    case $bridge in
+      chal-*) echo "ok   instance $1 network $net has bridge $bridge" ;;
+      *) echo "FAIL instance $1 network $net has no chal- bridge name${bridge:+ ($bridge)}"; fail=1 ;;
+    esac
+  done
+  dnsopts=$(docker inspect -f '{{.HostConfig.DnsOptions}}' "$1")
+  dns=$(docker inspect -f '{{.HostConfig.Dns}}' "$1")
+  if [ "$dns" = "[127.0.0.1]" ]; then
+    echo "ok   instance $1 DNS $dns"
+  else
+    echo "FAIL instance $1 DNS $dns, want [127.0.0.1]"
+    fail=1
+  fi
+  if [ "$dnsopts" = "[timeout:1 attempts:1]" ]; then
+    echo "ok   instance $1 DNS options $dnsopts"
+  else
+    echo "FAIL instance $1 DNS options $dnsopts, want [timeout:1 attempts:1]"
+    fail=1
+  fi
+}
+
 # challenge instances: containers outside the compose project; published port open, container IP closed
 n=0
 for c in $(docker ps -q); do
@@ -183,6 +443,11 @@ for c in $(docker ps -q); do
   if [ "$project" = challsmith ]; then
     continue
   fi
+  name=$(docker inspect -f '{{.Name}}' "$c")
+  case $name in
+    /challenge-isocheck-*) ;; # this script's own probes; -ctl sits on the default bridge on purpose
+    /challenge-*) check_instance_network "${name#/}" ;;
+  esac
   while read -r cport _ host; do  # "80/tcp -> 127.0.0.1:32781"
     bind=${host%:*}
     port=${host##*:}

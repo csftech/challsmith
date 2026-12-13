@@ -44,8 +44,8 @@ build() { # template service -> image name; the context is a copy with the templ
 }
 run() { # name image [extra docker args]
   n=$1; i=$2; shift 2
-  # the proxy variables mirror infra/scenarios/internal/scenario/env.go
-  docker run -d --label "cs-smoke=$sfx" --name "$n" --network "$net" \
+  # the proxy variables mirror infra/scenarios/internal/scenario/env.go, the DNS mirrors ContainerDNS in instance_network.go
+  docker run -d --label "cs-smoke=$sfx" --name "$n" --network "$net" --dns 127.0.0.1 --dns-opt timeout:1 --dns-opt attempts:1 \
     -e HTTP_PROXY= -e HTTPS_PROXY= -e ALL_PROXY= -e http_proxy= -e https_proxy= -e all_proxy= \
     -e NO_PROXY='*' -e no_proxy='*' "$@" "$i" >/dev/null
 }

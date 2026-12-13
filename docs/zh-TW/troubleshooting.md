@@ -31,6 +31,24 @@ docker inspect -f '{{json .State.Health}}' <container>
 
 第一個指令用來找出 container，第二個會顯示它的健康狀態與最近幾次檢查的輸出。
 
+## Docker 起不來
+
+instance 防火牆的規則表沒有載入時，Docker 不會啟動。請檢查：
+
+```
+systemctl status challsmith-instance-firewall
+sudo nft list table inet challsmith_instances
+```
+
+重新執行 `sudo ./install.sh` 可以再安裝服務與規則。
+
+Docker 只在啟動時檢查規則表，在它執行期間，`nft flush ruleset`、`nft delete table inet challsmith_instances`，或是用 Ubuntu 預設的 `/etc/nftables.conf`（開頭就是 `flush ruleset`）啟動或重新啟動 `nftables.service`，都會刪掉規則表，執行中的 instance 就不再受限制。清空整個規則集也會刪掉 Docker 自己的規則與 `ops` 防火牆，所以請不要以預設設定啟用或啟動 `nftables.service`。要恢復規則，請執行下面的指令，再用 `sudo tests/ops-isolation.sh` 確認結果：
+
+- 只有 challsmith 的規則表（`inet challsmith_instances`、`inet challsmith_ops`）不見時，執行 `sudo systemctl restart challsmith-instance-firewall challsmith-ops-firewall`。規則表不見的期間，instance 或 `ops` 開的連線，在規則表重新載入時會被切斷。
+- 清空整個規則集或啟動過 `nftables.service` 之後，先執行上面的指令，再執行 `sudo systemctl restart docker`，這會重設執行中的 instance。
+
+題目需要外網是設計上不支援的情況（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)）。
+
 ## 已知限制
 
 1. instance 不會在 VM 重開機或 Docker 重新啟動後保留，這是刻意的設計。Docker 可能替重新啟動的 container 分配新的對外 port，CTFd 就會顯示失效的連線網址。

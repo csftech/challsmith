@@ -3,6 +3,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -45,6 +46,13 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 		return err
 	}
 
+	net, err := scenario.NewInstanceNetwork(req.Ctx, req.Config.Identity, opts...)
+	if err != nil {
+		return err
+	}
+
+	// The container name is fixed, hence delete first when it is replaced.
+	copts := append(slices.Clone(opts), pulumi.DeleteBeforeReplace(true))
 	c, err := docker.NewContainer(req.Ctx, "container", &docker.ContainerArgs{
 		Name: pulumi.String("challenge-" + req.Config.Identity),
 		// The image tag, not the id in the state: a republish re-pushes the image under the same tag
@@ -55,12 +63,17 @@ func deploy(req *sdk.Request, resp *sdk.Response, opts ...pulumi.ResourceOption)
 		Cpus:    pulumi.String(strconv.FormatFloat(cfg.CPUs, 'f', -1, 64)),
 		Restart: pulumi.String("no"),
 		Rm:      pulumi.Bool(false),
+		Dns:     scenario.ContainerDNS(),
+		DnsOpts: scenario.ContainerDNSOptions(),
+		NetworksAdvanced: docker.ContainerNetworksAdvancedArray{&docker.ContainerNetworksAdvancedArgs{
+			Name: net.Name,
+		}},
 		Ports: docker.ContainerPortArray{&docker.ContainerPortArgs{
 			Internal: pulumi.Int(cfg.Port),
 			Ip:       pulumi.String(network.Listen),
 			Protocol: pulumi.String("tcp"),
 		}},
-	}, opts...)
+	}, copts...)
 	if err != nil {
 		return err
 	}

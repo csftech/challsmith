@@ -23,12 +23,14 @@ Change the listen address on the settings page (see [The settings page](authorin
 The VM itself can reach the container networks, so `ops` is confined by an nftables table `inet challsmith_ops` (`/etc/challsmith/ops-firewall.nft`, loaded at boot by `challsmith-ops-firewall.service`).
 
 - Egress is default-deny for `ops` (only sockets owned by `ops`; other users are unaffected) except loopback.
-- It rejects all `ops` traffic into the Docker bridges (`docker0`, `br-*`, including the per-instance networks) and to the registry port 5000 and the web app port 3000 on every local address, then allows the rest of loopback and rejects everything else.
+- It allows replies on connections that others opened to `ops` (see the reverse shell item below), rejects the connections `ops` opens into the Docker bridges (`docker0`, `br-*` for the compose network, `chal-*` for the instance networks) and to the registry port 5000 and the web app port 3000 on every local address, then allows the rest of loopback and rejects everything else.
 - The 3000/5000 rule matches the port `ops` dialed (`ct original proto-dst`), not the translated one, so an instance whose container port is 3000 or 5000 stays reachable on its published port, while a direct connection to 3000 or 5000 is still rejected.
-- Docker translates a connection to the VM's own address and a published port before this filter runs, but the filter still sees it as loopback traffic, so the `br-*` rules do not match it and the rule must use the port as dialed.
+- Docker translates a connection to the VM's own address and a published port before this filter runs, but the filter still sees it as loopback traffic, so the bridge rules do not match it and the rule must use the port as dialed.
 - `ops` still reaches CTFd on 127.0.0.1:8000, the instance ports (127.0.0.1 through Docker's root-owned port proxy, the VM's own address through Docker's address translation), and local listeners such as Burp's proxy.
 - Without this, `ops` could call the unauthenticated chall-manager API and read every instance flag, read the CTFd sessions in redis, or push a scenario to the registry that chall-manager would run with `docker.sock`.
 - The default deny also stops software telemetry and update checks (Burp, Firefox). DNS lookups still resolve through the local stub (127.0.0.53, run by another user), so `ops` can resolve names but not connect.
+- `ops` may answer connections that instances open, and only those: the exception covers replies that leave through a `chal-*` instance bridge (`ct direction reply ct state established,related`), so a listener such as `nc -lvnp 4444` run by the trainee on the VM receives reverse shells from instances. `ops` still cannot open new connections to containers, and the `chal-*` instance bridges stay in the reject list for connections `ops` starts. Local clients on loopback (127.0.0.1, `::1`, and the VM's own addresses dialed from inside the VM) still get answers from an `ops` listener on any port except 3000, 5000 and 8000. What `ops` can no longer do is answer hosts outside the VM, such as the NAT segment, or containers on `docker0` and `br-*`. It cannot serve on 3000, 5000 or 8000 on `::1` (compose publishes those ports on 127.0.0.1 only, so a fake web app, registry or CTFd there would catch clients that try `::1` for `localhost`). `ops` still uses CTFd on 8000 as a client.
+- A reverse shell must target the VM's address on the NAT segment (the 192.168.x.y that `ip addr` shows) or the trainee's computer on that segment, not a 172.x bridge gateway (see [The instance firewall](#the-instance-firewall)).
 - Consequence: `ops` has no internet access from the VM (no web browsing, no Burp BApp Store or updates, no Firefox add-ons), and the company intranet is unreachable too.
 
 The firewall fails closed: `challsmith-ops-firewall.service` expires the `ops` account before loading the rules and unlocks it only after they loaded, so `ops` cannot log in if the load fails (`aps` is not affected).
@@ -36,6 +38,36 @@ The firewall fails closed: `challsmith-ops-firewall.service` expires the `ops` a
 Docker keeps the per-instance `challenge-*` networks apart from the compose network; `tests/ops-isolation.sh` verifies it (see [Tests](development.md#tests)).
 
 The firewall relies on Docker's userland proxy (the default). With `"userland-proxy": false` in `daemon.json`, loopback traffic to published ports is routed into the bridges and `ops` loses CTFd too, so keep the default.
+
+## The instance firewall
+
+Every challenge instance gets its own Docker network, and its bridge interface is named `chal-` plus 10 hex characters derived from the instance identity (single-container challenges no longer use Docker's default bridge). The nftables table `inet challsmith_instances` (`/etc/challsmith/instance-firewall.nft`, loaded by `challsmith-instance-firewall.service` before Docker) matches only traffic coming from `chal-*` bridges, so builds and the platform containers are not affected.
+
+Allowed:
+
+- replies to connections made into the instance (players). Only reply packets pass this rule, so the instance's own packets meet the destination rules every time, and a connection it opened while the table was missing is cut when the table is loaded again;
+- traffic inside one instance (for example php to `db`);
+- any destination in 192.168.0.0/16: the VM's own NAT address, the trainee's computer, other VMs on that segment, the NAT gateway, and the other 192.168 networks behind it.
+
+Blocked:
+
+- packets whose source address does not belong to the instance network (a reverse-path check, so a forged source address never leaves);
+- the internet and every other private range. The company proxy and Nexus are in 10.0.0.0/8, so instances cannot reach them either;
+- the host through the bridge gateway addresses (for example sshd on `172.x.0.1`);
+- the host's TCP ports 8000, 3000 and 5000 (CTFd, the web app and the registry, which listen on 127.0.0.1 only anyway);
+- other Docker networks;
+- port 53, which includes direct DNS queries to the NAT gateway;
+- all IPv6.
+
+Because the VM's own NAT address is inside 192.168.0.0/16, an instance can still reach services that listen on every address of the VM, such as sshd. The same holds for the ports that other instances publish: Docker keeps instance networks apart, but `<the VM's NAT address>:<published port>` of another instance is reachable.
+
+Outside DNS is stopped in a second way. Docker's embedded DNS sends its upstream queries from the host, where the firewall cannot see them, so every instance container runs with Docker `dns` set to `127.0.0.1`, with the resolver options `timeout:1 attempts:1`. Outside names then fail within about a second (without the options the C library resolver would wait 5 s), while service names inside the instance (for example `db`) still resolve.
+
+Docker does not start without the table: a drop-in for `docker.service` refuses to start Docker unless the table is loaded, so after a boot or a Docker restart no instance runs without the rules. Reloading the rules never restarts Docker. The drop-in checks only when Docker starts, though. While Docker runs, `nft flush ruleset`, `nft delete table inet challsmith_instances`, or a start or restart of `nftables.service` with Ubuntu's default `/etc/nftables.conf` (it starts with `flush ruleset`) removes the table, and running instances are unrestricted until it is loaded again. A full flush also removes Docker's own rules and the `ops` firewall. Do not enable or start `nftables.service` with its default configuration. [Docker does not start](troubleshooting.md#docker-does-not-start) shows how to restore the rules.
+
+Docker's default address pools are set to 172.16.0.0/12 in /24s (`install.sh` writes them into `/etc/docker/daemon.json` and keeps other settings), so an instance network never lands inside 192.168.0.0/16. Otherwise the allow rule would also allow traffic to the gateway and to other Docker networks. Upgrading to this version restarts Docker once because of this setting, so running instances are reset as after a reboot.
+
+Check it with `sudo tests/ops-isolation.sh` (see [The ops isolation check](development.md#the-ops-isolation-check)).
 
 ## Web app login
 
@@ -54,7 +86,7 @@ The cleanup deletes the file, so a later build needs the file back and `sudo ./i
 
 ## Company proxy in challenge builds
 
-Publishing gives the company proxy settings to the challenge build steps that mount the proxy secrets, and those steps can reach the internet through the proxy (see [Using the company proxy in your own Dockerfile](authoring.md#using-the-company-proxy-in-your-own-dockerfile)). With `GIT_SSL_NO_VERIFY=true`, git in those steps also skips TLS checks. The secrets only hand over the settings: nothing on the build network stops a step from using a proxy whose address it knows. Challenge content reaches a build from the web app admin directly and, through Git sync and backup imports, from whoever controls those sources. Git sync and backup imports also change Dockerfiles and `composer.json`, so content the admin did not write can use the proxy during a build. A proxy URL that carries a login is never given to challenge builds: the `https_proxy` secret is empty and the publish log says so, so no build can read the login. Builds only ever get a login-free proxy, so what such a step can do is reach the internet through it. The publish log still masks proxy passwords in any other output. Running challenge containers still never get the proxy.
+Publishing gives the company proxy settings to the challenge build steps that mount the proxy secrets, and those steps can reach the internet through the proxy (see [Using the company proxy in your own Dockerfile](authoring.md#using-the-company-proxy-in-your-own-dockerfile)). With `GIT_SSL_NO_VERIFY=true`, git in those steps also skips TLS checks. The secrets only hand over the settings: nothing on the build network stops a step from using a proxy whose address it knows. Challenge content reaches a build from the web app admin directly and, through Git sync and backup imports, from whoever controls those sources. Git sync and backup imports also change Dockerfiles and `composer.json`, so content the admin did not write can use the proxy during a build. A proxy URL that carries a login is never given to challenge builds: the `https_proxy` secret is empty and the publish log says so, so no build can read the login. Builds only ever get a login-free proxy, so what such a step can do is reach the internet through it. The publish log still masks proxy passwords in any other output. Running challenge containers still never get the proxy, and they cannot reach it (see [The instance firewall](#the-instance-firewall)).
 
 ## Before exporting the VM
 

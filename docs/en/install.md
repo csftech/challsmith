@@ -21,12 +21,13 @@ You also need Docker Engine 27 or newer. The installer installs Docker and stops
 2. Run `sudo ./install.sh`. It is safe to re-run. It does the following:
    - installs Docker and writes the Docker daemon proxy settings;
    - creates the users `aps` (docker group) and `ops` (an existing `ops` is removed from the docker, sudo, adm and lxd groups);
-   - installs the `ops` firewall;
+   - installs the `ops` firewall and the instance firewall, and sets Docker's address pools to 172.16.0.0/12 in /24s in `/etc/docker/daemon.json` (see [The instance firewall](security.md#the-instance-firewall));
    - copies the repository to `/opt/challsmith` (`frontend/` and `backend/` are mirrored exactly, so files removed from the repository are removed there too);
    - starts the compose project and has the api build and push the scenarios;
    - installs the latest Burp Suite Desktop from PortSwigger. A re-run updates it when PortSwigger has released a newer version and otherwise skips the download.
 
    PortSwigger sends no checksum with the download, so the installer is not verified. On first launch Burp asks whether to use Professional or Community; trainees choose Community (no licence needed).
+   Upgrading from a version without the instance firewall restarts Docker once because of the address pools, so running instances are reset as after a reboot. The challenges stay published, so players only start new instances from CTFd. An instance started while the install runs, before the new scenarios are pushed, would keep the old, unrestricted network: when the install finds one after the push, it resets every instance again and says so.
 3. Set the passwords: `sudo passwd aps` and `sudo passwd ops`.
 4. Open `http://127.0.0.1:8000` and log in to CTFd with the admin account (see step 1 for the password). The web app is at `http://127.0.0.1:3000`, with `WEB_ADMIN_USER` and `WEB_ADMIN_PASSWORD`.
 
@@ -53,14 +54,14 @@ Edits made to the home page in the CTFd admin UI are overwritten at the next ins
 `sudo ./uninstall.sh` removes challsmith from the VM. It lists what it will remove and asks you to type `yes` (`--yes` skips the question). It removes:
 
 - every Docker container, image and network and the build cache (all of Docker, not only challsmith's, so do not run it where Docker is shared with other work);
-- the challsmith systemd units and the `ops` firewall;
+- the challsmith systemd units, the `ops` firewall and the instance firewall (the unit, the Docker drop-in and the `inet challsmith_instances` table);
 - `/etc/challsmith` (including the Nexus login) and `/opt/challsmith`.
 
 What it keeps:
 
 - The Docker volumes (challenges, CTFd users and solves, the registry with the scenarios and challenge images), together with `/opt/challsmith/challsmith.env`, whose generated passwords match them.
   A later `sudo ./install.sh` comes back with the same data (put `nexus.credentials` back first if you use Nexus).
-- Docker itself, the proxy settings, Burp Suite and the users `aps` and `ops`. The script lists everything it kept at the end.
+- Docker itself, the proxy settings and the address pools in `/etc/docker/daemon.json`, Burp Suite and the users `aps` and `ops`. The script lists everything it kept at the end.
 
 `--volumes` removes every Docker volume and that `challsmith.env` as well, which cannot be undone.
 
@@ -85,7 +86,7 @@ They come from Nexus when it is configured (see [Nexus package sources](#nexus-p
 |---|---|
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release download of the Pulumi plugin, the Burp Suite download, the `git clone` of the CTFd plugin, the web app's Git sync and the proxy secrets of challenge builds. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
 
-The proxy is never passed to the stack's service containers or to challenge containers (compose sets every proxy variable to empty, and the scenarios set them to empty in challenge containers with `NO_PROXY` and `no_proxy` set to `*`, because some clients, such as mongosh, treat an empty `ALL_PROXY` as a proxy), so challenge containers are never given the proxy settings. The instance networks do not filter traffic, though, so a challenge that knows the proxy's address can still connect to it. What stops a challenge from using the proxy is the proxy's own login.
+The proxy is never passed to the stack's service containers or to challenge containers (compose sets every proxy variable to empty, and the scenarios set them to empty in challenge containers with `NO_PROXY` and `no_proxy` set to `*`, because some clients, such as mongosh, treat an empty `ALL_PROXY` as a proxy), so challenge containers are never given the proxy settings. Challenge containers can only reach 192.168.0.0/16 (see [The instance firewall](security.md#the-instance-firewall)), so they cannot connect to the company proxy, which sits in another private range. `install.sh` warns (host name only) when the host of `HTTP_PROXY`, `HTTPS_PROXY` or a `NEXUS_*` URL resolves inside 192.168.0.0/16, because instances could reach it.
 
 ### Scenario builds
 

@@ -18,7 +18,7 @@
 
 按鈕重新建置的是 api image 內的 scenario 原始碼，所以修改 `infra/scenarios` 之後要重新執行 `sudo ./install.sh`。
 
-- `registry:5000/challsmith/scenarios/single:v1` 啟動單一 container。
+- `registry:5000/challsmith/scenarios/single:v1` 在每個 instance 專屬的 Docker network 上啟動單一 container。
 - `registry:5000/challsmith/scenarios/multi:v1` 在每個 instance 專屬的 Docker network 上啟動多個 container，其中一個是入口服務。
 
 ## 測試
@@ -48,12 +48,23 @@ tests/e2e/run.sh
 
 `ops` 隔離檢查以 root 執行，遇到下列任一情況就會失敗：
 
-- `ops` 連得到任何服務的 container、有對外 port 的 instance 的 container（防火牆的 `br-*` 規則涵蓋所有 container 網路，但腳本只檢查有對外 port 的 container）、chall-manager、registry，或是 127.0.0.1:3000 的 web app。
+- `ops` 連得到任何服務的 container、有對外 port 的 instance 的 container（防火牆對 `docker0`、`br-*` 與 `chal-*` 的規則涵蓋所有 container 網路，但腳本只檢查有對外 port 的 container）、chall-manager、registry，或是 127.0.0.1:3000 的 web app。
 - `aps` 連不到 web app。
 - 暫時的 `challenge-isocheck` 網路上的 container 連得到任何平台服務。
 - `ops` 連不到 CTFd 與 instance 的對外 port。
 
-綁在 `0.0.0.0` 的 instance 會分別用 127.0.0.1 與 VM IP 檢查，綁在其他位址的就用它自己的位址檢查。
+暫時的網路使用 `chal-` 開頭的 bridge 名稱，所以 instance 防火牆會套用在它上面。每一項「被擋」的檢查都有一個必須連得到的對照，只有平台的 port 例外，因為它們只開在 127.0.0.1，其他位址上沒有可以連的對照。規則會直接拒絕連線，所以被擋的探測必須在 2 秒內失敗，等到逾時才失敗代表封包被丟棄或卡住，同樣算失敗。檢查項目如下：
+
+- 外網位址的 443 port 被擋。
+- bridge 閘道上的 sshd 被擋。
+- reverse shell 連得到 VM 在 NAT 位址上由 root 與 `ops` 開的監聽 port。
+- 平台的 port（8000、3000、5000）被擋。
+- 外部 DNS 不論經由 Docker 內建的 DNS 或直接問 NAT 閘道都查不到，但檢查用的 container 仍查得到同一個網路上的 container 名稱。
+- 檢查用網路的網段是 172.16.0.0/12 裡的一個 /24，只有 `install.sh` 設定的位址池會切出 /24。
+- `ops` 仍然連不到 `chal-*` container 的 IP（由對外 port 的檢查涵蓋）。
+- `ops` 不能在 `[::1]` 的 3000、5000 與 8000 提供服務：檢查會在每個 port 啟動一個 `ops` 的監聽，用 `ss` 確認它在監聽，再要求 root 的連線必須失敗。
+
+綁在 `0.0.0.0` 的 instance 會分別用 127.0.0.1 與 VM IP 檢查，綁在其他位址的就用它自己的位址檢查。每個執行中的題目 instance 也必須只接在 `chal-*` 網路上，而且 Docker 的 `dns` 設定是 `127.0.0.1`、解析器選項是 `timeout:1 attempts:1`。檢查也會計時一次經 C 函式庫解析器的查詢，必須在 2 秒內失敗。
 
 另外還會啟動兩個暫時的一般 container（不是 chall-manager 的 instance），container port 分別是 3000 與 5000，確認 `ops` 經由 VM IP 連得到，而 container IP 仍然連不到。VM 沒有全域 IPv4 位址時，會略過 VM IP 的檢查：
 
