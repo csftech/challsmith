@@ -161,6 +161,11 @@ if [ -f "$SRC/nexus.credentials" ]; then
   echo "Nexus credentials are now stored only in $CREDS (the repository copy was deleted)."
 fi
 
+# 5e. Firefox policy: starting an instance creates Docker networks, which Firefox takes for a network change; it then
+# closes requests that get no data for 5 s and cuts CTFd's launch request (see infra/firefox/firefox_policy.py)
+install -d -m 755 /etc/firefox/policies
+firefox_policy="$(python3 "$SRC/infra/firefox/firefox_policy.py" /etc/firefox/policies/policies.json)" || exit 1
+
 # 6. copy repo
 install -d -o aps -g aps -m 750 "$DEST"
 OLD_ENV=/dev/null; [ ! -f "$ENVF" ] || { OLD_ENV="$(mktemp)"; cp "$ENVF" "$OLD_ENV"; }
@@ -363,3 +368,4 @@ MSG
 for k in WEB_ADMIN_PASSWORD CTFD_ADMIN_PASSWORD; do
   case "$NEW_SECRETS" in *" $k "*) echo "Generated $k: $(sed -n "s/^$k=//p" "$ENVF" | head -n1)" ;; esac
 done
+[ "$firefox_policy" != changed ] || echo "Restart Firefox if it is open: the new Firefox policy applies from its next start."

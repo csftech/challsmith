@@ -31,6 +31,14 @@ docker inspect -f '{{json .State.Health}}' <container>
 
 The first command finds the container. The second shows its health status and the output of the last checks.
 
+## The link appears only after a reload
+
+After Launch the challenge the button shows Waiting..., then turns into Launch an instance without a link, and the browser console shows `TypeError: NetworkError when attempting to fetch resource.` Reloading the page once the instance is up shows the link.
+
+Firefox on the VM does this. Starting an instance creates Docker networks on the VM, Firefox takes that for a change of network and closes every request that then gets no data for 5 seconds. The launch request gets no data until the instance is up, so it is cut whenever the start needs more than 5 seconds after the networks appear: on a slow VM, or while the link waits for a healthy container. The instance is created all the same.
+
+`sudo ./install.sh` turns this detection off with a Firefox policy: `network.notify.changed` is false in `/etc/firefox/policies/policies.json`. Restart Firefox afterwards; `about:policies` lists the policy once it is active. Chromium is not affected.
+
 ## Docker does not start
 
 Docker does not start unless the instance firewall's table is loaded. Check:

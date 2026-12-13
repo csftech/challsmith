@@ -22,6 +22,7 @@ You also need Docker Engine 27 or newer. The installer installs Docker and stops
    - installs Docker and writes the Docker daemon proxy settings;
    - creates the users `aps` (docker group) and `ops` (an existing `ops` is removed from the docker, sudo, adm and lxd groups);
    - installs the `ops` firewall and the instance firewall, and sets Docker's address pools to 172.16.0.0/12 in /24s in `/etc/docker/daemon.json` (see [The instance firewall](security.md#the-instance-firewall));
+   - sets the Firefox preference `network.notify.changed` to false in `/etc/firefox/policies/policies.json` and keeps the other policies in that file: starting an instance changes the VM's network, and Firefox would cut the launch request (see [The link appears only after a reload](troubleshooting.md#the-link-appears-only-after-a-reload));
    - copies the repository to `/opt/challsmith` (`frontend/` and `backend/` are mirrored exactly, so files removed from the repository are removed there too);
    - starts the compose project and has the api build and push the scenarios;
    - installs the latest Burp Suite Desktop from PortSwigger. A re-run updates it when PortSwigger has released a newer version and otherwise skips the download.
@@ -61,7 +62,7 @@ What it keeps:
 
 - The Docker volumes (challenges, CTFd users and solves, the registry with the scenarios and challenge images), together with `/opt/challsmith/challsmith.env`, whose generated passwords match them.
   A later `sudo ./install.sh` comes back with the same data (put `nexus.credentials` back first if you use Nexus). The listen address and the wait limit on the settings page are stored in `/etc/challsmith`, so after the reinstall they are back at their defaults, `0.0.0.0` and 30 seconds. Set them again if you had changed them (see [The settings page](authoring.md#the-settings-page)).
-- Docker itself, the proxy settings and the address pools in `/etc/docker/daemon.json`, Burp Suite and the users `aps` and `ops`. The script lists everything it kept at the end.
+- Docker itself, the proxy settings and the address pools in `/etc/docker/daemon.json`, Burp Suite, the Firefox policy and the users `aps` and `ops`. The script lists everything it kept at the end.
 
 `--volumes` removes every Docker volume and that `challsmith.env` as well, which cannot be undone.
 

@@ -72,7 +72,8 @@ if [ "$VOLUMES" -eq 0 ]; then
 fi
 echo "  - Docker Engine, compose and buildx (packages)"
 for f in /etc/systemd/system/docker.service.d/http-proxy.conf /etc/docker/daemon.json /etc/docker/daemon.json.bak \
-  /etc/apt/apt.conf.d/90challsmith-proxy /opt/BurpSuite /usr/share/applications/burpsuite.desktop; do
+  /etc/apt/apt.conf.d/90challsmith-proxy /opt/BurpSuite /usr/share/applications/burpsuite.desktop \
+  /etc/firefox/policies/policies.json; do
   [ ! -e "$f" ] || echo "  - $f"
 done
 echo "  - the packages the installer added: curl gettext-base rsync openssl python3 nftables"
