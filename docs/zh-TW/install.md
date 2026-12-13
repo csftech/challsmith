@@ -56,7 +56,7 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 會保留的項目有：
 
-- Docker volume（題目、CTFd 的使用者與解題紀錄、存放 scenario 與題目 image 的 registry），以及 `/opt/challsmith/challsmith.env`，因為裡面自動產生的密碼要跟這些資料對得上。之後再執行 `sudo ./install.sh` 就能接回原本的資料（有使用 Nexus 的話，請先放回 `nexus.credentials`）。
+- Docker volume（題目、CTFd 的使用者與解題紀錄、存放 scenario 與題目 image 的 registry），以及 `/opt/challsmith/challsmith.env`，因為裡面自動產生的密碼要跟這些資料對得上。之後再執行 `sudo ./install.sh` 就能接回原本的資料（有使用 Nexus 的話，請先放回 `nexus.credentials`）。設定頁的監聽位址與等候上限存放在 `/etc/challsmith`，重裝後會回到預設值 `0.0.0.0` 與 30 秒，改過的話請重新設定（見[設定頁](authoring.md#設定頁)）。
 - Docker 本身、proxy 設定、`/etc/docker/daemon.json` 裡的位址池、Burp Suite 與使用者 `aps`、`ops`。腳本最後會列出所有保留的項目。
 
 加上 `--volumes` 會連所有 Docker volume 與那份 `challsmith.env` 一起刪除，而且無法復原。
