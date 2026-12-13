@@ -1,8 +1,10 @@
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 
+from app.main import app
 from app.models import PublishBatchItem, PublishRun
-from app.repositories import challenge_repository, publish_batch_repository, publish_run_repository
+from app.repositories import challenge_repository, publish_batch_repository, publish_run_repository, setting_repository
 from app.services import challenge_service, cleanup_service, publish_batch_service, publish_service
 from app.services.errors import BadRequest, Conflict, NotFound
 from test_publish import FakeCtfd, FakeDocker, factory
@@ -255,3 +257,87 @@ def test_an_unexpected_error_fails_the_item_and_the_batch_goes_on(db, monkeypatc
     assert items(db) == [("a", "failed", "error"), ("b", "succeeded", None)]
     batch = latest(db)
     assert batch["status"] == "finished" and "bug" not in str(batch)
+
+
+class CancelDuringBuild(FakeDocker):
+    """Cancels the batch from another session while its first build runs, and notes the statuses that left."""
+
+    def __init__(self, batch_id):
+        super().__init__()
+        self.batch_id, self.seen = batch_id, None
+
+    def build(self, context_dir, tag, log, secrets=None, proxy_env=None):
+        if self.seen is None:
+            with factory() as other:
+                publish_batch_service.cancel(other, self.batch_id)
+                self.seen = [i["status"] for i in publish_batch_service.latest(other)["items"]]
+        super().build(context_dir, tag, log, secrets, proxy_env)
+
+
+def test_cancel_marks_waiting_items_at_once_and_lets_the_running_one_finish(db):
+    seed(db, "a", "b", "c")
+    batch_id = publish_batch_service.create_batch(db, ["a", "b", "c"])
+    docker = CancelDuringBuild(batch_id)
+    publish_batch_service.run_batch(factory, batch_id, docker, FakeCtfd())
+    assert docker.seen == ["running", "cancelled", "cancelled"]
+    assert items(db) == [("a", "succeeded", None), ("b", "cancelled", None), ("c", "cancelled", None)]
+    assert (latest(db)["status"], latest(db)["cancel_requested"]) == ("cancelled", True)
+
+
+def test_cancel_during_the_last_item_still_ends_cancelled(db):
+    seed(db, "a")
+    batch_id = publish_batch_service.create_batch(db, ["a"])
+    publish_batch_service.run_batch(factory, batch_id, CancelDuringBuild(batch_id), FakeCtfd())
+    assert items(db) == [("a", "succeeded", None)]
+    assert latest(db)["status"] == "cancelled"
+
+
+def test_cancel_after_the_end_changes_nothing(db):
+    seed(db, "a")
+    batch_id = run(db, ["a"])
+    publish_batch_service.cancel(db, batch_id)
+    assert (latest(db)["status"], latest(db)["cancel_requested"]) == ("finished", False)
+    with pytest.raises(NotFound) as e:
+        publish_batch_service.cancel(db, batch_id + 1)
+    assert e.value.code == "publish_batch_not_found"
+
+
+def test_cancel_while_waiting_for_a_single_publish(db, monkeypatch):
+    seed(db, "a", "b")
+    publish_service.start_run(db, "a")  # a single publish that never ends in this test
+    batch_id = publish_batch_service.create_batch(db, ["a", "b"])
+    waits = []
+
+    def cancel_instead_of_waiting():
+        waits.append(1)
+        assert len(waits) < 5, "the wait loop ignores the cancel"
+        with factory() as other:
+            publish_batch_service.cancel(other, batch_id)
+
+    monkeypatch.setattr(publish_batch_service, "_wait", cancel_instead_of_waiting)
+    publish_batch_service.run_batch(factory, batch_id, FakeDocker(), FakeCtfd())
+    assert items(db) == [("a", "cancelled", None), ("b", "cancelled", None)]
+    assert latest(db)["status"] == "cancelled"
+
+
+def test_cleanup_and_rebuild_refused_between_two_items(db):
+    seed(db, "a")
+    publish_batch_service.create_batch(db, ["a"])  # running with no publish run: the gap between two items
+    with pytest.raises(Conflict) as e:
+        cleanup_service.begin(db)  # the cleanup and the scenario rebuild both start here
+    assert e.value.code == "publish_running"
+    assert setting_repository.get(db, cleanup_service.MARK) is None
+    with pytest.raises(Conflict):
+        cleanup_service.refuse_if_publishing(db)  # the image list the Cleanup page loads first
+
+
+def test_startup_interrupts_a_running_batch(db):
+    seed(db, "a", "b")
+    batch_id = publish_batch_service.create_batch(db, ["a", "b"])
+    first = publish_batch_repository.next_waiting(db, batch_id)
+    publish_batch_repository.set_item(db, first.id, "running")
+    db.commit()
+    with TestClient(app):
+        pass
+    assert items(db) == [("a", "failed", "interrupted"), ("b", "cancelled", None)]
+    assert latest(db)["status"] == "interrupted"

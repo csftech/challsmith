@@ -56,3 +56,31 @@ def set_run(db: Session, item_id: int, run_id: int) -> None:
 def end(db: Session, batch: PublishBatch, status: str) -> None:
     batch.status = status
     batch.finished_at = func.now()
+
+
+def cancel_waiting(db: Session, batch_id: int) -> None:
+    db.execute(
+        update(PublishBatchItem)
+        .where(PublishBatchItem.batch_id == batch_id, PublishBatchItem.status == "waiting")
+        .values(status="cancelled")
+    )
+
+
+def interrupt_running(db: Session) -> None:
+    running_batches = select(PublishBatch.id).where(PublishBatch.status == "running")
+    db.execute(
+        update(PublishBatchItem)
+        .where(PublishBatchItem.batch_id.in_(running_batches), PublishBatchItem.status == "running")
+        .values(status="failed", note="interrupted")
+    )
+    db.execute(
+        update(PublishBatchItem)
+        .where(PublishBatchItem.batch_id.in_(running_batches), PublishBatchItem.status == "waiting")
+        .values(status="cancelled")
+    )
+    # last: the two item updates find their batches by this running status
+    db.execute(
+        update(PublishBatch)
+        .where(PublishBatch.status == "running")
+        .values(status="interrupted", finished_at=func.now())
+    )

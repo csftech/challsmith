@@ -56,6 +56,21 @@ def latest(db: Session) -> dict | None:
     return {"id": batch.id, "status": batch.status, "cancel_requested": batch.cancel_requested, "items": items}
 
 
+def cancel(db: Session, batch_id: int) -> None:
+    batch = publish_batch_repository.get_for_update(db, batch_id)  # the runner claims items under this lock
+    if batch is None:
+        raise NotFound("bulk publish not found", code="publish_batch_not_found")
+    if batch.status == "running":
+        batch.cancel_requested = True
+        publish_batch_repository.cancel_waiting(db, batch_id)
+    db.commit()  # also when the batch had ended: it releases the row lock
+
+
+def interrupt_running(db: Session) -> None:
+    publish_batch_repository.interrupt_running(db)
+    db.commit()
+
+
 def run_batch(
     db_factory: Callable[[], Session],
     batch_id: int,
@@ -84,7 +99,8 @@ def _claim_next(db_factory: Callable[[], Session], batch_id: int) -> tuple[int, 
         batch = publish_batch_repository.get_for_update(db, batch_id)  # a cancel takes this lock too
         item = publish_batch_repository.next_waiting(db, batch_id)
         if item is None:
-            publish_batch_repository.end(db, batch, "finished")
+            status = "cancelled" if batch.cancel_requested else "finished"
+            publish_batch_repository.end(db, batch, status)
             db.commit()
             return None
         claimed = (item.id, item.challenge_id)
@@ -121,6 +137,9 @@ def _publish_item(
                 except Conflict as e:
                     if e.code != "publish_running":  # only a single publish that started first is waited for
                         raise
+        with db_factory() as db:
+            if publish_batch_repository.get(db, batch_id).cancel_requested:
+                return "cancelled", None
         _wait()  # outside the session: a refused start_run holds the gate and the challenge row until it closes
     with db_factory() as db:
         publish_batch_repository.set_run(db, item_id, run_id)
