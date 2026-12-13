@@ -80,6 +80,9 @@
     "deleteTitle": "刪除 {name}",
     "deleteBody": "這會刪除題目的所有檔案，以及 CTFd 上已發佈的題目，刪除後無法復原。",
     "deleteConfirm": "輸入 {slug} 以確認",
+    "colSelect": "選取",
+    "select": "選取 {name}",
+    "selectAll": "全選",
     "cancel": "取消",
     "deleting": "刪除中…",
     "dnd": {
@@ -119,6 +122,43 @@
     "waitSecondsInvalid": "請輸入 0 到 120 的整數。",
     "startupSaved": "已儲存，之後啟動的 instance 會使用這個設定。"
   },
+  "batch": {
+    "selected": "已選 {n} 題",
+    "publish": "發佈選取的題目",
+    "clear": "取消選取",
+    "busyBatch": "批次發佈進行中。",
+    "busyCtfd": "目前連不上 CTFd。",
+    "confirmTitle": "要發佈 {n} 題嗎？",
+    "confirmSkip": "其中 {k} 題已發佈且沒有修改，會略過。",
+    "confirmBody": "會依畫面上的順序一次發佈一題，關掉這個頁面也會繼續。",
+    "start": "發佈",
+    "starting": "開始中…",
+    "cancel": "取消",
+    "running": "發佈中 {n}/{total}：{name}",
+    "cancelRest": "取消剩下的題目",
+    "cancelRequested": "已要求取消，正在發佈的這題完成後就會停止。",
+    "finished": "批次發佈完成",
+    "cancelled": "批次發佈已取消",
+    "interrupted": "api 重新啟動，批次發佈已中斷，請重新勾選後再發佈。",
+    "counts": "成功 {succeeded} 題 · 失敗 {failed} 題 · 略過 {skipped} 題 · 取消 {cancelled} 題",
+    "details": "各題狀態",
+    "dismiss": "關閉",
+    "log": "發佈記錄",
+    "status": {
+      "waiting": "等待中",
+      "running": "發佈中",
+      "succeeded": "成功",
+      "failed": "失敗",
+      "skipped": "略過",
+      "cancelled": "已取消"
+    },
+    "note": {
+      "up_to_date": "已是最新",
+      "deleted": "題目已刪除",
+      "interrupted": "中斷",
+      "error": "發生非預期的錯誤，請查看 api 的記錄"
+    }
+  },
   "errors": {
     "invalid_wait_seconds": "等候上限必須是 0 到 120 秒的整數。",
     "invalid_listen": "監聽位址必須是 IPv4 位址，例如 0.0.0.0。",
@@ -148,6 +188,9 @@
     "cleanup_running": "發佈前清理或 scenario 重建正在進行，請等它結束。",
     "digest_reference": "不支援以 digest 指定的 image，請改用 tag。",
     "publish_run_not_found": "找不到這筆發佈記錄。",
+    "batch_running": "已經有批次發佈正在進行，請等它結束。",
+    "unknown_challenge": "有選取的題目已經不存在，請重新載入列表後再選一次。",
+    "publish_batch_not_found": "找不到這個批次發佈。",
     "order_mismatch": "清單已經過期，已重新載入，請再拖曳一次。",
     "order_category_split": "同一個分類的題目必須排在一起。",
     "ctfd_order_failed": "無法更新 CTFd 上的題目順序。",
