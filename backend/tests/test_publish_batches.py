@@ -1,8 +1,8 @@
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 
 from app.models import PublishBatchItem, PublishRun
-from app.repositories import challenge_repository, publish_batch_repository
+from app.repositories import challenge_repository, publish_batch_repository, publish_run_repository
 from app.services import challenge_service, cleanup_service, publish_batch_service, publish_service
 from app.services.errors import BadRequest, Conflict, NotFound
 from test_publish import FakeCtfd, FakeDocker, factory
@@ -137,6 +137,31 @@ def test_a_single_publish_that_wins_the_race_is_waited_for(db, monkeypatch):
     run(db, ["a"])
     assert calls == ["a", "a"] and waits == [1]
     assert items(db) == [("a", "succeeded", None)]
+
+
+def test_waits_without_holding_the_gate_or_the_challenge_lock(db, monkeypatch):
+    # waiting with them held would block cleanups, other publishes and the single publish being waited for
+    seed(db, "a")
+    single = publish_service.start_run(db, "a")
+    batch_id = publish_batch_service.create_batch(db, ["a"])
+    real_get_running, checks, gate_free = publish_run_repository.get_running, [], []
+
+    def first_check_misses_it(session, ch):  # so the refusal comes from start_run, which holds both locks
+        checks.append(1)
+        return None if len(checks) == 1 else real_get_running(session, ch)
+
+    def wait():
+        with factory() as s:
+            gate_free.append(s.scalar(select(func.pg_try_advisory_xact_lock(cleanup_service.GATE))))
+            s.execute(text("SET LOCAL lock_timeout = '1s'"))  # fail fast instead of hanging on a held row lock
+            challenge_repository.get_by_slug_for_update(s, "a")
+        publish_service.run_publish(factory, single, "a", FakeDocker(), FakeCtfd())
+
+    monkeypatch.setattr(publish_run_repository, "get_running", first_check_misses_it)
+    monkeypatch.setattr(publish_batch_service, "_wait", wait)
+    publish_batch_service.run_batch(factory, batch_id, FakeDocker(), FakeCtfd())
+    assert len(checks) >= 2 and gate_free == [True]  # start_run made its own check and refused
+    assert items(db) == [("a", "skipped", "up_to_date")]
 
 
 def test_create_rejects_an_unknown_slug(db):
