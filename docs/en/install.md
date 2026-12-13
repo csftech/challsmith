@@ -60,7 +60,7 @@ Edits made to the home page in the CTFd admin UI are overwritten at the next ins
 What it keeps:
 
 - The Docker volumes (challenges, CTFd users and solves, the registry with the scenarios and challenge images), together with `/opt/challsmith/challsmith.env`, whose generated passwords match them.
-  A later `sudo ./install.sh` comes back with the same data (put `nexus.credentials` back first if you use Nexus).
+  A later `sudo ./install.sh` comes back with the same data (put `nexus.credentials` back first if you use Nexus). The listen address and the wait limit on the settings page are stored in `/etc/challsmith`, so after the reinstall they are back at their defaults, `0.0.0.0` and 30 seconds. Set them again if you had changed them (see [The settings page](authoring.md#the-settings-page)).
 - Docker itself, the proxy settings and the address pools in `/etc/docker/daemon.json`, Burp Suite and the users `aps` and `ops`. The script lists everything it kept at the end.
 
 `--volumes` removes every Docker volume and that `challsmith.env` as well, which cannot be undone.
