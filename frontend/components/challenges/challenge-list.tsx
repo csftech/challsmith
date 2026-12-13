@@ -9,7 +9,10 @@ import { ItemContext, useGroupHandle, useItemHandle } from "@/components/challen
 import type { Summary } from "@/lib/api";
 import type { Group } from "@/lib/order";
 
-export type ViewProps = { groups: Group[]; locked: boolean; now: Date; onDelete: (c: Summary) => void };
+export type ViewProps = {
+  groups: Group[]; locked: boolean; now: Date; selected: ReadonlySet<string>;
+  onToggle: (slug: string) => void; onDelete: (c: Summary) => void;
+};
 
 // stable palette slot per category; themes without --cat-N-* keep the neutral chip
 const hue = (category: string) => [...category.toLowerCase()].reduce((s, ch) => s + ch.codePointAt(0)!, 0) % 6;
@@ -46,11 +49,15 @@ export function Actions({ c, onDelete }: { c: Summary; onDelete: (c: Summary) =>
   );
 }
 
-function Row({ c, locked, now, onDelete }: { c: Summary } & Omit<ViewProps, "groups">) {
+function Row({ c, locked, now, selected, onToggle, onDelete }: { c: Summary } & Omit<ViewProps, "groups">) {
   const t = useTranslations("list");
   const h = useItemHandle(c.slug, c.category, locked);
   return (
     <div className="tr" role="row" ref={h.setNodeRef} style={h.style}>
+      <span role="cell">
+        <input type="checkbox" checked={selected.has(c.slug)} onChange={() => onToggle(c.slug)}
+          aria-label={t("select", { name: c.name })} />
+      </span>
       <span role="cell">{h.handle}</span>
       <span role="cell" className="id">{ctfdId(c)}</span>
       <span role="cell" className="nm">
@@ -99,6 +106,7 @@ export function ChallengeList({ groups, ...rest }: ViewProps) {
     <div className="scroll">
       <div className="ctable" role="table" aria-label={t("title")}>
         <div className="thead" role="row">
+          <span role="columnheader"><span className="sr">{t("colSelect")}</span></span>
           <span role="columnheader"><span className="sr">{t("dragItem")}</span></span>
           <span role="columnheader">{t("colId")}</span>
           <span role="columnheader">{t("colName")}</span>

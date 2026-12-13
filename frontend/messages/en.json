@@ -80,6 +80,9 @@
     "deleteTitle": "Delete {name}",
     "deleteBody": "This deletes all files of the challenge and the published challenge on CTFd. It cannot be undone.",
     "deleteConfirm": "Type {slug} to confirm",
+    "colSelect": "Select",
+    "select": "Select {name}",
+    "selectAll": "Select all",
     "cancel": "Cancel",
     "deleting": "Deleting…",
     "dnd": {
@@ -119,6 +122,43 @@
     "waitSecondsInvalid": "Enter a whole number from 0 to 120.",
     "startupSaved": "Saved. Instances started from now on use it."
   },
+  "batch": {
+    "selected": "{n} selected",
+    "publish": "Publish selected",
+    "clear": "Clear selection",
+    "busyBatch": "A bulk publish is running.",
+    "busyCtfd": "CTFd is unreachable.",
+    "confirmTitle": "{n, plural, one {Publish # challenge?} other {Publish # challenges?}}",
+    "confirmSkip": "{k, plural, one {# of them is published without changes and will be skipped.} other {# of them are published without changes and will be skipped.}}",
+    "confirmBody": "They are published one at a time, in the order shown, and publishing goes on after you close this page.",
+    "start": "Publish",
+    "starting": "Starting…",
+    "cancel": "Cancel",
+    "running": "Publishing {n}/{total}: {name}",
+    "cancelRest": "Cancel the rest",
+    "cancelRequested": "Cancel requested. It stops once the challenge being published is done.",
+    "finished": "Bulk publish finished",
+    "cancelled": "Bulk publish cancelled",
+    "interrupted": "The api restarted, so the bulk publish stopped. Select the challenges again to publish them.",
+    "counts": "{succeeded} succeeded · {failed} failed · {skipped} skipped · {cancelled} cancelled",
+    "details": "Each challenge",
+    "dismiss": "Close",
+    "log": "Publish log",
+    "status": {
+      "waiting": "Waiting",
+      "running": "Publishing",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "cancelled": "Cancelled"
+    },
+    "note": {
+      "up_to_date": "already up to date",
+      "deleted": "challenge deleted",
+      "interrupted": "interrupted",
+      "error": "unexpected error, see the api log"
+    }
+  },
   "errors": {
     "invalid_wait_seconds": "The wait must be a whole number of seconds from 0 to 120.",
     "invalid_listen": "The listen address must be an IPv4 address, for example 0.0.0.0.",
@@ -148,6 +188,9 @@
     "cleanup_running": "A pre-release cleanup or a scenario rebuild is running. Wait for it to finish.",
     "digest_reference": "Images referenced by digest are not supported. Use a tag.",
     "publish_run_not_found": "Publish run not found.",
+    "batch_running": "A bulk publish is already running. Wait for it to finish.",
+    "unknown_challenge": "Some selected challenges no longer exist. Reload the list and select again.",
+    "publish_batch_not_found": "Bulk publish not found.",
     "order_mismatch": "The list was out of date and has been reloaded. Drag again.",
     "order_category_split": "Challenges in the same category must stay together.",
     "ctfd_order_failed": "Could not update the challenge order on CTFd.",

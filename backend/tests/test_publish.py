@@ -2,6 +2,7 @@ import base64
 import dataclasses
 import json
 import os
+import threading
 
 import pytest
 from sqlalchemy import select
@@ -14,7 +15,7 @@ from app.main import app
 from app.models import Challenge, PublishRun
 from app.schemas import challenge_schema
 from app.services import challenge_service, publish_service
-from app.services.errors import BadRequest
+from app.services.errors import BadRequest, NotFound
 from app.utils import hash_util, nexus_util, proxy_secret_util
 from test_auth import admin_env, bearer, login  # noqa: F401  (fixture reused)
 
@@ -347,6 +348,33 @@ def test_delete_refused_while_publish_running(api, db):
     db.commit()
     assert api.delete("/challenges/c1").status_code == 409
     assert api.get("/challenges/c1").status_code == 200
+
+
+def test_a_publish_started_during_a_delete_finds_nothing(api, db):
+    api.post("/challenges", json={"slug": "c1", "template": "php", "name": "C"})
+    db.scalar(select(Challenge)).ctfd_id = 5
+    db.commit()
+    started = []
+
+    def start_publish():
+        with factory() as other:
+            try:
+                started.append(publish_service.start_run(other, "c1"))
+            except NotFound:
+                started.append("not found")
+
+    class StartsAPublish(FakeCtfd):
+        def delete_challenge(self, cid):
+            self.publish = threading.Thread(target=start_publish)
+            self.publish.start()
+            self.publish.join(timeout=1)  # long enough to finish, unless the row lock holds it back
+            super().delete_challenge(cid)
+
+    ctfd = StartsAPublish()
+    app.dependency_overrides[deps.get_ctfd_client] = lambda: ctfd
+    assert api.delete("/challenges/c1").status_code == 200
+    ctfd.publish.join(timeout=10)
+    assert started == ["not found"]  # a run would re-create the deleted challenge on CTFd
 
 
 def test_ctfd_payload_mana_cost(db):

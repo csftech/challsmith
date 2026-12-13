@@ -4,7 +4,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.repositories import publish_run_repository, setting_repository
+from app.repositories import publish_batch_repository, publish_run_repository, setting_repository
 from app.services import auth_service, image_cleanup_service
 from app.services.errors import BadGateway, Conflict
 
@@ -16,7 +16,8 @@ BUSY = "a publish is running; wait for it to finish before a cleanup or a scenar
 
 
 def refuse_if_publishing(db: Session) -> None:
-    if publish_run_repository.any_running(db):
+    # a running bulk publish counts even between two items, when no publish run is running
+    if publish_run_repository.any_running(db) or publish_batch_repository.any_running(db):
         raise Conflict(BUSY, code="publish_running")
 
 

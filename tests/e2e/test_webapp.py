@@ -7,7 +7,7 @@ import zipfile
 
 import requests
 from conftest import (CTFD, INSTANCE_TIMEOUT, WEB, check, ctfd_challenge, get_until, instance_url, put_file, publish,
-                      start_instance, submit, web_login)
+                      start_instance, submit, wait_batch, web_login)
 
 DOCKERFILE = "services/app/Dockerfile"
 
@@ -139,6 +139,40 @@ def test_publish_failure_keeps_ctfd(web, admin, new_challenge):
     assert "docker" in log.lower() and "false" in log, log
     after = ctfd_challenge(admin, slug)
     assert after["id"] == before["id"] and after["additional"] == before["additional"]
+
+
+def start_batch(web, slugs):
+    return check(web.post(f"{WEB}/api/publish-batches", json={"slugs": slugs}))["batch_id"]
+
+
+def test_bulk_publish_order_and_results(web, admin, new_challenge):
+    same, broken, fresh = new_challenge("php"), new_challenge("php"), new_challenge("php")
+    published(web, admin, same)  # published and unchanged: skipped
+    put_file(web, broken, DOCKERFILE, "FROM scratch\nRUN false\n")
+    batch = wait_batch(web, start_batch(web, [broken, same, fresh]))
+    assert batch["status"] == "finished"
+    assert [(i["slug"], i["status"], i["note"]) for i in batch["items"]] == [
+        (broken, "failed", None), (same, "skipped", "up_to_date"), (fresh, "succeeded", None)]
+    runs = [i["run_id"] for i in batch["items"]]
+    assert runs[1] is None and runs[0] < runs[2]  # one at a time, in the order sent
+    assert "false" in check(web.get(f"{WEB}/api/publish-runs/{runs[0]}"))["log"]
+    assert ctfd_challenge(admin, fresh)["id"]
+    listed = check(web.get(f"{WEB}/api/challenges"))["items"]
+    publish_status = {i["slug"]: i["publish"] for i in listed}
+    assert (publish_status[broken], publish_status[same], publish_status[fresh]) == ("draft", "published", "published")
+
+
+def test_bulk_publish_cancel(web, new_challenge):
+    slow, second, third = new_challenge("php"), new_challenge("php"), new_challenge("php")
+    r = web.get(f"{WEB}/api/challenges/{slow}/files/{DOCKERFILE}")
+    assert r.ok, r.text[:200]
+    put_file(web, slow, DOCKERFILE, r.text.rstrip("\n") + "\nRUN sleep 15\n")  # time to cancel while it builds
+    batch_id = start_batch(web, [slow, second, third])
+    wait_batch(web, batch_id, lambda batch: batch["items"][0]["status"] == "running")
+    assert check(web.post(f"{WEB}/api/publish-batches/{batch_id}/cancel")) == {"ok": True}
+    batch = wait_batch(web, batch_id)
+    assert batch["status"] == "cancelled" and batch["cancel_requested"] is True
+    assert [i["status"] for i in batch["items"]] == ["succeeded", "cancelled", "cancelled"]
 
 
 def test_requires_login():

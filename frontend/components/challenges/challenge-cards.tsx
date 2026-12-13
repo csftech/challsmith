@@ -8,12 +8,14 @@ import { ItemContext, useGroupHandle, useItemHandle } from "@/components/challen
 import type { Summary } from "@/lib/api";
 import type { Group } from "@/lib/order";
 
-function Card({ c, locked, now, onDelete }: { c: Summary } & Omit<ViewProps, "groups">) {
+function Card({ c, locked, now, selected, onToggle, onDelete }: { c: Summary } & Omit<ViewProps, "groups">) {
   const t = useTranslations("list");
   const h = useItemHandle(c.slug, c.category, locked);
   return (
     <article className="ccard" ref={h.setNodeRef} style={h.style}>
       <div className="hd">
+        <input type="checkbox" checked={selected.has(c.slug)} onChange={() => onToggle(c.slug)}
+          aria-label={t("select", { name: c.name })} />
         {h.handle}
         <Link className="nm" href={`/c/${encodeURIComponent(c.slug)}`} title={c.name}>{c.name}</Link>
         <Status c={c} />

@@ -77,6 +77,14 @@ export type Summary = {
   services: number;
   value: number;
 };
+export type BatchItem = {
+  slug: string;
+  name: string;
+  status: "waiting" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
+  note: "up_to_date" | "deleted" | "interrupted" | "error" | null;
+  run_id: number | null;
+};
+export type Batch = { id: number; status: "running" | "finished" | "cancelled" | "interrupted"; cancel_requested: boolean; items: BatchItem[] };
 export type ListResponse = { items: Summary[]; ctfd_ok: boolean };
 export type Template = { name: string; description: string; scenario: string };
 export type Service = {

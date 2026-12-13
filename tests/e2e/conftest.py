@@ -184,6 +184,18 @@ def publish(web, slug):
         time.sleep(3)
 
 
+def wait_batch(web, batch_id, ready=lambda batch: batch["status"] != "running", timeout=PUBLISH_TIMEOUT * 3):
+    """Poll the latest bulk publish, which must be batch_id, until ready(batch); return it."""
+    deadline = time.time() + timeout
+    while True:
+        batch = check(web.get(f"{WEB}/api/publish-batches/latest"))
+        assert batch and batch["id"] == batch_id, f"latest bulk publish is {batch}, expected {batch_id}"
+        if ready(batch):
+            return batch
+        assert time.time() < deadline, f"bulk publish {batch_id} not ready: {batch}"
+        time.sleep(1)
+
+
 def ctfd_challenge(admin, name):
     """The CTFd challenge (admin view, with additional) with this name."""
     found = check(admin.get(CTFD + "/api/v1/challenges", params={"name": name, "view": "admin"}, headers=JSON))["data"]

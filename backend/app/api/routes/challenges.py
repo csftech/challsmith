@@ -56,7 +56,8 @@ def remove_challenge(
     docker=Depends(get_docker_ops),
     registry=Depends(get_registry_client),
 ):
-    ch, _, _ = challenge_service.load_challenge(db, slug)
+    # start_run's row lock: no publish can start between the running-publish check and the delete
+    ch, _, _ = challenge_service.load_challenge(db, slug, lock=True)
     challenge_service.delete_challenge(db, ch, ctfd, docker, registry)
     return {"ok": True}
 

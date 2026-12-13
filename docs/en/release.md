@@ -10,6 +10,8 @@ Before exporting the VM for trainees, open the Cleanup page of the web app and t
 
 `sudo ./cleanup.sh --dry-run` prints the list of what will be removed and kept, and changes nothing. The Cleanup page shows the same list before you confirm.
 
+The cleanup and the scenario rebuild are refused while a challenge is being published, or while a bulk publish is still running (even between two challenges). Wait for it to end, or press "Cancel the rest" on the challenge list.
+
 ## What it deletes
 
 - every chall-manager instance, and leftover `challenge-*` containers, networks and volumes;
