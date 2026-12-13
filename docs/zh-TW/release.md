@@ -10,6 +10,8 @@
 
 `sudo ./cleanup.sh --dry-run` 會印出要移除與保留的項目清單，不做任何變更。確認之前，清理頁面也會列出同樣的清單。
 
+有題目正在發佈，或批次發佈還在進行時（即使正在兩題之間），清理與重建 scenario 都會被拒絕。請等它結束，或在題目列表按「取消剩下的題目」。
+
 ## 會刪除的項目
 
 - 所有 chall-manager 的 instance，以及殘留的 `challenge-*` container、網路與 volume。

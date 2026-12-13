@@ -115,6 +115,15 @@ The panel "Instance start" sets "Longest wait for healthy containers (seconds)":
   - Dragging is off while a search or filter is active.
   - To change the category of a challenge, edit it; it then goes to the end of the new category.
   - If saving fails, or the list changed in another tab, the app shows an error and reloads the order from CTFd.
+- Publish several at once: the table and the cards both have checkboxes.
+  - "Select all" ticks only the challenges shown after the filter and search; changing the filter or the search clears every tick.
+  - "Publish selected" first opens a confirmation that shows how many challenges will be published and how many of them are already published without changes and will be skipped. Whether a challenge is skipped is decided when its turn comes, so a challenge edited while it waits is still published; a challenge that cannot be found in CTFd is not skipped.
+  - The server publishes the challenges one at a time in the order shown on the screen, and goes on to the next one when a challenge fails. You can close the browser; the progress is shown above the list.
+  - "Cancel the rest" cancels the challenges that have not started. The one being published runs to the end, and the batch ends as cancelled.
+  - After the batch ends, the numbers of succeeded, failed, skipped and cancelled challenges stay on screen until you press "Close" (remembered in this browser). Expand a failed challenge there to read its publish log.
+  - Only one batch can run at a time. While it runs, publishing a single challenge from its edit page still works, so two builds can run together. A challenge that is still waiting can be deleted, and it is skipped when its turn comes. Nothing can be published while CTFd is unreachable.
+  - While a batch runs, even between two challenges, the cleanup and the scenario rebuild are refused.
+  - When the api restarts (for example on a reboot or a reinstall), the challenge being published is marked failed (interrupted) and the rest are cancelled. The batch does not resume; select the challenges again to publish them. Restarting the api is also how to end a bulk publish that stays running after an unexpected error; until then, new batches and the cleanup are refused.
 - A new challenge goes to the end of the list. `order` is reserved and cannot be used as a slug.
 
 ## Templates
