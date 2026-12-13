@@ -137,10 +137,10 @@ def _publish_item(
                 except Conflict as e:
                     if e.code != "publish_running":  # only a single publish that started first is waited for
                         raise
+        _wait()  # outside the session: a refused start_run holds the gate and the challenge row until it closes
         with db_factory() as db:
             if publish_batch_repository.get(db, batch_id).cancel_requested:
                 return "cancelled", None
-        _wait()  # outside the session: a refused start_run holds the gate and the challenge row until it closes
     with db_factory() as db:
         publish_batch_repository.set_run(db, item_id, run_id)
         db.commit()

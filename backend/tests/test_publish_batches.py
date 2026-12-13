@@ -127,7 +127,9 @@ def test_waits_for_a_single_publish_of_the_same_challenge(db, monkeypatch):
 
 def test_a_single_publish_that_wins_the_race_is_waited_for(db, monkeypatch):
     seed(db, "a")
-    real, calls, waits = publish_service.start_run, [], []
+    real = publish_service.start_run
+    calls = []
+    waits = []
 
     def raced(session, slug):
         calls.append(slug)
@@ -147,7 +149,9 @@ def test_waits_without_holding_the_gate_or_the_challenge_lock(db, monkeypatch):
     seed(db, "a")
     single = publish_service.start_run(db, "a")
     batch_id = publish_batch_service.create_batch(db, ["a"])
-    real_get_running, checks, gate_free = publish_run_repository.get_running, [], []
+    real_get_running = publish_run_repository.get_running
+    checks = []
+    gate_free = []
 
     def first_check_misses_it(session, ch):  # so the refusal comes from start_run, which holds both locks
         checks.append(1)
@@ -155,7 +159,8 @@ def test_waits_without_holding_the_gate_or_the_challenge_lock(db, monkeypatch):
 
     def wait():
         with factory() as s:
-            gate_free.append(s.scalar(select(func.pg_try_advisory_xact_lock(cleanup_service.GATE))))
+            got_gate = s.scalar(select(func.pg_try_advisory_xact_lock(cleanup_service.GATE)))
+            gate_free.append(got_gate)
             s.execute(text("SET LOCAL lock_timeout = '1s'"))  # fail fast instead of hanging on a held row lock
             challenge_repository.get_by_slug_for_update(s, "a")
         publish_service.run_publish(factory, single, "a", FakeDocker(), FakeCtfd())

@@ -17,6 +17,7 @@ function RunLog({ runId }: { runId: number }) {
 
   async function onToggle(e: React.SyntheticEvent<HTMLDetailsElement>) {
     if (!e.currentTarget.open || log !== null) return;
+    setError("");
     try {
       const run = await api<RunRecord>(`/publish-runs/${runId}`);
       setLog(run.log);
@@ -52,19 +53,23 @@ export function BatchPanel({ batch, onCancel, onDismiss }: { batch: Batch; onCan
   const t = useTranslations("batch");
   const { current, number, counts } = progress(batch);
   return (
-    <div className="batchpanel" role="status">
+    <div className="batchpanel">
       {batch.status === "running" ? (
         <>
-          <h2>{t("running", { n: number, total: batch.items.length, name: current?.name ?? "" })}</h2>
-          {batch.cancel_requested && <p>{t("cancelRequested")}</p>}
+          <div role="status">
+            <h2>{t("running", { n: number, total: batch.items.length, name: current?.name ?? "" })}</h2>
+            {batch.cancel_requested && <p>{t("cancelRequested")}</p>}
+          </div>
           <div className="row">
             <button type="button" onClick={onCancel} disabled={batch.cancel_requested}>{t("cancelRest")}</button>
           </div>
         </>
       ) : (
         <>
-          <h2>{t(batch.status)}</h2>
-          <p>{t("counts", counts)}</p>
+          <div role="status">
+            <h2>{t(batch.status)}</h2>
+            <p>{t("counts", counts)}</p>
+          </div>
           <div className="row">
             <button type="button" onClick={onDismiss}>{t("dismiss")}</button>
           </div>

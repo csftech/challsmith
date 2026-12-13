@@ -33,7 +33,12 @@ def get_for_update(db: Session, batch_id: int) -> PublishBatch | None:
 
 
 def items_of(db: Session, batch_id: int) -> list[PublishBatchItem]:
-    return list(db.scalars(select(PublishBatchItem).where(PublishBatchItem.batch_id == batch_id).order_by(PublishBatchItem.position)))
+    rows = db.scalars(
+        select(PublishBatchItem)
+        .where(PublishBatchItem.batch_id == batch_id)
+        .order_by(PublishBatchItem.position)
+    )
+    return list(rows)
 
 
 def next_waiting(db: Session, batch_id: int) -> PublishBatchItem | None:

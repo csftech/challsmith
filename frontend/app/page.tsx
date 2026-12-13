@@ -132,7 +132,10 @@ export default function Home() {
   const searchBox = (
     <div className="search">
       <Icon name="search" />
-      <input ref={search} type="search" value={q} onChange={(e) => { setQ(e.target.value); setSelected(new Set()); }}
+      <input ref={search} type="search" value={q} onChange={(e) => {
+          setQ(e.target.value);
+          setSelected(new Set());
+        }}
         placeholder={t("list.search")} aria-label={t("list.search")} />
       <span className="kbd" aria-hidden="true">/</span>
     </div>
@@ -148,12 +151,18 @@ export default function Home() {
             {t("list.selectAll")}
           </label>
           <select aria-label={t("list.category")} value={catSel === null ? "*" : `=${catSel}`}
-            onChange={(e) => { setCat(e.target.value === "*" ? null : e.target.value.slice(1)); setSelected(new Set()); }}>
+            onChange={(e) => {
+              setCat(e.target.value === "*" ? null : e.target.value.slice(1));
+              setSelected(new Set());
+            }}>
             <option value="*">{t("list.allCategories")}</option>
             {categories.map((c) => <option key={c} value={`=${c}`}>{c || t("list.noCategory")}</option>)}
           </select>
           <select aria-label={t("list.status")} value={status ?? "*"}
-            onChange={(e) => { setStatus(e.target.value === "*" ? null : e.target.value); setSelected(new Set()); }}>
+            onChange={(e) => {
+              setStatus(e.target.value === "*" ? null : e.target.value);
+              setSelected(new Set());
+            }}>
             <option value="*">{t("list.allStatus")}</option>
             {STATUSES.map((s) => <option key={s} value={s}>{t(`list.publish.${s}`)}</option>)}
           </select>
@@ -199,8 +208,16 @@ export default function Home() {
           </SortableTree>
         )}
       </div>
-      {confirming && <BatchDialog items={picked} onClose={() => setConfirming(false)}
-        onStarted={() => { setConfirming(false); setSelected(new Set()); setBatchNonce((n) => n + 1); }} />}
+      {confirming && <BatchDialog items={picked}
+        onClose={() => {
+          setConfirming(false);
+          setBatchNonce((n) => n + 1); // another tab may have started a batch (batch_running)
+        }}
+        onStarted={() => {
+          setConfirming(false);
+          setSelected(new Set());
+          setBatchNonce((n) => n + 1);
+        }} />}
       {del && <DeleteDialog key={del.slug} target={del} onClose={() => setDel(null)}
         onDeleted={() => { setDel(null); load(); }} />}
     </Shell>

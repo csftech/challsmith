@@ -157,7 +157,8 @@ def test_bulk_publish_order_and_results(web, admin, new_challenge):
     assert runs[1] is None and runs[0] < runs[2]  # one at a time, in the order sent
     assert "false" in check(web.get(f"{WEB}/api/publish-runs/{runs[0]}"))["log"]
     assert ctfd_challenge(admin, fresh)["id"]
-    publish_status = {i["slug"]: i["publish"] for i in check(web.get(f"{WEB}/api/challenges"))["items"]}
+    listed = check(web.get(f"{WEB}/api/challenges"))["items"]
+    publish_status = {i["slug"]: i["publish"] for i in listed}
     assert (publish_status[broken], publish_status[same], publish_status[fresh]) == ("draft", "published", "published")
 
 
