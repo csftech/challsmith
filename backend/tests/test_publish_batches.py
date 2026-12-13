@@ -90,6 +90,7 @@ def test_deleting_a_challenge_keeps_its_item(db):
 def test_create_keeps_the_order_and_the_first_of_each_slug(db):
     seed(db, "a", "b")
     publish_batch_service.create_batch(db, ["b", "a", "b"])
+    assert not db.in_transaction()  # the request's session stays idle while the runner works
     batch = latest(db)
     assert (batch["status"], batch["cancel_requested"]) == ("running", False)
     assert [(i["slug"], i["name"], i["status"], i["note"], i["run_id"]) for i in batch["items"]] == [

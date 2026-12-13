@@ -38,11 +38,12 @@ def create_batch(db: Session, slugs: list[str]) -> int:
     entries = [(ch.id, ch.slug, challenge_service.meta_of(ch).name) for ch in chs]
     try:
         batch = publish_batch_repository.add_running(db, entries)
+        batch_id = batch.id  # read before the commit expires it: reading it after would open a new transaction here
         db.commit()
     except IntegrityError:  # a challenge was deleted after the check above
         db.rollback()
         raise BadRequest("some of the challenges do not exist", code="unknown_challenge")
-    return batch.id
+    return batch_id
 
 
 def latest(db: Session) -> dict | None:
