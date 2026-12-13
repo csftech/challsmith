@@ -8,6 +8,11 @@ def get(db: Session, challenge_id: int) -> Challenge | None:
     return db.get(Challenge, challenge_id)
 
 
+def get_for_update(db: Session, challenge_id: int) -> Challenge | None:
+    """Same as get but takes a row lock held until the caller's transaction ends."""
+    return db.scalar(select(Challenge).where(Challenge.id == challenge_id).with_for_update().execution_options(populate_existing=True))
+
+
 def get_by_slug(db: Session, slug: str) -> Challenge | None:
     return db.scalar(select(Challenge).where(Challenge.slug == slug))
 

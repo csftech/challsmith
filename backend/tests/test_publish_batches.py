@@ -249,6 +249,47 @@ def test_renamed_while_waiting_is_published_under_its_new_slug(db):
     assert "/a2-app:" in builds(docker)[0]
 
 
+def rename(session, slug, new_slug):
+    meta = challenge_service.meta_of(challenge_repository.get_by_slug(session, slug))
+    challenge_service.update_meta(session, slug, meta.model_copy(update={"slug": new_slug}), False)
+
+
+def renames_at_its_turn(*renames):
+    """An _up_to_date that makes the renames from another session on its first call, then says publish."""
+    done = []
+
+    def renaming(session, ch, ctfd):
+        if not done:
+            done.append(1)
+            with factory() as other:
+                for slug, new_slug in renames:
+                    rename(other, slug, new_slug)
+        return False
+
+    return renaming
+
+
+def test_a_slug_swap_at_its_turn_still_publishes_the_queued_challenge(db, monkeypatch):
+    a, _ = seed(db, "a", "b")
+    a_id = a.id
+    monkeypatch.setattr(publish_batch_service, "_up_to_date", renames_at_its_turn(("a", "c"), ("b", "a")))
+    docker = FakeDocker()
+    run(db, ["a"], docker)
+    assert db.scalar(select(PublishRun.challenge_id)) == a_id
+    tags = builds(docker)
+    assert len(tags) == 1 and "/c-app:" in tags[0]  # b, now called a, is not built
+    assert items(db) == [("a", "succeeded", None)]
+
+
+def test_a_rename_at_its_turn_publishes_the_new_slug(db, monkeypatch):
+    seed(db, "a")
+    monkeypatch.setattr(publish_batch_service, "_up_to_date", renames_at_its_turn(("a", "c")))
+    docker = FakeDocker()
+    run(db, ["a"], docker)
+    assert items(db) == [("a", "succeeded", None)]
+    assert "/c-app:" in builds(docker)[0]
+
+
 def test_an_unexpected_error_fails_the_item_and_the_batch_goes_on(db, monkeypatch):
     seed(db, "a", "b")
     real = publish_service.start_run

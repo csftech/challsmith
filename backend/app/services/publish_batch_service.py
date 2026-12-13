@@ -129,8 +129,15 @@ def _publish_item(
                 if _up_to_date(db, ch, ctfd):
                     return "skipped", "up_to_date"
                 slug = ch.slug
+                # start_run's locks in its order, held into start_run so that no rename lands before the run exists
+                cleanup_service.lock_gate(db)
+                locked = challenge_repository.get_for_update(db, challenge_id)
+                if locked is None:
+                    return "skipped", "deleted"
+                if locked.slug != slug:  # renamed during the checks above: check it again
+                    continue
                 try:
-                    run_id = publish_service.start_run(db, slug)
+                    run_id = publish_service.start_run(db, slug)  # same transaction: the gate is re-entrant, the row ours
                     break
                 except NotFound:
                     return "skipped", "deleted"
