@@ -71,8 +71,12 @@ def cancel_waiting(db: Session, batch_id: int) -> None:
     )
 
 
-def interrupt_running(db: Session) -> None:
-    running_batches = select(PublishBatch.id).where(PublishBatch.status == "running")
+def interrupt_running(db: Session, batch_id: int | None = None) -> None:
+    """End every running batch as interrupted, or only batch_id when given."""
+    running = [PublishBatch.status == "running"]
+    if batch_id is not None:
+        running.append(PublishBatch.id == batch_id)
+    running_batches = select(PublishBatch.id).where(*running)
     db.execute(
         update(PublishBatchItem)
         .where(PublishBatchItem.batch_id.in_(running_batches), PublishBatchItem.status == "running")
@@ -86,6 +90,6 @@ def interrupt_running(db: Session) -> None:
     # last: the two item updates find their batches by this running status
     db.execute(
         update(PublishBatch)
-        .where(PublishBatch.status == "running")
+        .where(*running)
         .values(status="interrupted", finished_at=func.now())
     )

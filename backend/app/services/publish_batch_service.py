@@ -77,20 +77,29 @@ def run_batch(
     docker: docker_client.DockerOps,
     ctfd: ctfd_client.CtfdClient,
 ) -> None:
-    while True:
-        claimed = _claim_next(db_factory, batch_id)
-        if claimed is None:
-            return
-        item_id, challenge_id = claimed
-        try:
-            status, note = _publish_item(db_factory, batch_id, item_id, challenge_id, docker, ctfd)
-        except Exception:
-            # the reason goes to the api log only; the batch keeps just the code
-            logger.exception("bulk publish %s: item %s failed", batch_id, item_id)
-            status, note = "failed", "error"
+    try:
+        while True:
+            claimed = _claim_next(db_factory, batch_id)
+            if claimed is None:
+                return
+            item_id, challenge_id = claimed
+            try:
+                status, note = _publish_item(db_factory, batch_id, item_id, challenge_id, docker, ctfd)
+            except Exception:
+                # the reason goes to the api log only; the batch keeps just the code
+                logger.exception("bulk publish %s: item %s failed", batch_id, item_id)
+                status, note = "failed", "error"
+            with db_factory() as db:
+                publish_batch_repository.set_item(db, item_id, status, note)
+                db.commit()
+    except Exception:
+        # the runner's own writes failed: a batch left running would refuse cleanups and new batches until a restart
+        logger.exception("bulk publish %s stopped", batch_id)
         with db_factory() as db:
-            publish_batch_repository.set_item(db, item_id, status, note)
+            publish_batch_repository.get_for_update(db, batch_id)  # the batch row before its items, as cancel locks them
+            publish_batch_repository.interrupt_running(db, batch_id)
             db.commit()
+        raise
 
 
 def _claim_next(db_factory: Callable[[], Session], batch_id: int) -> tuple[int, int | None] | None:
@@ -148,9 +157,13 @@ def _publish_item(
         with db_factory() as db:
             if publish_batch_repository.get(db, batch_id).cancel_requested:
                 return "cancelled", None
-    with db_factory() as db:
-        publish_batch_repository.set_run(db, item_id, run_id)
-        db.commit()
+    try:
+        with db_factory() as db:
+            publish_batch_repository.set_run(db, item_id, run_id)
+            db.commit()
+    except Exception:
+        # the run exists now and must still be published and finished; the item only loses its link to the log
+        logger.exception("bulk publish %s: could not link item %s to run %s", batch_id, item_id, run_id)
     publish_service.run_publish(db_factory, run_id, slug, docker, ctfd)
     with db_factory() as db:
         run = publish_run_repository.get(db, run_id)

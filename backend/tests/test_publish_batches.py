@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 
 from app.main import app
 from app.models import PublishBatchItem, PublishRun
@@ -304,6 +305,35 @@ def test_an_unexpected_error_fails_the_item_and_the_batch_goes_on(db, monkeypatc
     assert items(db) == [("a", "failed", "error"), ("b", "succeeded", None)]
     batch = latest(db)
     assert batch["status"] == "finished" and "bug" not in str(batch)
+
+
+def fail_with_a_database_error(*args):
+    raise OperationalError("UPDATE publish_batch_items", {}, Exception("connection lost"))
+
+
+def test_a_database_error_linking_the_run_still_publishes_it(db, monkeypatch):
+    seed(db, "a")
+    monkeypatch.setattr(publish_batch_repository, "set_run", fail_with_a_database_error)
+    run(db, ["a"])
+    assert not publish_run_repository.any_running(db)  # a run left running blocks this challenge until a restart
+    assert not publish_batch_repository.any_running(db)
+    assert items(db) == [("a", "succeeded", None)]
+
+
+def test_a_database_error_in_the_runner_ends_the_batch(db, monkeypatch):
+    seed(db, "a", "b")
+    real = publish_batch_repository.set_item
+
+    def result_write_fails(session, item_id, status, note=None):
+        if status != "running":  # the write of an item's result, not its claim
+            fail_with_a_database_error()
+        real(session, item_id, status, note)
+
+    monkeypatch.setattr(publish_batch_repository, "set_item", result_write_fails)
+    with pytest.raises(OperationalError):
+        run(db, ["a", "b"])
+    assert latest(db)["status"] == "interrupted"  # a running batch would refuse cleanups and new batches
+    assert items(db) == [("a", "failed", "interrupted"), ("b", "cancelled", None)]
 
 
 class CancelDuringBuild(FakeDocker):
