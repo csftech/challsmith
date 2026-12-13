@@ -7,7 +7,8 @@ from app.models import PublishBatchItem, PublishRun
 from app.repositories import challenge_repository, publish_batch_repository, publish_run_repository, setting_repository
 from app.services import challenge_service, cleanup_service, publish_batch_service, publish_service
 from app.services.errors import BadRequest, Conflict, NotFound
-from test_publish import FakeCtfd, FakeDocker, factory
+from test_auth import admin_env  # noqa: F401  (fixture reused)
+from test_publish import FakeCtfd, FakeDocker, api, factory  # noqa: F401  (api fixture reused)
 
 
 def seed(db, *slugs):
@@ -341,3 +342,66 @@ def test_startup_interrupts_a_running_batch(db):
         pass
     assert items(db) == [("a", "failed", "interrupted"), ("b", "cancelled", None)]
     assert latest(db)["status"] == "interrupted"
+
+
+def make(api, *slugs):
+    for slug in slugs:
+        api.post("/challenges", json={"slug": slug, "template": "php", "name": slug.upper()})
+
+
+def test_batch_routes_need_a_session(client):
+    assert client.post("/publish-batches", json={"slugs": ["a"]}).status_code == 401
+    assert client.get("/publish-batches/latest").status_code == 401
+    assert client.post("/publish-batches/1/cancel").status_code == 401
+
+
+def test_latest_is_null_before_any_batch(api):
+    r = api.get("/publish-batches/latest")
+    assert r.status_code == 200 and r.json() is None
+
+
+def test_post_runs_the_batch(api):
+    make(api, "a", "b")
+    r = api.post("/publish-batches", json={"slugs": ["b", "a"]})
+    assert r.status_code == 200
+    batch = api.get("/publish-batches/latest").json()
+    assert batch["id"] == r.json()["batch_id"] and batch["status"] == "finished"
+    assert [(i["slug"], i["name"], i["status"]) for i in batch["items"]] == [("b", "B", "succeeded"), ("a", "A", "succeeded")]
+    assert api.get(f"/publish-runs/{batch['items'][0]['run_id']}").json()["status"] == "succeeded"
+
+
+@pytest.mark.parametrize("body", [{}, {"slugs": []}, {"slugs": "a"}, {"slugs": [1]}, {"slugs": ["a"] * 2001},
+                                  {"slugs": ["a"], "extra": 1}])
+def test_post_rejects_a_bad_body(api, body):
+    make(api, "a")
+    assert api.post("/publish-batches", json=body).status_code == 422
+    assert api.get("/publish-batches/latest").json() is None
+
+
+def test_post_with_a_deleted_challenge_starts_nothing(api):
+    make(api, "a")
+    r = api.post("/publish-batches", json={"slugs": ["a", "gone"]})
+    assert r.status_code == 400 and r.json()["code"] == "unknown_challenge"
+    assert api.get("/publish-batches/latest").json() is None
+
+
+def test_post_conflicts(api, db):
+    make(api, "a")
+    cleanup_service.begin(db)
+    r = api.post("/publish-batches", json={"slugs": ["a"]})
+    assert r.status_code == 409 and r.json()["code"] == "cleanup_running"
+    cleanup_service.end(db)
+    publish_batch_service.create_batch(db, ["a"])
+    r = api.post("/publish-batches", json={"slugs": ["a"]})
+    assert r.status_code == 409 and r.json()["code"] == "batch_running"
+
+
+def test_cancel_route(api, db):
+    make(api, "a")
+    batch_id = publish_batch_service.create_batch(db, ["a"])
+    assert api.post(f"/publish-batches/{batch_id}/cancel").json() == {"ok": True}
+    batch = api.get("/publish-batches/latest").json()
+    assert batch["cancel_requested"] is True and [i["status"] for i in batch["items"]] == ["cancelled"]
+    r = api.post(f"/publish-batches/{batch_id + 1}/cancel")
+    assert r.status_code == 404 and r.json()["code"] == "publish_batch_not_found"
+    assert api.post("/publish-batches/x/cancel").status_code == 422
