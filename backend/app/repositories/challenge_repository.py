@@ -4,6 +4,10 @@ from sqlalchemy.orm import Session
 from app.models import Challenge, ChallengeFile
 
 
+def get(db: Session, challenge_id: int) -> Challenge | None:
+    return db.get(Challenge, challenge_id)
+
+
 def get_by_slug(db: Session, slug: str) -> Challenge | None:
     return db.scalar(select(Challenge).where(Challenge.slug == slug))
 
@@ -19,6 +23,10 @@ def slug_exists(db: Session, slug: str) -> bool:
 
 def list_all(db: Session) -> list[Challenge]:
     return list(db.scalars(select(Challenge).order_by(Challenge.position, Challenge.id)))
+
+
+def list_by_slugs(db: Session, slugs: list[str]) -> list[Challenge]:
+    return list(db.scalars(select(Challenge).where(Challenge.slug.in_(slugs))))
 
 
 def next_position(db: Session) -> int:

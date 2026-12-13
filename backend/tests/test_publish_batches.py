@@ -1,14 +1,53 @@
+import pytest
 from sqlalchemy import select
 
 from app.models import PublishBatchItem, PublishRun
 from app.repositories import challenge_repository, publish_batch_repository
-from app.services import challenge_service
+from app.services import challenge_service, cleanup_service, publish_batch_service, publish_service
+from app.services.errors import BadRequest, Conflict, NotFound
+from test_publish import FakeCtfd, FakeDocker, factory
 
 
 def seed(db, *slugs):
     for slug in slugs:
         challenge_service.create_challenge(db, slug, "php", slug.upper())
     return [challenge_repository.get_by_slug(db, slug) for slug in slugs]
+
+
+class FailFor(FakeDocker):
+    """Fails only the builds of the given slugs."""
+
+    def __init__(self, *slugs):
+        super().__init__()
+        self.slugs = slugs
+
+    def build(self, context_dir, tag, log, secrets=None, proxy_env=None):
+        self.fail_build = any(f"/{slug}-app:" in tag for slug in self.slugs)
+        super().build(context_dir, tag, log, secrets, proxy_env)
+
+
+def builds(docker):
+    return [call[1] for call in docker.calls if call[0] == "build"]
+
+
+def publish_now(db, slug):
+    run_id = publish_service.start_run(db, slug)
+    publish_service.run_publish(factory, run_id, slug, FakeDocker(), FakeCtfd())
+
+
+def run(db, slugs, docker=None, ctfd=None):
+    batch_id = publish_batch_service.create_batch(db, slugs)
+    publish_batch_service.run_batch(factory, batch_id, docker or FakeDocker(), ctfd or FakeCtfd())
+    return batch_id
+
+
+def latest(db):
+    db.expire_all()
+    return publish_batch_service.latest(db)
+
+
+def items(db):
+    return [(i["slug"], i["status"], i["note"]) for i in latest(db)["items"]]
 
 
 def test_no_batch_yet(db):
@@ -42,3 +81,152 @@ def test_deleting_a_challenge_keeps_its_item(db):
     db.expire_all()
     item = db.scalar(select(PublishBatchItem))
     assert (item.challenge_id, item.run_id, item.slug, item.name, item.status) == (None, None, "a", "A", "failed")
+
+
+def test_create_keeps_the_order_and_the_first_of_each_slug(db):
+    seed(db, "a", "b")
+    publish_batch_service.create_batch(db, ["b", "a", "b"])
+    batch = latest(db)
+    assert (batch["status"], batch["cancel_requested"]) == ("running", False)
+    assert [(i["slug"], i["name"], i["status"], i["note"], i["run_id"]) for i in batch["items"]] == [
+        ("b", "B", "waiting", None, None), ("a", "A", "waiting", None, None)]
+
+
+def test_publishes_in_order_skips_up_to_date_and_goes_on_after_a_failure(db):
+    seed(db, "a", "b", "c")
+    publish_now(db, "a")
+    docker = FailFor("b")
+    run(db, ["b", "a", "c"], docker)
+    assert items(db) == [("b", "failed", None), ("a", "skipped", "up_to_date"), ("c", "succeeded", None)]
+    tags = builds(docker)
+    assert len(tags) == 2 and "/b-app:" in tags[0] and "/c-app:" in tags[1]
+    batch = latest(db)
+    b_run, a_run, c_run = (i["run_id"] for i in batch["items"])
+    assert batch["status"] == "finished" and a_run is None and b_run < c_run
+    assert "boom" in db.get(PublishRun, b_run).log
+
+
+def test_waits_for_a_single_publish_of_the_same_challenge(db, monkeypatch):
+    seed(db, "a")
+    single = publish_service.start_run(db, "a")
+    batch_id = publish_batch_service.create_batch(db, ["a"])
+    waits = []
+
+    def single_publish_ends():
+        waits.append(1)
+        publish_service.run_publish(factory, single, "a", FakeDocker(), FakeCtfd())
+
+    monkeypatch.setattr(publish_batch_service, "_wait", single_publish_ends)
+    publish_batch_service.run_batch(factory, batch_id, FakeDocker(), FakeCtfd())
+    assert waits == [1]
+    assert items(db) == [("a", "skipped", "up_to_date")]  # judged only after the single publish ended
+
+
+def test_a_single_publish_that_wins_the_race_is_waited_for(db, monkeypatch):
+    seed(db, "a")
+    real, calls, waits = publish_service.start_run, [], []
+
+    def raced(session, slug):
+        calls.append(slug)
+        if len(calls) == 1:
+            raise Conflict("a publish is already running for this challenge", code="publish_running")
+        return real(session, slug)
+
+    monkeypatch.setattr(publish_service, "start_run", raced)
+    monkeypatch.setattr(publish_batch_service, "_wait", lambda: waits.append(1))
+    run(db, ["a"])
+    assert calls == ["a", "a"] and waits == [1]
+    assert items(db) == [("a", "succeeded", None)]
+
+
+def test_create_rejects_an_unknown_slug(db):
+    seed(db, "a")
+    with pytest.raises(BadRequest) as e:
+        publish_batch_service.create_batch(db, ["a", "nope"])
+    assert e.value.code == "unknown_challenge" and "nope" not in str(e.value.detail)
+    assert latest(db) is None
+
+
+def test_create_refused_while_a_batch_runs(db):
+    seed(db, "a")
+    publish_batch_service.create_batch(db, ["a"])
+    with pytest.raises(Conflict) as e:
+        publish_batch_service.create_batch(db, ["a"])
+    assert e.value.code == "batch_running"
+
+
+def test_create_refused_while_cleaning(db):
+    seed(db, "a")
+    cleanup_service.begin(db)
+    with pytest.raises(Conflict) as e:
+        publish_batch_service.create_batch(db, ["a"])
+    assert e.value.code == "cleanup_running"
+    assert latest(db) is None
+
+
+def test_modified_while_waiting_is_published(db):
+    (a,) = seed(db, "a")
+    publish_now(db, "a")
+    batch_id = publish_batch_service.create_batch(db, ["a"])
+    challenge_service.put_files(db, a, {"services/app/note.txt": b"note"})
+    publish_batch_service.run_batch(factory, batch_id, FakeDocker(), FakeCtfd())
+    assert items(db) == [("a", "succeeded", None)]
+
+
+def test_missing_on_ctfd_is_published_again(db):
+    seed(db, "a")
+    publish_now(db, "a")
+    challenge_repository.update_by_slug(db, "a", {"ctfd_id": 7})  # FakeCtfd lists only 12
+    db.commit()
+    ctfd = FakeCtfd(missing=True)
+    run(db, ["a"], ctfd=ctfd)
+    assert items(db) == [("a", "succeeded", None)]
+    assert ctfd.created
+
+
+def test_deleted_while_waiting_is_skipped(db):
+    _, b = seed(db, "a", "b")
+    batch_id = publish_batch_service.create_batch(db, ["a", "b"])
+    challenge_repository.delete_challenge(db, b)
+    db.commit()
+    publish_batch_service.run_batch(factory, batch_id, FakeDocker(), FakeCtfd())
+    assert items(db) == [("a", "succeeded", None), ("b", "skipped", "deleted")]
+    assert latest(db)["items"][1]["name"] == "B"
+
+
+def test_deleted_at_its_turn_is_skipped(db, monkeypatch):
+    seed(db, "a")
+
+    def gone(session, slug):
+        raise NotFound("challenge not found")
+
+    monkeypatch.setattr(publish_service, "start_run", gone)
+    run(db, ["a"])
+    assert items(db) == [("a", "skipped", "deleted")]
+
+
+def test_renamed_while_waiting_is_published_under_its_new_slug(db):
+    (a,) = seed(db, "a")
+    batch_id = publish_batch_service.create_batch(db, ["a"])
+    renamed = challenge_service.meta_of(a).model_copy(update={"slug": "a2"})
+    challenge_service.update_meta(db, "a", renamed, False)
+    docker = FakeDocker()
+    publish_batch_service.run_batch(factory, batch_id, docker, FakeCtfd())
+    assert items(db) == [("a", "succeeded", None)]  # the item keeps the slug it was queued under
+    assert "/a2-app:" in builds(docker)[0]
+
+
+def test_an_unexpected_error_fails_the_item_and_the_batch_goes_on(db, monkeypatch):
+    seed(db, "a", "b")
+    real = publish_service.start_run
+
+    def bug_for_a(session, slug):
+        if slug == "a":
+            raise RuntimeError("bug")
+        return real(session, slug)
+
+    monkeypatch.setattr(publish_service, "start_run", bug_for_a)
+    run(db, ["a", "b"])
+    assert items(db) == [("a", "failed", "error"), ("b", "succeeded", None)]
+    batch = latest(db)
+    assert batch["status"] == "finished" and "bug" not in str(batch)
