@@ -306,7 +306,7 @@
     "step1": "關閉所有 instance 並移除殘留的 container、network 與 volume",
     "step2": "刪除 CTFd 中所有非管理者的使用者與其紀錄",
     "step3": "清除 web app 的登入 session",
-    "step4": "移除下列未使用的 image 與 registry tag，清掉 build cache 與匿名 volume，並整理 registry（會短暫重啟）",
+    "step4": "移除下列未使用的 image 與 registry tag，清掉 build cache、build 紀錄與匿名 volume，並整理 registry（會短暫重啟）",
     "step5": "刪除 Nexus 帳密檔，匯出的 VM 映像檔就不會包含帳密",
     "unused": "未使用的 image",
     "summary": "將移除 {images} 個 image（最多釋放 {size}，這是各 image 大小相加，共用的 layer 會重複計算）與 {tags} 個 registry tag。清理時會在關閉 instance 之後重新計算一次。",

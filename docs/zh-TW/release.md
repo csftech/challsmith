@@ -15,7 +15,7 @@
 - 所有 chall-manager 的 instance，以及殘留的 `challenge-*` container、網路與 volume。
 - 所有不是管理者的 CTFd 使用者。
 - 所有 web app 的 session，所以你也會被登出。
-- 沒有任何東西需要的 Docker image 與本機 registry tag，接著清掉 build cache 與沒在用的匿名 volume，具名 volume 會保留。之後會對 registry 做 garbage collection，空間才會真的釋放，執行期間 registry 會短暫停止。
+- 沒有任何東西需要的 Docker image 與本機 registry tag，接著清掉 build cache、build 紀錄（BuildKit 會保留最近幾次 build 及完整的輸出）與沒在用的匿名 volume，具名 volume 會保留。之後會對 registry 做 garbage collection，空間才會真的釋放，執行期間 registry 會短暫停止。
 - Nexus 帳密 `/etc/challsmith/secrets/nexus.credentials`。
 
 題目、git 設定與 CTFd 管理者帳號都會保留。
