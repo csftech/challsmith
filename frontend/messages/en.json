@@ -306,7 +306,7 @@
     "step1": "Stops all instances and removes leftover containers, networks and volumes",
     "step2": "Deletes every non-admin user in CTFd and their records",
     "step3": "Clears web app login sessions",
-    "step4": "Removes the unused images and registry tags listed below, clears the build cache and anonymous volumes, and compacts the registry (it restarts briefly)",
+    "step4": "Removes the unused images and registry tags listed below, clears the build cache, the build history and anonymous volumes, and compacts the registry (it restarts briefly)",
     "step5": "Deletes the Nexus credentials file so the exported VM image never contains it",
     "unused": "Unused images",
     "summary": "{images} images will be removed (up to {size} freed; this adds up image sizes, so shared layers are counted more than once) along with {tags} registry tags. The list is computed again after instances are stopped.",

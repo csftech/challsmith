@@ -258,6 +258,17 @@ def test_docker_remove_image_never_forces(monkeypatch):
     assert not any("-a" in c for c in cmds if c[1] == "volume") and not any("-f" in c for c in cmds if c[2] == "rm")
 
 
+def test_docker_prune_removes_the_build_history_after_the_build_cache(monkeypatch):
+    # builder prune keeps BuildKit's build records, and each record keeps the full log of its build
+    cmds = []
+    d = docker_client.DockerOps()
+    monkeypatch.setattr(d, "_run", lambda cmd, log, shown=None, quiet=False: cmds.append(cmd) or [])
+    d.prune(print)
+    history_rm = ["docker", "buildx", "history", "rm", "--all"]
+    assert history_rm in cmds
+    assert cmds.index(["docker", "builder", "prune", "-af"]) < cmds.index(history_rm)
+
+
 def test_docker_compose_container(monkeypatch):
     d = docker_client.DockerOps()
     out = {"ps": ["cid"], "inspect": ["registry:3\tchallsmith_registry"]}

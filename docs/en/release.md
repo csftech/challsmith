@@ -15,7 +15,7 @@ Before exporting the VM for trainees, open the Cleanup page of the web app and t
 - every chall-manager instance, and leftover `challenge-*` containers, networks and volumes;
 - every CTFd user that is not an admin;
 - every web app session, so you are logged out;
-- every Docker image and local-registry tag that nothing needs, then the build cache and unused anonymous volumes (named volumes stay). The registry is garbage-collected afterwards so the space is really freed; it is stopped for a moment while that runs;
+- every Docker image and local-registry tag that nothing needs, then the build cache, the build history (BuildKit keeps recent builds with their full logs) and unused anonymous volumes (named volumes stay). The registry is garbage-collected afterwards so the space is really freed; it is stopped for a moment while that runs;
 - the Nexus login, `/etc/challsmith/secrets/nexus.credentials`.
 
 It keeps the challenges, the git settings and the CTFd admin account.

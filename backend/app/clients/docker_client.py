@@ -105,9 +105,11 @@ class DockerOps:
         self._run(["docker", "image", "rm", "--", ref], log)
 
     def prune(self, log: Log) -> None:
-        """Dangling images, all build cache, anonymous unused volumes (named volumes stay: no -a)."""
+        """Dangling images, all build cache, the build history, anonymous unused volumes (named volumes stay: no -a)."""
         self._run(["docker", "image", "prune", "-f"], log)
         self._run(["docker", "builder", "prune", "-af"], log)
+        # builder prune keeps BuildKit's build records, and each record keeps the full log of its build
+        self._run(["docker", "buildx", "history", "rm", "--all"], log)
         self._run(["docker", "volume", "prune", "-f"], log)
 
     def compose_container(self, project: str, service: str, mount: str, log: Log) -> tuple[str, str, str]:

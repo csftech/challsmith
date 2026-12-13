@@ -15,7 +15,7 @@ PLAN = """This will delete:
   - every chall-manager instance and leftover challenge-* container, network and volume
   - every CTFd user that is not an admin
   - every web app session (you will be logged out)
-  - the unused images and registry tags below, then the build cache and anonymous volumes;
+  - the unused images and registry tags below, then the build cache, the build history and anonymous volumes;
     the registry is garbage-collected (it restarts for a moment)
   - the Nexus credentials file (nexus.credentials), so the exported image never holds it
 Challenges, kept images and other data are kept. The image list is computed again after the
