@@ -1,0 +1,205 @@
+# 浮動的 image tag 與 plugin 下載 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 四個 image 改用跟著上游走的 tag，CTFd 的資料庫換 MariaDB 大版本時自動升級資料，下載 Pulumi plugin 時不驗證 TLS 憑證。
+
+**Architecture:** 只有設定、測試資料與文件的變更，沒有新的程式。唯一有行為差異的是 CTFd 的資料庫從 MariaDB 11.8 換成 12.3，靠官方 image 的 `MARIADB_AUTO_UPGRADE` 升級既有資料，所以驗收的重心在 dev VM 上的升級與全新安裝兩條路。
+
+**Tech Stack:** Docker、docker compose、MariaDB 官方 image、bash、pytest。
+
+**Spec:** `docs/superpowers/specs/2026-12-15-alpine-server-design.md` 的「第一個 PR：image 調整與 curl」。這是三個 PR 的第一個，另外兩個各有自己的計畫。
+
+## Global Constraints
+
+- tag 的對應固定如下，repo 裡每一處都要換，包含測試資料、介面的範例文字與文件：
+
+  | 原本 | 改成 |
+  |---|---|
+  | `node:26.13.1-alpine3.24` | `node:26-alpine` |
+  | `mariadb:11` | `mariadb:lts` |
+  | `alpine:3.24` | `alpine:latest` |
+  | `alpine/git:v2.47.2` | `alpine/git:latest` |
+
+- 其他 image 都不動。`docs/superpowers/` 底下的舊文件是歷史紀錄，不改。`authoring.md` 裡的 `csftech/php-ext:8.3.37-fpm-alpine3.24` 是另一個 image 的 tag，不改。
+- `MARIADB_AUTO_UPGRADE: "1"` 只加在 `infra/compose.yaml` 的 `ctfd-db`。範本的 db 每次啟動都是全新的資料，不需要。
+- `install.sh` 只改 `fetch_verified` 裡的兩行 `curl`，寫成 `curl -fkL --retry 3`。Burp 的下載不動，腳本維持 bash（改成 sh 是下一個 PR）。
+- 文件中英兩版逐份對齊，改完 `python tests/docs-check.py` 要是 `docs check: OK`。zh-TW 用台灣用語，中英文之間加空格。
+- 程式與腳本的寫法以人為本，註解只寫看不出來的原因。
+- 測試只用假資料。公開 repo 不能出現 VM 的真實 IP 或帳密，寫下來時一律用 192.168.x.y。不讀取也不印出 `.env`、`challsmith.env`、`nexus.credentials`。
+- commit 訊息用英文 conventional 格式，結尾加上實作者自己模型的 `Co-Authored-By`，檔案用 LF，不 push。push、PR、合併都要使用者明確同意。
+- 測試在 dev VM 上跑：`sh <scratchpad>/vmtest.sh backend|frontend|smoke`。VM 只能透過 scratchpad 的 `vm.sh` 與 `vmtest.sh`。
+
+## Review Focus
+
+- 既有安裝的資料庫是 MariaDB 11.8：升級後 CTFd 的資料要留著，管理者要登得進去（Task 3 的升級預演與正式安裝）。
+- 全新的資料庫直接用 12.3：CTFd 要能建表、跑完 plugin 的 migration 並完成初始設定（Task 3 的全新資料庫檢查）。
+- 會重新簽發 TLS 憑證的 proxy：plugin 與 checksum 檔都要下載得到（Task 3 用自簽憑證的伺服器，main 的函式失敗、分支的函式成功）。
+- `nginx-php-db` 範本換成 `mariadb:lts`、`tcp` 範本與兩支測試腳本換成 `alpine:latest`：instance 要能 healthy，測試腳本依賴的 busybox `nc` 參數要還能用（Task 3 的 smoke、e2e 與 ops 隔離檢查）。
+- 換 tag 之後的發佈前清理：舊的 `mariadb:11` 不再被保留，`mariadb:lts` 要留著（Task 3 在 e2e 的清理之後檢查 image 清單）。
+
+---
+
+### Task 1: image tag
+
+**Files:**
+- Modify: `backend/templates/nginx-php-db/db/Dockerfile`、`backend/templates/tcp/app/Dockerfile`、`infra/compose.yaml`、`frontend/Dockerfile`、`infra/ctfd/Dockerfile`
+- Modify: `backend/app/services/image_cleanup_service.py:71`（docstring 的範例）、`frontend/messages/en.json:246`、`frontend/messages/zh-TW.json:246`
+- Modify: `tests/ops-isolation.sh:135`、`tests/templates-smoke.sh:78`、`tests/e2e/test_multi.py:11`
+- Modify: `README.md:37`、`README_ZH-TW.md:37`、`docs/en/` 與 `docs/zh-TW/` 的 `authoring.md`、`reference.md`、`release.md`、`install.md`
+- Test: `backend/tests/test_image_cleanup.py`、`test_challenge_format.py`、`test_challenges.py`、`test_files.py`、`test_publish.py`
+
+- [ ] **Step 1: 先改會讀真實範本的測試**
+
+`backend/tests/test_image_cleanup.py` 的 `test_repo_templates_resolve` 改成：
+
+```python
+def test_repo_templates_resolve():
+    images = image_cleanup_service.template_images(Path("/app/templates"))
+    assert {"php:8.6-cli-alpine", "mariadb:lts", "alpine:latest"} <= images
+```
+
+- [ ] **Step 2: 確認它失敗**
+
+Run: `sh <scratchpad>/vmtest.sh backend -k repo_templates_resolve`
+Expected: FAIL，集合裡沒有 `mariadb:lts` 與 `alpine:latest`。
+
+- [ ] **Step 3: 改兩個範本的 `FROM`**
+
+`backend/templates/nginx-php-db/db/Dockerfile` 第 1 行改成 `FROM mariadb:lts`，`backend/templates/tcp/app/Dockerfile` 第 1 行改成 `FROM alpine:latest`。
+
+- [ ] **Step 4: 確認它通過**
+
+Run: `sh <scratchpad>/vmtest.sh backend -k repo_templates_resolve`
+Expected: PASS。
+
+- [ ] **Step 5: 其餘的替換**
+
+- 後端測試裡當作範例資料的 `mariadb:11` 全部換成 `mariadb:lts`（上面列的五個測試檔）。它們只是字串，換完前後都應該通過。
+- `tests/ops-isolation.sh:135` 改成 `IMG=${ISOCHECK_IMAGE:-alpine:latest}`，`tests/templates-smoke.sh:78` 與 `tests/e2e/test_multi.py:11` 換成新 tag。
+- `infra/compose.yaml` 的 `ctfd-db`：`image: mariadb:lts`，`environment` 最後加上
+
+  ```yaml
+      # lts moves to the next LTS major one day: the entrypoint then upgrades the system tables of the existing data
+      MARIADB_AUTO_UPGRADE: "1"
+  ```
+
+- `frontend/Dockerfile` 的兩個 `FROM` 換成 `node:26-alpine`（`AS build` 與 `AS runtime` 保留）。`infra/ctfd/Dockerfile` 第 2 行換成 `FROM alpine/git:latest AS plugin`。
+- `image_cleanup_service.py:71` 的 docstring、兩個語系的 `imagePlaceholder`、兩份 README 第 37 行的 `mariadb 11`（改成 `mariadb lts`），以及文件裡的 `mariadb:11` 範例，都換成新 tag。
+
+- [ ] **Step 6: 文件補一段升級說明**
+
+`docs/en/install.md` 在「Upgrading from a version without the instance firewall …」那一段之後，用同樣的縮排加一段：
+
+> The CTFd database uses the `mariadb:lts` image. Upgrading an install that ran MariaDB 11 moves it to the current LTS (12.3 at the time of writing), and the database upgrades its own data on the first start (`MARIADB_AUTO_UPGRADE`). The same happens when `lts` moves to a new major version and you pull the image again. An upgraded database cannot go back to the older image.
+
+`docs/zh-TW/install.md` 在對應的位置加：
+
+> CTFd 的資料庫使用 `mariadb:lts` image。原本執行 MariaDB 11 的環境升級後，會換成目前的 LTS（撰寫時是 12.3），資料庫第一次啟動時會自動升級既有的資料（`MARIADB_AUTO_UPGRADE`）。之後 `lts` 換到新的大版本，而且重新拉取了 image，也會這樣升級。資料升級之後，就不能再換回舊版的 image。
+
+- [ ] **Step 7: 檢查**
+
+Run: `git grep -nI -e 'mariadb:11' -e 'alpine:3\.24' -e '26\.13\.1' -e 'v2\.47\.2' -- ':!docs/superpowers' ':!frontend/package-lock.json'`
+Expected: 沒有輸出。
+
+Run: `sh <scratchpad>/vmtest.sh backend`、`sh <scratchpad>/vmtest.sh frontend`、`python tests/docs-check.py`、`bash -n tests/ops-isolation.sh`、`sh -n tests/templates-smoke.sh`
+Expected: 後端全部通過（main 是 589 個），前端的測試通過而且 `docker build rc=0`（這也證明 `node:26-alpine` build 得起來），`docs check: OK`，兩支腳本語法正確。
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add -A
+git commit -m "chore: follow upstream with the image tags (node 26, mariadb lts, alpine latest)"
+```
+
+### Task 2: plugin 下載不驗證 TLS 憑證
+
+**Files:**
+- Modify: `install.sh:260-261`、`challsmith.env.example:49`
+- Modify: `docs/en/install.md`、`docs/zh-TW/install.md`（Pulumi docker plugin 一節）、`docs/en/security.md`、`docs/zh-TW/security.md`（已知限制）
+
+- [ ] **Step 1: 改兩行 `curl`**
+
+`fetch_verified` 的 `http://*|https://*)` 分支改成下面的樣子，註解加在兩行之前：
+
+```bash
+      # -k: a company proxy that re-signs TLS breaks the redirect to the release host. The checksum file comes over
+      # the same kind of connection, so the check below only detects a damaged download.
+      curl -fkL --retry 3 -o "$out" "$src" || { echo "Download failed: $src" >&2; exit 1; }
+      curl -fkL --retry 3 -o "$sf" "${src%/*}/$sums" || { echo "Checksum download failed: ${src%/*}/$sums" >&2; exit 1; } ;;
+```
+
+- [ ] **Step 2: 檢查**
+
+Run: `bash -n install.sh && grep -c 'curl -fkL --retry 3' install.sh && grep -c 'curl -fL' install.sh`
+Expected: 語法正確，依序印出 `2` 與 `0`。
+
+- [ ] **Step 3: 文件**
+
+- `docs/en/install.md` 的 Pulumi 一節，把「The checksum file comes from the same host as the download, so this check detects corruption but not a compromised host.」換成：
+
+  > The download and its checksum file are fetched without TLS certificate checks (`curl -k`), so that they also get through a company proxy that re-signs HTTPS traffic. Both come from the same host over the same kind of connection, so the check detects a damaged download, not a compromised host or a tampered connection.
+
+- `docs/zh-TW/install.md` 對應的那一項換成：
+
+  > 下載檔與 checksum 檔都不驗證 TLS 憑證（`curl -k`），這樣才通得過會重新簽發 HTTPS 憑證的公司 proxy。兩者來自同一個主機、走同樣的連線，所以這項檢查只能發現檔案損毀，無法防範主機被入侵或連線被竄改。
+
+- `docs/en/security.md` 已知限制裡的「the Pulumi plugin checksum detects corruption but not a compromised download host」換成「the Pulumi plugin is downloaded without TLS certificate checks, and its checksum detects corruption but not a compromised download host or a tampered connection」。
+- `docs/zh-TW/security.md` 的「Pulumi plugin 的 checksum 只能發現檔案損毀，擋不住被入侵的下載來源」換成「Pulumi plugin 下載時不驗證 TLS 憑證，checksum 也只能發現檔案損毀，擋不住被入侵的下載來源或被竄改的連線」。
+- `challsmith.env.example` 第 49 行的「A URL is verified against the release checksums file next to it」前面補上「downloaded without TLS certificate checks and」，必要時重新斷行。
+
+Run: `python tests/docs-check.py`
+Expected: `docs check: OK`。
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A
+git commit -m "fix(install): download the Pulumi plugin without TLS certificate checks"
+```
+
+### Task 3: dev VM 驗收（由主控者執行）
+
+**Interfaces:**
+- Consumes: Task 1 與 Task 2 的 commit。分支的樹用 `git archive --format=tar HEAD` 送到 Ubuntu dev VM 的 `~/cs-pr1`。
+
+每一步的結果都記在進度檔。任何一步不符預期就停下來找原因，不往下做。
+
+- [ ] **Step 1: `-k` 的失敗與成功**
+
+在 VM 的暫存目錄用 `openssl req -x509` 產生自簽憑證，`openssl s_server -accept 18443 -WWW` 提供一個假的 `asset.tar.gz` 與它的 sha256 清單。分別從 main（`/opt/challsmith/install.sh`）與分支（`~/cs-pr1/install.sh`）用 `sed -n '/^fetch_verified() {/,/^}/p'` 取出函式，各自執行 `fetch_verified https://127.0.0.1:18443/asset.tar.gz asset.tar.gz sums.txt "" out.bin`。
+Expected: main 的函式印出 `Download failed` 且結束碼 1。分支的函式結束碼 0，`out.bin` 與原檔相同。
+
+- [ ] **Step 2: 全新的資料庫**
+
+在自己的 Docker 網路上啟動拋棄式的 `mariadb:lts`、`redis:8-alpine` 與 VM 上現有的 CTFd image，帳密全用假值，不對外開 port。
+Expected: CTFd 的 `/setup` 回 200。用假的管理者資料產生 `setup.yaml`，執行 `ctferio/ctfd-setup:v1.8.6` 結束碼 0，之後 `/setup` 回 302。做完刪掉這些容器、網路與 volume。
+CTFd 因為連不到 chall-manager 而起不來時，改把這三個容器接到 compose 的網路再試一次，並記下來。
+
+- [ ] **Step 3: 升級預演**
+
+停掉 `ctfd` 與 `ctfd-db`，把 volume `challsmith_ctfd-db` 打包成 `/root/ctfd-db-11.8.tar`（root、600），再把兩個服務啟動回來。把這包資料解到拋棄式的 volume，用 `mariadb:lts` 加 `MARIADB_AUTO_UPGRADE=1` 啟動，再接一個拋棄式的 CTFd。資料庫密碼從執行中的容器讀進只有 root 能讀的 env 檔，不出現在命令列與輸出。
+Expected: 資料庫的 log 有 `Starting mariadb-upgrade` 與 `Finished mariadb-upgrade`，`select version()` 是 12.3.x，`mariadb_upgrade_info` 也是 12.3.x，容器在 100 秒內變成 healthy（記下秒數）。CTFd 的 `/setup` 回 302、`/login` 回 200。做完刪掉拋棄式的容器、網路與 volume，`/root/ctfd-db-11.8.tar` 留著當還原用的備份。
+
+- [ ] **Step 4: 正式就地安裝**
+
+安裝前記下資料庫的快照（管理者那一列的建立時間、密碼雜湊的 sha256、`alembic_version`、使用者數），存在 root 才能讀的檔案。移除 chall-manager 裡的 Pulumi docker plugin，強迫安裝程式重新下載。以 root 透過 `systemd-run` 在 `~/cs-pr1` 執行 `./install.sh`，沿用先前的 Burp 下載看門狗與最多兩次嘗試。
+Expected:
+- 安裝結束碼 0，輸出有 `Pulumi docker plugin 5.3.0 installed.`，沒有新產生的密碼。
+- 所有服務執行中，`ctfd-db` 用的是 `mariadb:lts`，版本 12.3.x，log 有升級的兩行。
+- 安裝後的快照與安裝前相同。
+- CTFd 首頁回 200 或 302，web 的 `/login` 回 200，防火牆的兩張表都在，`/opt/challsmith` 與 `~/cs-pr1` 沒有差異。
+
+- [ ] **Step 5: e2e、smoke 與 ops 隔離檢查**
+
+Run（VM 上）：以 `aps` 執行 `/opt/challsmith/tests/e2e/run.sh`，`sh <scratchpad>/vmtest.sh smoke`，以 root 執行 `/opt/challsmith/tests/ops-isolation.sh`。
+Expected: e2e 15 個通過、清理測試通過、最後一行是 `no challenge-* containers or volumes left`。smoke 最後一行是 `ALL PASS`。隔離檢查最後一行是 `ops isolation: PASS`，印出的 `note:` 略過項目要列進報告。
+e2e 的清理之後，`docker images` 裡沒有 `mariadb:11`，有 `mariadb:lts`。e2e 留下的批次紀錄照 12 月 14 日的做法先看再刪。
+
+- [ ] **Step 6: 還原方式（只有 Step 4 的資料庫升級失敗時才用）**
+
+停掉 `ctfd` 與 `ctfd-db`，清空 volume `challsmith_ctfd-db` 後解回 `/root/ctfd-db-11.8.tar`，再從 main 的樹重新執行安裝。備份檔留到這個 PR 合併，之後問使用者要不要刪。
+
+---
+
+完成後依 superpowers:finishing-a-development-branch 收尾。最後的訊息要列出全部的裁決與延後的小項目，並說明 dev VM 的資料庫已經升級到 12.3。
