@@ -115,13 +115,107 @@ git commit -m "chore: follow upstream with the image tags (node 26, mariadb lts,
 ### Task 2: plugin 下載在 `GIT_SSL_NO_VERIFY=true` 時略過憑證檢查
 
 **Files:**
+- Create: `tests/fetch-verified-test.sh`（寫法比照 `tests/host-ip-test.sh`，git 裡的權限是 100755，用 `git add --chmod=+x` 加入）
 - Modify: `install.sh`（`fetch_verified`，目前在第 255 到 273 行）、`challsmith.env.example`（第 71 到 73 行 `GIT_SSL_NO_VERIFY` 的說明）
 - Modify: `docs/en/install.md`、`docs/zh-TW/install.md`（Pulumi docker plugin 一節，以及 Nexus 套件來源一節裡 `GIT_SSL_NO_VERIFY` 那一項）、`docs/en/security.md`、`docs/zh-TW/security.md`（已知限制）
 
 **Interfaces:**
-- Produces: `fetch_verified <來源> <檔名> <checksum 檔名> <本機 checksum 檔或 ""> <輸出檔>` 的參數不變，多讀一個全域變數 `GIT_SSL_NO_VERIFY`（來自 `challsmith.env`）。Task 3 會從 `install.sh` 取出這個函式單獨執行，所以它必須維持從第 0 欄的 `fetch_verified() {` 開始、到第 0 欄的 `}` 結束，而且除了這個變數以外不依賴函式外的東西。
+- Produces: `fetch_verified <來源> <檔名> <checksum 檔名> <本機 checksum 檔或 ""> <輸出檔>` 的參數不變，多讀一個全域變數 `GIT_SSL_NO_VERIFY`（來自 `challsmith.env`）。測試與 Task 3 都會從 `install.sh` 取出這個函式單獨執行，所以它必須維持從第 0 欄的 `fetch_verified() {` 開始、到第 0 欄的 `}` 結束，而且除了這個變數以外不依賴函式外的東西。
 
-- [ ] **Step 1: 改 `fetch_verified`**
+- [ ] **Step 1: 先寫測試**
+
+`tests/fetch-verified-test.sh` 的內容：
+
+```sh
+#!/bin/sh
+# Tests fetch_verified (install.sh) against a fake curl: the download skips TLS certificate checks only when
+# GIT_SSL_NO_VERIFY is exactly "true", and the checksum is verified either way. No root and no network needed.
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/bin"
+failed=0
+
+# The fake curl appends its arguments to $CURL_LOG and writes the file named after -o:
+# the checksum list when the name ends in .sums, the asset otherwise.
+cat > "$work/bin/curl" <<'FAKE'
+#!/bin/sh
+echo "$*" >> "$CURL_LOG"
+out=
+while [ $# -gt 0 ]; do
+  if [ "$1" = -o ]; then out=$2; fi
+  shift
+done
+case "$out" in
+  *.sums) echo "$LISTED_SHA256  asset.tar.gz" > "$out" ;;
+  *) echo payload > "$out" ;;
+esac
+FAKE
+chmod +x "$work/bin/curl"
+
+# install.sh installs when it is sourced, so the function is cut out of it
+sed -n '/^fetch_verified() {/,/^}/p' "$repo/install.sh" > "$work/fetch_verified.sh"
+
+good_sha256="$(echo payload | sha256sum | cut -d' ' -f1)"
+wrong_sha256=0000000000000000000000000000000000000000000000000000000000000000
+
+check() { # $1 = case name, $2 = expected, $3 = actual
+  if [ "$2" != "$3" ]; then
+    echo "FAIL: $1 (want '$2', got '$3')"
+    failed=1
+  fi
+}
+
+# Runs fetch_verified with GIT_SSL_NO_VERIFY set to $1 ("unset" leaves it out) and $2 as the listed checksum.
+# Sets $code; the curl arguments are then in $work/curl.log and stderr in $work/stderr.
+fetch() {
+  rm -f "$work/curl.log" "$work/out.bin" "$work/out.bin.sums"
+  (
+    if [ "$1" = unset ]; then unset GIT_SSL_NO_VERIFY; else export GIT_SSL_NO_VERIFY="$1"; fi
+    PATH="$work/bin:$PATH" CURL_LOG="$work/curl.log" LISTED_SHA256="$2" \
+      bash -c 'set -euo pipefail; . "$1"; fetch_verified https://example.test/dl/asset.tar.gz asset.tar.gz sums.txt "" "$2"' \
+      fetch "$work/fetch_verified.sh" "$work/out.bin" 2> "$work/stderr"
+  )
+  code=$?
+}
+
+count() { # how many lines of file $2 contain $1
+  grep -c -- "$1" "$2"
+}
+
+fetch true "$good_sha256"
+check "true: exit code" "0" "$code"
+check "true: both downloads skip the certificate check" "2" "$(count ' -k ' "$work/curl.log")"
+check "true: the checksum list is fetched next to the asset" "1" "$(count 'https://example.test/dl/sums.txt' "$work/curl.log")"
+check "true: the notice" "1" "$(count 'without TLS certificate checks' "$work/stderr")"
+
+for value in unset "" 1 TRUE; do
+  fetch "$value" "$good_sha256"
+  check "'$value': exit code" "0" "$code"
+  check "'$value': two downloads" "2" "$(wc -l < "$work/curl.log" | tr -d ' ')"
+  check "'$value': certificates are checked" "0" "$(count ' -k ' "$work/curl.log")"
+  check "'$value': no notice" "0" "$(count 'without TLS certificate checks' "$work/stderr")"
+done
+
+fetch true "$wrong_sha256"
+check "true with a wrong checksum: exit code" "1" "$code"
+check "true with a wrong checksum: reported" "1" "$(count 'Checksum mismatch' "$work/stderr")"
+
+if [ "$failed" -eq 0 ]; then
+  echo "fetch_verified test: PASS"
+else
+  exit 1
+fi
+```
+
+測試用 `bash` 執行取出的函式，因為 `install.sh` 現在是 bash 腳本，下一個 PR 改成 sh 時再一起換。
+
+- [ ] **Step 2: 確認它失敗**
+
+Run: `sh tests/fetch-verified-test.sh; echo "rc=$?"`
+Expected: 印出 `FAIL: true: both downloads skip the certificate check (want '2', got '0')` 與 `FAIL: true: the notice (want '1', got '0')` 兩行，`rc=1`。其他情況在修改前就通過。
+
+- [ ] **Step 3: 改 `fetch_verified`**
 
 區域變數多一個 `insecure=`，`case` 之前決定它的值，兩行 `curl` 用 `${insecure:+-k}`：
 
@@ -141,12 +235,12 @@ fetch_verified() {
 
 函式其餘的部分不變。
 
-- [ ] **Step 2: 檢查**
+- [ ] **Step 4: 確認測試通過**
 
-Run: `bash -n install.sh && grep -c 'curl -fL ${insecure:+-k} --retry 3' install.sh`
-Expected: 語法正確，印出 `2`。實際的行為在 Task 3 Step 1 用自簽憑證的伺服器驗證。
+Run: `bash -n install.sh && sh tests/fetch-verified-test.sh`
+Expected: 語法正確，印出 `fetch_verified test: PASS`。curl 對真實的 TLS 憑證的行為，在 Task 3 Step 1 用自簽憑證的伺服器驗證。
 
-- [ ] **Step 3: 文件**
+- [ ] **Step 5: 文件**
 
 - `docs/en/install.md` 的 Pulumi 一節：
   - 「With the proxy variables set, this download needs no further configuration.」後面接一句「If the proxy re-signs HTTPS traffic with its own certificate, set `GIT_SSL_NO_VERIFY=true`: the download then skips the TLS certificate check (`curl -k`).」
@@ -161,9 +255,10 @@ Expected: 語法正確，印出 `2`。實際的行為在 Task 3 Step 1 用自簽
 Run: `python tests/docs-check.py`
 Expected: `docs check: OK`。
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
+git add --chmod=+x tests/fetch-verified-test.sh
 git add -A
 git commit -m "fix(install): let GIT_SSL_NO_VERIFY=true cover the Pulumi plugin download"
 ```
@@ -177,7 +272,9 @@ git commit -m "fix(install): let GIT_SSL_NO_VERIFY=true cover the Pulumi plugin 
 
 - [ ] **Step 1: 憑證檢查的四種情況**
 
-在 VM 的暫存目錄用 `openssl req -x509` 產生自簽憑證，`openssl s_server -accept 18443 -WWW` 提供一個假的 `asset.tar.gz` 與它的 sha256 清單。用 `sed -n '/^fetch_verified() {/,/^}/p'` 從 main 的 `/opt/challsmith/install.sh` 與分支的 `~/cs-pr1/install.sh` 各取出函式，執行 `fetch_verified https://127.0.0.1:18443/asset.tar.gz asset.tar.gz sums.txt "" out.bin`。
+先在 VM 上執行 `sh ~/cs-pr1/tests/fetch-verified-test.sh`，要印出 `fetch_verified test: PASS`（VM 的 `sh` 是 dash，和開發機不同）。
+
+再在 VM 的暫存目錄用 `openssl req -x509` 產生自簽憑證，`openssl s_server -accept 18443 -WWW` 提供一個假的 `asset.tar.gz` 與它的 sha256 清單。用 `sed -n '/^fetch_verified() {/,/^}/p'` 從 main 的 `/opt/challsmith/install.sh` 與分支的 `~/cs-pr1/install.sh` 各取出函式，執行 `fetch_verified https://127.0.0.1:18443/asset.tar.gz asset.tar.gz sums.txt "" out.bin`。
 Expected:
 
 | 函式 | `GIT_SSL_NO_VERIFY` | 結果 |
