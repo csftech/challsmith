@@ -17,7 +17,7 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 - 清理時移除出題用的資料庫（連同 api）。
 - Alpine 安裝時自動啟用 AppArmor（方案一）。
 - 開機後主控台要顯示 IP 或 CTFd 網址。
-- `install.sh` 下載 Pulumi plugin 的兩行 `curl -fL --retry` 加上 `-k`。
+- `install.sh` 下載 Pulumi plugin 的兩行 `curl -fL --retry` 加上 `-k`，但只在 `challsmith.env` 的 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時才加（12 月 15 日決定，原本的要求是一律加）。
 - image 調整：`node:26.13.1-alpine3.24` 改 `node:26-alpine`，`mariadb:11` 改 `mariadb:lts`，`alpine:3.24` 改 `alpine:latest`，`alpine/git:v2.47.2` 改 `alpine/git:latest`。
 - 分成三個 PR 依序進行。
 - 相關文件一併更新。
@@ -45,12 +45,13 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 
 - 依上面的清單改 image，repo 裡所有出現的地方一起改：Dockerfile、`infra/compose.yaml`、範本、測試、介面的範例文字（`frontend/messages/*.json`）與文件。
 - `mariadb:lts` 會跟著換大版本，所以 compose 的 `ctfd-db` 加上 `MARIADB_AUTO_UPGRADE=1`。要在 Ubuntu VM 上用現有的 11.8 資料就地升級，確認 CTFd 正常，並跑 e2e 與範本 smoke 測試。
-- `fetch_verified` 的兩行 `curl` 加 `-k`。註解寫明：checksum 檔也是從同一個來源以同樣方式下載，這項檢查只防檔案損毀。
+- `fetch_verified` 的兩行 `curl` 在 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時加上 `-k`，其他情況照舊驗證 TLS 憑證。這個設定原本就代表「proxy 使用自己的憑證」，所以沿用它，不另外新增設定。註解與文件要寫明：略過憑證檢查時，checksum 檔也是以同樣方式下載的，這項檢查只防檔案損毀。這個 plugin 在 chall-manager 裡等同 root 權限，所以不在公司環境的安裝要維持憑證檢查。
 
 ### 第二個 PR：安裝腳本改成 sh，行為不變
 
 - `install.sh`、`uninstall.sh` 改為 `#!/bin/sh`，在 dash 與 busybox ash 都要能執行。陣列改用位置參數，其餘改成標準寫法。
 - rsync 改用 `tar` 管線複製，`frontend/` 與 `backend/` 維持「完全同步」的語意（先清掉目的地再複製）。envsubst 改用 awk 讀環境變數替換。Ubuntu 不再安裝 `rsync` 與 `gettext-base`。
+- 產生密碼的 `openssl rand -hex` 改讀 `/dev/urandom`（例如 `od -An -N32 -tx1`），因為 Alpine 的套件清單沒有 openssl，不能假設它存在。輸出的格式與長度不變。
 - 複製時排除 `challsmith.env`，新的 env 檔在暫存檔組好後用 `mv` 一次換上，不再有「已覆蓋、密碼還沒補回」的空窗（審查報告第 5 項，因為改寫同一段所以一起做，這是我的決定）。
 - 作業系統相關的動作抽到 `infra/os/ubuntu.sh`，由 `install.sh` 依 `/etc/os-release` 載入：安裝套件、Docker daemon 的 proxy 設定、註冊與啟動開機服務、重新啟動 Docker、建立帳號。函式的切法留給實作者，原則是主流程不出現 `apt-get` 或 `systemctl`。
 - 驗收標準：Desktop 版就地安裝後，`/opt/challsmith` 與現在逐檔相同、服務與防火牆狀態相同、e2e 全過。`tests/ops-isolation.sh` 只在 Desktop 版使用，維持 bash。
@@ -70,8 +71,9 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 - 安裝程式自己加裝的套件記在 `/etc/challsmith/installed-packages`，供清理與解除安裝使用。
 - proxy：apk 讀環境變數即可。Docker daemon 的 proxy 寫在 `/etc/conf.d/docker`（或它會讀的 `/etc/profile.d/proxy.sh`），由實作者選一種並確認 daemon 拿得到。
 - AppArmor：照試做的步驟。`/etc/default/grub` 不存在（例如 extlinux）時只顯示警告與手動步驟。`lsm=` 已存在就不動。修改前備份。安裝結束時若 AppArmor 尚未生效，明確提示要重開機。
-- OpenRC 服務放在 `infra/openrc/`：instance 防火牆、伺服器防火牆、開機重設。docker 以 `/etc/conf.d/docker` 的 `rc_need` 相依 instance 防火牆服務，規則載入失敗 Docker 就不啟動，對應 systemd 的 drop-in。每次安裝結尾執行 `rc-update -u`。
-- 這三項 OpenRC 行為要在 VM 上實測：防火牆載入失敗時 docker 不啟動、重新啟動 docker 會再跑一次開機重設、重開機後全部自動啟動。
+- OpenRC 服務放在 `infra/openrc/`：instance 防火牆、伺服器防火牆、開機重設。每次安裝結尾執行 `rc-update -u`。
+- 防火牆與 Docker 的關係要和 systemd 版一致（出自 `2026-12-13-instance-egress-design.md`），共三點。第一，開機時規則在 Docker 之前載入。第二，重新載入規則不會重新啟動 Docker，所以重複安裝時直接用 `nft -f` 載入，不重啟防火牆服務，也不用會連帶重啟 docker 的 `need` 相依。第三，Docker 每次啟動都確認規則表存在，不存在就不啟動。第三點在 OpenRC 上沒有 drop-in 可用，建議的做法是在 `/etc/conf.d/docker` 把 `DOCKERD_BINARY` 指向一支包裝腳本，先檢查規則表再 `exec /usr/bin/dockerd`，不修改套件的 init 腳本。這個做法要先在 VM 上確認可行。
+- 這幾項 OpenRC 行為要在 VM 上實測：規則表不存在時 docker 不啟動、重新載入規則時 docker 不重啟、重新啟動 docker 會再跑一次開機重設、重開機後全部自動啟動。
 
 #### compose
 
@@ -84,7 +86,8 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 
 - instance 防火牆（`inet challsmith_instances`）兩個版本共用同一份規則檔，不改。
 - 伺服器版多一張表 `inet challsmith_server`，放在 `infra/firewall/server-firewall.nft`，要求如下：
-  1. instance 不能連 VM 本身的任何 port（例如 sshd），回應封包除外。Desktop 版允許連 VM 的 192.168 位址，是為了讓學員在 VM 上接 reverse shell，伺服器版的監聽在 Kali 上。instance 連 192.168.0.0/16 的其他主機照舊放行。
+  1. instance 不能連 VM 本身的服務（例如 sshd），回應封包除外。Desktop 版允許連 VM 的 192.168 位址，是為了讓學員在 VM 上接 reverse shell，伺服器版的監聽在 Kali 上。instance 連 192.168.0.0/16 的其他主機照舊放行。
+     例外是 VM 位址上題目對外的 port，要和 Desktop 版一樣連得到，否則「題目裡的 bot 造訪玩家給的對外網址」這類題目在伺服器版會壞掉。連別的 instance 的對外 port 會經 DNAT 走 forward，不受這條規則影響。連自己的對外 port 不經 DNAT，而是進到主機上的 docker-proxy，所以送往主機的規則要放行 Docker 配發對外 port 的範圍（Linux 預設的 32768 到 60999），其餘一律拒絕。這是我的決定：這些 port 本來就對整個網段公開，放行不會多給 instance 任何能力。
   2. 從外部介面進來的連線到不了 registry（5000）、3000，以及平台容器的位址（api、chall-manager、redis、資料庫）。
   3. 外部連 CTFd 的 8000 與題目對外的 port 必須照常，包含容器 port 剛好是 3000 或 5000 的題目（這類連線經 DNAT 走 forward，不能被第 2 點誤擋，可用 `ct status dnat` 或撥出的 port 判斷）。
 - 這張表同樣由開機服務在 Docker 之前載入，載入失敗 Docker 不啟動。
@@ -120,8 +123,10 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 
 - 備份檔由標準輸入送進容器。Git 的 token 從環境變數 `CHALLSMITH_GIT_TOKEN` 讀，沒有設定而且在終端機上就提示輸入（不回顯）。token 不寫進資料庫的 Git 設定，clone 用的目錄結束後刪除，不能留在會被匯出的 volume 裡。
 - 匯入：來源一律覆蓋 VM 上的版本，衝突不詢問。格式不合法的題目略過並算失敗。VM 上有、來源沒有的題目不刪除，摘要裡提醒。
-- 匯入上限改成每題各自計算（2000 個檔案、100 MiB），整批另設總上限（我的決定：50000 個檔案、解開後 1 GiB，壓縮檔 1 GiB）。web 的備份還原與 Git 匯入走同一段程式，一併受惠（審查報告第 2 項）。
-- 發佈：對 VM 上全部的題目建立一個批次，用現有的批次發佈執行，每題結束印一行（序號、slug、結果、秒數）。沒變的題目是 `up to date`。
+- 匯入上限改成每題各自計算（2000 個檔案、100 MiB），整批另設總上限（我的決定：20000 個檔案、解開後 512 MiB）。web 的備份還原與 Git 匯入走同一段程式，一併受惠（審查報告第 2 項），web 上傳的壓縮檔上限維持 100 MiB，`release.sh` 的壓縮檔上限是 512 MiB。匯入的內容整包放在記憶體裡，尖峰大約是解開後大小的兩到三倍，所以 `release.sh` 不經過 web 用的預覽暫存，讀入、檢查、寫入之後就釋放。文件要寫明這個上限與記憶體的關係。
+- 題目順序（待使用者確認）：備份與 Git 目前都不帶順序，`challenge.yml` 沒有順序欄位，匯入時依 slug 的字母順序給位置，伺服器版又沒有 web 可以拖曳。建議的做法是備份與 Git 匯出多帶一個順序檔（列出 slug 的清單），`release.sh` 匯入後依它排列，清單裡沒有的題目排在最後。
+- 發佈：對 VM 上全部的題目建立一個批次，用現有的批次發佈執行，每題結束印一行（序號、slug、結果、秒數）。沒變的題目是 `up to date`。來源裡還是草稿的題目也會發佈，因為使用者的要求是全數發佈，不想上線的題目不要放進來源，文件要寫明。
+- 等候上限與監聽位址在 Desktop 版由設定頁寫入 `/etc/challsmith/net/`，不在備份或 Git 裡。伺服器版沒有設定頁，使用預設值（30 秒、`0.0.0.0`），要改的話直接編輯那兩個檔案，文件要寫明做法。
 - 任何一題匯入或發佈失敗：印出該題發佈 log 的最後幾行，不清理，結束碼 1。全部成功才清理（`--no-cleanup` 可跳過）。
 - 開始前列出要做的事並確認一次，`--yes` 略過。輸出用英文，和其他腳本一致。摘要格式：
 
@@ -150,7 +155,7 @@ Desktop 版的清理不變。伺服器版的完整清理分兩段，`--dry-run` 
 1. 停止並移除 `api`、`app-db` 與 `ctfd-setup` 的容器、image，以及 `app-db`、`app-data` 兩個 volume，再清一次沒有容器使用的 image。
 2. 清空容器 log、`/var/log` 下的 log、`/tmp`、root 的 shell 歷史。
 3. 清套件快取（Alpine 是 `/var/cache/apk`，Ubuntu 是 `apt-get clean`），移除安裝程式加裝、執行時用不到的套件（Alpine 的 curl）。
-4. 把根檔案系統的空白空間與 swap 填零（swap 填零後以原本的 UUID 重建）。`--no-zero` 可跳過。文件要提醒這一步會讓主機上的虛擬磁碟檔暫時長大。
+4. 把根檔案系統的空白空間與 swap 填零。swap 分割區保留開頭的 1 MiB（標頭、UUID 與標籤都在裡面），只把後面填零，不重建，因為 busybox 的 `mkswap` 不能指定 UUID。`--no-zero` 可跳過。文件要提醒這一步會讓主機上的虛擬磁碟檔暫時長大。
 5. 寫入 `/etc/challsmith/sealed`。
 
 封裝後，`install.sh` 與 `release.sh` 看到這個標記就拒絕執行並說明：封裝後的 VM 只用來匯出，要改題目請回到快照。原因是資料庫已不在，再發佈會在 CTFd 產生重複的題目。確認訊息要清楚列出封裝會移除什麼，文件建議執行 `release.sh` 之前先拍快照。
@@ -161,6 +166,8 @@ Ubuntu `--server` 的封裝做同樣的事，swap 是檔案時改處理該檔案
 
 `uninstall.sh` 依版本移除對應的服務與防火牆表，Alpine 上移除 OpenRC 服務。GRUB 的 `lsm=` 參數與 apparmor 套件保留並列在「保留的項目」裡。
 
+封裝標記放在 `/etc/challsmith`，解除安裝會刪掉它，而 volume 預設保留，重裝後再發佈就會在 CTFd 產生重複的題目。所以已封裝的 VM 解除安裝時必須加 `--volumes`，沒加就拒絕並說明原因。
+
 #### 測試
 
 - 後端：`app.cli.release` 的單元測試（來源覆蓋、不合法題目、失敗不清理、摘要與結束碼、token 不落地），伺服器版保留規則的測試，匯入上限的測試。
@@ -168,6 +175,8 @@ Ubuntu `--server` 的封裝做同樣的事，swap 是檔案時改處理該檔案
 - 從外部的檢查用 Ubuntu VM 扮演 Kali：連得到 CTFd 與題目 port，連不到 3000、5000 與容器位址，接得到 instance 的 reverse shell。
 - 驗收：Alpine VM 從快照的乾淨狀態安裝、重開機、`release.sh` 匯入並發佈、封裝、再重開機，然後從 Ubuntu VM 註冊、啟動題目、解題。另外量封裝前後的磁碟用量。Ubuntu VM 上 Desktop 版就地升級加 e2e，確認沒有被影響。
 - 題目 image 只留 registry 一份之後，要實測每一種範本的題目都能從 registry 取出並啟動。
+- 封裝不可逆，所以破壞性的測試都從快照開始。我只有 SSH，快照由使用者還原，每一輪測試前我會先提出。
+- Ubuntu `--server` 的實機驗收（待使用者確認）：唯一的 Ubuntu VM 同時是 Desktop 版迴歸測試的對象，也是扮演 Kali 的那一台。要實測 `--server` 的安裝與封裝，需要使用者也替它拍快照，測完還原。沒有快照的話，Ubuntu `--server` 只驗到安裝與解除安裝，封裝的部分只有程式審查。
 
 #### 文件
 

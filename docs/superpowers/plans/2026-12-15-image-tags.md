@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 四個 image 改用跟著上游走的 tag，CTFd 的資料庫換 MariaDB 大版本時自動升級資料，下載 Pulumi plugin 時不驗證 TLS 憑證。
+**Goal:** 四個 image 改用跟著上游走的 tag，CTFd 的資料庫換 MariaDB 大版本時自動升級資料，下載 Pulumi plugin 時在 `GIT_SSL_NO_VERIFY=true` 的環境略過 TLS 憑證檢查。
 
-**Architecture:** 只有設定、測試資料與文件的變更，沒有新的程式。唯一有行為差異的是 CTFd 的資料庫從 MariaDB 11.8 換成 12.3，靠官方 image 的 `MARIADB_AUTO_UPGRADE` 升級既有資料，所以驗收的重心在 dev VM 上的升級與全新安裝兩條路。
+**Architecture:** 只有設定、測試資料、一個 shell 函式與文件的變更。有行為差異的是兩處：CTFd 的資料庫從 MariaDB 11.8 換成 12.3，靠官方 image 的 `MARIADB_AUTO_UPGRADE` 升級既有資料；`install.sh` 的 `fetch_verified` 依現有的 `GIT_SSL_NO_VERIFY` 決定 curl 要不要加 `-k`。驗收的重心在 dev VM 上的升級與全新安裝兩條路。
 
 **Tech Stack:** Docker、docker compose、MariaDB 官方 image、bash、pytest。
 
@@ -23,18 +23,18 @@
 
 - 其他 image 都不動。`docs/superpowers/` 底下的舊文件是歷史紀錄，不改。`authoring.md` 裡的 `csftech/php-ext:8.3.37-fpm-alpine3.24` 是另一個 image 的 tag，不改。
 - `MARIADB_AUTO_UPGRADE: "1"` 只加在 `infra/compose.yaml` 的 `ctfd-db`。範本的 db 每次啟動都是全新的資料，不需要。
-- `install.sh` 只改 `fetch_verified` 裡的兩行 `curl`，寫成 `curl -fkL --retry 3`。Burp 的下載不動，腳本維持 bash（改成 sh 是下一個 PR）。
+- `install.sh` 只改 `fetch_verified`：`GIT_SSL_NO_VERIFY` 剛好是 `true` 時兩行 `curl` 才加 `-k`，其他的值（包含空的與 `1`）照舊驗證憑證。不新增設定項。Burp 的下載不動，腳本維持 bash（改成 sh 是下一個 PR），但新寫的幾行只用 POSIX sh 的語法。
 - 文件中英兩版逐份對齊，改完 `python tests/docs-check.py` 要是 `docs check: OK`。zh-TW 用台灣用語，中英文之間加空格。
 - 程式與腳本的寫法以人為本，註解只寫看不出來的原因。
 - 測試只用假資料。公開 repo 不能出現 VM 的真實 IP 或帳密，寫下來時一律用 192.168.x.y。不讀取也不印出 `.env`、`challsmith.env`、`nexus.credentials`。
 - commit 訊息用英文 conventional 格式，結尾加上實作者自己模型的 `Co-Authored-By`，檔案用 LF，不 push。push、PR、合併都要使用者明確同意。
-- 測試在 dev VM 上跑：`sh <scratchpad>/vmtest.sh backend|frontend|smoke`。VM 只能透過 scratchpad 的 `vm.sh` 與 `vmtest.sh`。
+- 測試在 dev VM 上跑：`sh <scratchpad>/vmtest.sh backend|frontend|smoke`（後端可以接一個測試檔或一個 `-k` 字，參數不加引號）。VM 只能透過 scratchpad 的 `vm.sh` 與 `vmtest.sh`。
 
 ## Review Focus
 
 - 既有安裝的資料庫是 MariaDB 11.8：升級後 CTFd 的資料要留著，管理者要登得進去（Task 3 的升級預演與正式安裝）。
 - 全新的資料庫直接用 12.3：CTFd 要能建表、跑完 plugin 的 migration 並完成初始設定（Task 3 的全新資料庫檢查）。
-- 會重新簽發 TLS 憑證的 proxy：plugin 與 checksum 檔都要下載得到（Task 3 用自簽憑證的伺服器，main 的函式失敗、分支的函式成功）。
+- 會重新簽發 TLS 憑證的 proxy：設了 `GIT_SSL_NO_VERIFY=true` 時 plugin 與 checksum 檔都下載得到；沒設，或值不是剛好 `true` 時，仍然因為憑證不被信任而失敗（Task 3 Step 1 的四種情況）。
 - `nginx-php-db` 範本換成 `mariadb:lts`、`tcp` 範本與兩支測試腳本換成 `alpine:latest`：instance 要能 healthy，測試腳本依賴的 busybox `nc` 參數要還能用（Task 3 的 smoke、e2e 與 ops 隔離檢查）。
 - 換 tag 之後的發佈前清理：舊的 `mariadb:11` 不再被保留，`mariadb:lts` 要留著（Task 3 在 e2e 的清理之後檢查 image 清單）。
 
@@ -112,41 +112,51 @@ git add -A
 git commit -m "chore: follow upstream with the image tags (node 26, mariadb lts, alpine latest)"
 ```
 
-### Task 2: plugin 下載不驗證 TLS 憑證
+### Task 2: plugin 下載在 `GIT_SSL_NO_VERIFY=true` 時略過憑證檢查
 
 **Files:**
-- Modify: `install.sh:260-261`、`challsmith.env.example:49`
-- Modify: `docs/en/install.md`、`docs/zh-TW/install.md`（Pulumi docker plugin 一節）、`docs/en/security.md`、`docs/zh-TW/security.md`（已知限制）
+- Modify: `install.sh`（`fetch_verified`，目前在第 255 到 273 行）、`challsmith.env.example`（第 71 到 73 行 `GIT_SSL_NO_VERIFY` 的說明）
+- Modify: `docs/en/install.md`、`docs/zh-TW/install.md`（Pulumi docker plugin 一節，以及 Nexus 套件來源一節裡 `GIT_SSL_NO_VERIFY` 那一項）、`docs/en/security.md`、`docs/zh-TW/security.md`（已知限制）
 
-- [ ] **Step 1: 改兩行 `curl`**
+**Interfaces:**
+- Produces: `fetch_verified <來源> <檔名> <checksum 檔名> <本機 checksum 檔或 ""> <輸出檔>` 的參數不變，多讀一個全域變數 `GIT_SSL_NO_VERIFY`（來自 `challsmith.env`）。Task 3 會從 `install.sh` 取出這個函式單獨執行，所以它必須維持從第 0 欄的 `fetch_verified() {` 開始、到第 0 欄的 `}` 結束，而且除了這個變數以外不依賴函式外的東西。
 
-`fetch_verified` 的 `http://*|https://*)` 分支改成下面的樣子，註解加在兩行之前：
+- [ ] **Step 1: 改 `fetch_verified`**
+
+區域變數多一個 `insecure=`，`case` 之前決定它的值，兩行 `curl` 用 `${insecure:+-k}`：
 
 ```bash
-      # -k: a company proxy that re-signs TLS breaks the redirect to the release host. The checksum file comes over
-      # the same kind of connection, so the check below only detects a damaged download.
-      curl -fkL --retry 3 -o "$out" "$src" || { echo "Download failed: $src" >&2; exit 1; }
-      curl -fkL --retry 3 -o "$sf" "${src%/*}/$sums" || { echo "Checksum download failed: ${src%/*}/$sums" >&2; exit 1; } ;;
+fetch_verified() {
+  local src=$1 asset=$2 sums=$3 localsums=$4 out=$5 sf="$5.sums" want got insecure=
+  # A company proxy that re-signs TLS fails curl's certificate check on the redirect to the release host.
+  # GIT_SSL_NO_VERIFY=true is the setting for such a proxy, so only then curl skips the check (-k). The checksum
+  # file then comes over the same kind of connection, so the check below only detects a damaged download.
+  [ "${GIT_SSL_NO_VERIFY:-}" != true ] || insecure=1
+  case "$src" in
+    http://*|https://*)
+      [ -z "$insecure" ] || echo "GIT_SSL_NO_VERIFY=true: downloading $asset without TLS certificate checks." >&2
+      curl -fL ${insecure:+-k} --retry 3 -o "$out" "$src" || { echo "Download failed: $src" >&2; exit 1; }
+      curl -fL ${insecure:+-k} --retry 3 -o "$sf" "${src%/*}/$sums" || { echo "Checksum download failed: ${src%/*}/$sums" >&2; exit 1; } ;;
 ```
+
+函式其餘的部分不變。
 
 - [ ] **Step 2: 檢查**
 
-Run: `bash -n install.sh && grep -c 'curl -fkL --retry 3' install.sh && grep -c 'curl -fL' install.sh`
-Expected: 語法正確，依序印出 `2` 與 `0`。
+Run: `bash -n install.sh && grep -c 'curl -fL ${insecure:+-k} --retry 3' install.sh`
+Expected: 語法正確，印出 `2`。實際的行為在 Task 3 Step 1 用自簽憑證的伺服器驗證。
 
 - [ ] **Step 3: 文件**
 
-- `docs/en/install.md` 的 Pulumi 一節，把「The checksum file comes from the same host as the download, so this check detects corruption but not a compromised host.」換成：
-
-  > The download and its checksum file are fetched without TLS certificate checks (`curl -k`), so that they also get through a company proxy that re-signs HTTPS traffic. Both come from the same host over the same kind of connection, so the check detects a damaged download, not a compromised host or a tampered connection.
-
-- `docs/zh-TW/install.md` 對應的那一項換成：
-
-  > 下載檔與 checksum 檔都不驗證 TLS 憑證（`curl -k`），這樣才通得過會重新簽發 HTTPS 憑證的公司 proxy。兩者來自同一個主機、走同樣的連線，所以這項檢查只能發現檔案損毀，無法防範主機被入侵或連線被竄改。
-
-- `docs/en/security.md` 已知限制裡的「the Pulumi plugin checksum detects corruption but not a compromised download host」換成「the Pulumi plugin is downloaded without TLS certificate checks, and its checksum detects corruption but not a compromised download host or a tampered connection」。
-- `docs/zh-TW/security.md` 的「Pulumi plugin 的 checksum 只能發現檔案損毀，擋不住被入侵的下載來源」換成「Pulumi plugin 下載時不驗證 TLS 憑證，checksum 也只能發現檔案損毀，擋不住被入侵的下載來源或被竄改的連線」。
-- `challsmith.env.example` 第 49 行的「A URL is verified against the release checksums file next to it」前面補上「downloaded without TLS certificate checks and」，必要時重新斷行。
+- `docs/en/install.md` 的 Pulumi 一節：
+  - 「With the proxy variables set, this download needs no further configuration.」後面接一句「If the proxy re-signs HTTPS traffic with its own certificate, set `GIT_SSL_NO_VERIFY=true`: the download then skips the TLS certificate check (`curl -k`).」
+  - 「The checksum file comes from the same host as the download, so this check detects corruption but not a compromised host.」後面接一句「With `GIT_SSL_NO_VERIFY=true` both files are fetched without the certificate check, so it does not detect a tampered connection either.」
+- `docs/zh-TW/install.md` 對應的兩處：
+  - 「設好 proxy 變數後，這個下載不需要其他設定。」後面接一句「如果 proxy 會用自己的憑證重新簽發 HTTPS 連線，請設定 `GIT_SSL_NO_VERIFY=true`，下載時就會略過 TLS 憑證檢查（`curl -k`）。」
+  - 「checksum 檔與下載檔來自同一個主機，所以這項檢查只能發現檔案損毀，無法防範主機本身被入侵。」後面接一句「設了 `GIT_SSL_NO_VERIFY=true` 時，兩個檔案都不驗證憑證，所以連線被竄改也發現不了。」
+- Nexus 套件來源一節裡 `GIT_SSL_NO_VERIFY=true` 那一項：英文的「makes the `git clone` of the CTFd plugin skip the TLS check」改成「makes the `git clone` of the CTFd plugin and the download of the Pulumi plugin skip the TLS check」，中文的「會讓 CTFd plugin 的 `git clone` 略過 TLS 憑證檢查」改成「會讓 CTFd plugin 的 `git clone` 與 Pulumi plugin 的下載略過 TLS 憑證檢查」。
+- `security.md` 的已知限制：英文的「skips the TLS check for the CTFd plugin clone and for git in the challenge build steps」改成「skips the TLS check for the CTFd plugin clone, for the Pulumi plugin download and for git in the challenge build steps」，中文的「會讓 CTFd plugin 的 clone 略過 TLS 檢查」改成「會讓 CTFd plugin 的 clone 與 Pulumi plugin 的下載略過 TLS 檢查」。
+- `challsmith.env.example` 的 `GIT_SSL_NO_VERIFY` 說明：「in the install-time git clone of the CTFd plugin」改成「in the install-time git clone of the CTFd plugin and download of the Pulumi plugin」，必要時重新斷行。
 
 Run: `python tests/docs-check.py`
 Expected: `docs check: OK`。
@@ -155,20 +165,27 @@ Expected: `docs check: OK`。
 
 ```bash
 git add -A
-git commit -m "fix(install): download the Pulumi plugin without TLS certificate checks"
+git commit -m "fix(install): let GIT_SSL_NO_VERIFY=true cover the Pulumi plugin download"
 ```
 
-### Task 3: dev VM 驗收（由主控者執行）
+### Task 3: dev VM 驗收（由主控者在整個分支的審查與修正之後執行）
 
 **Interfaces:**
-- Consumes: Task 1 與 Task 2 的 commit。分支的樹用 `git archive --format=tar HEAD` 送到 Ubuntu dev VM 的 `~/cs-pr1`。
+- Consumes: 審查後分支最後的 commit。它的樹用 `git archive --format=tar HEAD` 送到 Ubuntu dev VM 的 `~/cs-pr1`。
 
 每一步的結果都記在進度檔。任何一步不符預期就停下來找原因，不往下做。
 
-- [ ] **Step 1: `-k` 的失敗與成功**
+- [ ] **Step 1: 憑證檢查的四種情況**
 
-在 VM 的暫存目錄用 `openssl req -x509` 產生自簽憑證，`openssl s_server -accept 18443 -WWW` 提供一個假的 `asset.tar.gz` 與它的 sha256 清單。分別從 main（`/opt/challsmith/install.sh`）與分支（`~/cs-pr1/install.sh`）用 `sed -n '/^fetch_verified() {/,/^}/p'` 取出函式，各自執行 `fetch_verified https://127.0.0.1:18443/asset.tar.gz asset.tar.gz sums.txt "" out.bin`。
-Expected: main 的函式印出 `Download failed` 且結束碼 1。分支的函式結束碼 0，`out.bin` 與原檔相同。
+在 VM 的暫存目錄用 `openssl req -x509` 產生自簽憑證，`openssl s_server -accept 18443 -WWW` 提供一個假的 `asset.tar.gz` 與它的 sha256 清單。用 `sed -n '/^fetch_verified() {/,/^}/p'` 從 main 的 `/opt/challsmith/install.sh` 與分支的 `~/cs-pr1/install.sh` 各取出函式，執行 `fetch_verified https://127.0.0.1:18443/asset.tar.gz asset.tar.gz sums.txt "" out.bin`。
+Expected:
+
+| 函式 | `GIT_SSL_NO_VERIFY` | 結果 |
+|---|---|---|
+| main | 沒設 | 印出 `Download failed`，結束碼 1 |
+| 分支 | 沒設 | 印出 `Download failed`，結束碼 1 |
+| 分支 | `1` | 印出 `Download failed`，結束碼 1 |
+| 分支 | `true` | 結束碼 0，`out.bin` 與原檔相同，stderr 有 `without TLS certificate checks` |
 
 - [ ] **Step 2: 全新的資料庫**
 
@@ -178,14 +195,14 @@ CTFd 因為連不到 chall-manager 而起不來時，改把這三個容器接到
 
 - [ ] **Step 3: 升級預演**
 
-停掉 `ctfd` 與 `ctfd-db`，把 volume `challsmith_ctfd-db` 打包成 `/root/ctfd-db-11.8.tar`（root、600），再把兩個服務啟動回來。把這包資料解到拋棄式的 volume，用 `mariadb:lts` 加 `MARIADB_AUTO_UPGRADE=1` 啟動，再接一個拋棄式的 CTFd。資料庫密碼從執行中的容器讀進只有 root 能讀的 env 檔，不出現在命令列與輸出。
-Expected: 資料庫的 log 有 `Starting mariadb-upgrade` 與 `Finished mariadb-upgrade`，`select version()` 是 12.3.x，`mariadb_upgrade_info` 也是 12.3.x，容器在 100 秒內變成 healthy（記下秒數）。CTFd 的 `/setup` 回 302、`/login` 回 200。做完刪掉拋棄式的容器、網路與 volume，`/root/ctfd-db-11.8.tar` 留著當還原用的備份。
+停掉 `ctfd` 與 `ctfd-db`，把 volume `challsmith_ctfd-db` 打包成 `/root/ctfd-db-11.8.tar`（root、600），再把兩個服務啟動回來。把這包資料解到拋棄式的 volume，用 `mariadb:lts` 加 `MARIADB_AUTO_UPGRADE=1` 啟動，再接一個拋棄式的 CTFd。資料庫的連線字串從執行中的容器讀進只有 root 能讀的 env 檔，不出現在命令列與輸出。
+Expected: 資料庫的 log 有 `Starting mariadb-upgrade` 與 `Finished mariadb-upgrade`，`mariadbd --version` 是 12.3.x，`mariadb_upgrade_info` 也是 12.3.x，容器在 100 秒內變成 healthy（記下秒數）。CTFd 的 `/setup` 回 302、`/login` 回 200。做完刪掉拋棄式的容器、網路與 volume，`/root/ctfd-db-11.8.tar` 留著當還原用的備份。
 
 - [ ] **Step 4: 正式就地安裝**
 
-安裝前記下資料庫的快照（管理者那一列的建立時間、密碼雜湊的 sha256、`alembic_version`、使用者數），存在 root 才能讀的檔案。移除 chall-manager 裡的 Pulumi docker plugin，強迫安裝程式重新下載。以 root 透過 `systemd-run` 在 `~/cs-pr1` 執行 `./install.sh`，沿用先前的 Burp 下載看門狗與最多兩次嘗試。
+安裝前記下資料庫的快照（管理者那一列的建立時間、密碼雜湊的 sha256、`alembic_version`、使用者數），存在 root 才能讀的檔案。移除 chall-manager 裡的 Pulumi docker plugin，強迫安裝程式重新下載（VM 的 `challsmith.env` 沒有設 `GIT_SSL_NO_VERIFY`，所以這次走的是照常驗證憑證的路）。以 root 透過 `systemd-run` 在 `~/cs-pr1` 執行 `./install.sh`，沿用先前的 Burp 下載看門狗與最多兩次嘗試。
 Expected:
-- 安裝結束碼 0，輸出有 `Pulumi docker plugin 5.3.0 installed.`，沒有新產生的密碼。
+- 安裝結束碼 0，輸出有 `Pulumi docker plugin 5.3.0 installed.`，沒有 `without TLS certificate checks`，沒有新產生的密碼。
 - 所有服務執行中，`ctfd-db` 用的是 `mariadb:lts`，版本 12.3.x，log 有升級的兩行。
 - 安裝後的快照與安裝前相同。
 - CTFd 首頁回 200 或 302，web 的 `/login` 回 200，防火牆的兩張表都在，`/opt/challsmith` 與 `~/cs-pr1` 沒有差異。
@@ -202,4 +219,4 @@ e2e 的清理之後，`docker images` 裡沒有 `mariadb:11`，有 `mariadb:lts`
 
 ---
 
-完成後依 superpowers:finishing-a-development-branch 收尾。最後的訊息要列出全部的裁決與延後的小項目，並說明 dev VM 的資料庫已經升級到 12.3。
+完成後依 superpowers:finishing-a-development-branch 收尾。最後的訊息要列出全部的裁決與延後的小項目，並說明 dev VM 的資料庫已經升級到 12.3，以及公司的 `challsmith.env` 要有 `GIT_SSL_NO_VERIFY=true` 才會略過憑證檢查。
