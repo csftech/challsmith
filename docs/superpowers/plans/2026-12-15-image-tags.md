@@ -359,4 +359,4 @@ e2e 之前先記下 `alpine:3.24` 在不在本機（在才能驗證它會被移�
 
 ---
 
-完成後依 superpowers:finishing-a-development-branch 收尾。最後的訊息要列出全部的裁決與延後的小項目，並說明 CTFd 的資料庫為什麼留在 `mariadb:11`，以及公司的 `challsmith.env` 要有 `GIT_SSL_NO_VERIFY=true` 才會略過憑證檢查。
+完成後依 superpowers:finishing-a-development-branch 收尾。最後的訊息要列出全部的裁決與延後的小項目，並說明 CTFd 的資料庫為什麼留在 `mariadb:11`，以及 `challsmith.env` 要有 `GIT_SSL_NO_VERIFY=true` 才會略過憑證檢查。
