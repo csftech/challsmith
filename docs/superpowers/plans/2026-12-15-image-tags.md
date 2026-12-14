@@ -348,14 +348,14 @@ Expected:
 - 安裝結束碼 0，輸出有 `Pulumi docker plugin 5.3.0 installed.`，沒有 `without TLS certificate checks`，沒有新產生的密碼。
 - 所有服務執行中，`ctfd-db` 仍是 `mariadb:11`（11.8.x），健康狀態是 healthy。
 - 安裝後的快照與安裝前相同。
-- web 的 image 是 Node 26、Alpine 3.25。
+- 記下 web image 實際的 Node 與 Alpine 版本。Node 要是 26.x；Alpine 的版本由 Node 的官方 image 決定，不一定和 `alpine:latest` 同步，所以只記錄、不設預期值。
 - CTFd 首頁回 200 或 302，web 的 `/login` 回 200，防火牆的兩張表都在，`/opt/challsmith` 與 `~/cs-pr1` 沒有差異。
 
 - [ ] **Step 4: e2e、smoke 與 ops 隔離檢查**
 
 Run（VM 上）：以 `aps` 執行 `/opt/challsmith/tests/e2e/run.sh`，`sh <scratchpad>/vmtest.sh smoke`，以 root 執行 `/opt/challsmith/tests/ops-isolation.sh`。
 Expected: e2e 15 個通過、清理測試通過、最後一行是 `no challenge-* containers or volumes left`。smoke 最後一行是 `ALL PASS`，這也證明 `nginx-php-db` 範本在 MariaDB 12.3 上能初始化並讓 php 讀到資料。隔離檢查最後一行是 `ops isolation: PASS`，印出的 `note:` 略過項目要列進報告。
-e2e 的清理之後，`docker images` 裡有 `mariadb:11` 與 `mariadb:lts`。e2e 留下的批次紀錄照 12 月 14 日的做法先看再刪。
+e2e 之前先記下 `alpine:3.24` 在不在本機（在才能驗證它會被移除）。e2e 的清理之後，`mariadb:11`、`mariadb:lts` 與 `alpine:latest` 都還在，`alpine:3.24` 不在了。e2e 留下的批次紀錄照 12 月 14 日的做法先看再刪。
 
 ---
 

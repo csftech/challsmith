@@ -57,6 +57,7 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 - 複製時排除 `challsmith.env`，新的 env 檔在暫存檔組好後用 `mv` 一次換上，不再有「已覆蓋、密碼還沒補回」的空窗（審查報告第 5 項，因為改寫同一段所以一起做，這是我的決定）。
 - 作業系統相關的動作抽到 `infra/os/ubuntu.sh`，由 `install.sh` 依 `/etc/os-release` 載入：安裝套件、Docker daemon 的 proxy 設定、註冊與啟動開機服務、重新啟動 Docker、建立帳號。函式的切法留給實作者，原則是主流程不出現 `apt-get` 或 `systemctl`。
 - 驗收標準：Desktop 版就地安裝後，`/opt/challsmith` 與現在逐檔相同、服務與防火牆狀態相同、e2e 全過。`tests/ops-isolation.sh` 只在 Desktop 版使用，維持 bash。
+- 第一個 PR 新增的 `tests/fetch-verified-test.sh` 用 `bash -c` 執行從 `install.sh` 取出的 `fetch_verified`，這個 PR 要改成用 `sh`，並在 dash 與 busybox ash 各跑一次。它用前後各有一個空白的 `-k` 判斷有沒有略過憑證檢查，改寫那兩行 `curl` 時要留意。
 
 ### 第三個 PR：伺服器版與 Alpine
 
