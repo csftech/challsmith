@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Remove challsmith from this VM. Run: sudo ./uninstall.sh [--volumes] [--yes]
 #   Removes every Docker container, image and network and the build cache (all of Docker, not only
 #   challsmith's), the challsmith systemd units, the ops and instance firewalls, /etc/challsmith and /opt/challsmith.
@@ -7,6 +7,7 @@
 #   --yes      do not ask for confirmation
 set -euo pipefail
 
+SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST=/opt/challsmith
 VOLUMES=0 YES=0
 for a in "$@"; do
@@ -17,9 +18,12 @@ for a in "$@"; do
   esac
 done
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo ./uninstall.sh" >&2; exit 1; }
+. /etc/os-release
+[ -f "$SRC/infra/os/${ID:-}.sh" ] || { echo "Unsupported system (${PRETTY_NAME:-unknown})" >&2; exit 1; }
+. "$SRC/infra/os/$ID.sh"
 DOCKER=0; ! docker info >/dev/null 2>&1 || DOCKER=1
 if [ "$DOCKER" -eq 0 ] && command -v docker >/dev/null; then
-  echo "Docker is installed but not running, so its containers would stay without their firewalls. Start it (sudo systemctl start challsmith-instance-firewall docker) and rerun. If Docker still does not start, see \"Docker does not start\" in docs/en/troubleshooting.md. Nothing was changed." >&2
+  echo "Docker is installed but not running, so its containers would stay without their firewalls. Start it ($OS_START_HINT) and rerun. If Docker still does not start, see \"Docker does not start\" in docs/en/troubleshooting.md. Nothing was changed." >&2
   exit 1
 fi
 
@@ -32,17 +36,13 @@ else
   echo "  - $DEST except challsmith.env, /etc/challsmith (including the Nexus login), the challsmith systemd units and the ops and instance firewalls"
 fi
 if [ "$YES" -eq 0 ]; then
-  ans=; read -r -p "Type yes to continue: " ans || true
+  ans=
+  printf 'Type yes to continue: '
+  read -r ans || true
   [ "$ans" = yes ] || { echo "Aborted, nothing removed."; exit 1; }
 fi
 
-# units first, so the boot reset does not run against a half-removed stack
-for u in challsmith-boot-reset.service challsmith-ops-firewall.service challsmith-instance-firewall.service; do
-  systemctl disable --now "$u" >/dev/null 2>&1 || true
-  rm -f "/etc/systemd/system/$u"
-done
-rm -f /etc/systemd/system/docker.service.d/challsmith-instance-firewall.conf
-systemctl daemon-reload
+os_remove_services
 
 if [ "$DOCKER" -eq 1 ]; then
   ids="$(docker ps -aq)"
@@ -71,12 +71,11 @@ if [ "$VOLUMES" -eq 0 ]; then
   echo "    Remove both with: sudo ./uninstall.sh --volumes"
 fi
 echo "  - Docker Engine, compose and buildx (packages)"
-for f in /etc/systemd/system/docker.service.d/http-proxy.conf /etc/docker/daemon.json /etc/docker/daemon.json.bak \
-  /etc/apt/apt.conf.d/90challsmith-proxy /opt/BurpSuite /usr/share/applications/burpsuite.desktop \
-  /etc/firefox/policies/policies.json; do
+for f in $OS_KEPT_FILES /etc/docker/daemon.json /etc/docker/daemon.json.bak \
+  /opt/BurpSuite /usr/share/applications/burpsuite.desktop /etc/firefox/policies/policies.json; do
   [ ! -e "$f" ] || echo "  - $f"
 done
-echo "  - the packages the installer added: curl gettext-base rsync openssl python3 nftables"
+echo "  - the packages the installer added: $OS_ADDED_PACKAGES"
 for u in aps ops; do
   ! id "$u" >/dev/null 2>&1 || echo "  - user $u and /home/$u ($(id -nG "$u" | tr ' ' ','))"
 done
