@@ -96,4 +96,4 @@ Docker 預設的位址池設為 172.16.0.0/12 切成 /24（`install.sh` 寫入 `
 
 「拿到 vmdk 的人都能取得 root」這類限制，列在[已知限制](troubleshooting.md#已知限制)。
 
-供應鏈方面的注意事項寫在[安裝](install.md)。Burp Suite 的安裝檔沒有驗證（[安裝](install.md#安裝-1)）。Pulumi plugin 的 checksum 只能發現檔案損毀，擋不住被入侵的下載來源（[Pulumi docker plugin](install.md#pulumi-docker-plugin)）。`GIT_SSL_NO_VERIFY` 會讓 CTFd plugin 的 clone 略過 TLS 檢查，掛載 proxy secret 的題目 build 步驟裡的 git 也一樣，而 http 的 Nexus 會以明碼傳送帳密（[Nexus 套件來源](install.md#nexus-套件來源)）。
+供應鏈方面的注意事項寫在[安裝](install.md)。Burp Suite 的安裝檔沒有驗證（[安裝](install.md#安裝-1)）。Pulumi plugin 的 checksum 只能發現檔案損毀，擋不住被入侵的下載來源（[Pulumi docker plugin](install.md#pulumi-docker-plugin)）。`GIT_SSL_NO_VERIFY` 會讓 CTFd plugin 的 clone 與 Pulumi plugin 的下載略過 TLS 檢查，掛載 proxy secret 的題目 build 步驟裡的 git 也一樣，而 http 的 Nexus 會以明碼傳送帳密（[Nexus 套件來源](install.md#nexus-套件來源)）。

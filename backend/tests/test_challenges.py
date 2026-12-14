@@ -89,7 +89,7 @@ def test_put_file_bad_path(api, path):
 def test_put_file_to_image_service_rejected(api):
     make(api)
     meta = api.get("/challenges/c1").json()["meta"]
-    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:11"}]}).status_code == 200
+    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:lts"}]}).status_code == 200
     assert api.put("/challenges/c1/files/services/db/x", content=b"x").status_code == 400
 
 

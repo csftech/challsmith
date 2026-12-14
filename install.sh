@@ -254,11 +254,16 @@ PULUMI_DOCKER_VERSION="$(sed -n 's|.*pulumi-docker/sdk/v5 v||p' "$DEST/infra/sce
 
 # fetch_verified <source url|path> <asset name> <checksums name> <local checksums file|""> <out file>
 fetch_verified() {
-  local src=$1 asset=$2 sums=$3 localsums=$4 out=$5 sf="$5.sums" want got
+  local src=$1 asset=$2 sums=$3 localsums=$4 out=$5 sf="$5.sums" want got insecure=
+  # A company proxy that re-signs TLS fails curl's certificate check on the redirect to the release host.
+  # GIT_SSL_NO_VERIFY=true is the setting for such a proxy, so only then curl skips the check (-k). The checksum
+  # file then comes over the same kind of connection, so the check below only detects a damaged download.
+  [ "${GIT_SSL_NO_VERIFY:-}" != true ] || insecure=1
   case "$src" in
     http://*|https://*)
-      curl -fL --retry 3 -o "$out" "$src" || { echo "Download failed: $src" >&2; exit 1; }
-      curl -fL --retry 3 -o "$sf" "${src%/*}/$sums" || { echo "Checksum download failed: ${src%/*}/$sums" >&2; exit 1; } ;;
+      [ -z "$insecure" ] || echo "GIT_SSL_NO_VERIFY=true: downloading $asset without TLS certificate checks." >&2
+      curl -fL ${insecure:+-k} --retry 3 -o "$out" "$src" || { echo "Download failed: $src" >&2; exit 1; }
+      curl -fL ${insecure:+-k} --retry 3 -o "$sf" "${src%/*}/$sums" || { echo "Checksum download failed: ${src%/*}/$sums" >&2; exit 1; } ;;
     *)
       [ -f "$src" ] || { echo "Local file not found: $src" >&2; exit 1; }
       cp "$src" "$out"

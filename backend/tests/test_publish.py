@@ -128,9 +128,9 @@ def test_build_additional_multi(db):
     svcs = {s["name"]: s for s in json.loads(add["services"])}
     assert svcs["db"]["image"] == f"{PREFIX}/n-db:1"
     mirrored = meta.model_copy(update={"services": [
-        s.model_copy(update={"image": "mariadb:11", "shared": False}) if s.name == "db" else s for s in meta.services]})
+        s.model_copy(update={"image": "mariadb:lts", "shared": False}) if s.name == "db" else s for s in meta.services]})
     _, add2 = publish_service.build_additional(mirrored, {"web": images["web"], "php": images["php"]})
-    assert {s["name"]: s for s in json.loads(add2["services"])}["db"]["image"] == f"{PREFIX}/mirror/mariadb:11"
+    assert {s["name"]: s for s in json.loads(add2["services"])}["db"]["image"] == f"{PREFIX}/mirror/mariadb:lts"
     assert svcs["web"]["entry"] is True and svcs["web"]["port"] == 80
     assert add["memory"] == "512m" and all(isinstance(v, str) for v in add.values())
 
@@ -221,7 +221,7 @@ def test_publish_fails_on_shared_clash(db):
 
 def test_mirror_ref():
     m = publish_service.mirror_ref
-    assert m("mariadb:11", PREFIX) == f"{PREFIX}/mirror/mariadb:11"
+    assert m("mariadb:lts", PREFIX) == f"{PREFIX}/mirror/mariadb:lts"
     assert m("library/redis:8", PREFIX) == f"{PREFIX}/mirror/library/redis:8"
     assert m("nginx", PREFIX) == f"{PREFIX}/mirror/nginx:latest"
     assert m("localhost:5000/x:1", PREFIX) == "localhost:5000/x:1"
@@ -249,14 +249,14 @@ def test_publish_mirrors_image_service(db):
     challenge_service.create_challenge(db, "c1", "php", "C")
     meta = challenge_service.meta_of(db.scalar(select(Challenge)))
     challenge_service.update_meta(db, "c1", meta.model_copy(update={"scenario": "multi", "services": [
-        *meta.services, challenge_schema.ServiceSpec(name="db", image="mariadb:11")]}), False)
+        *meta.services, challenge_schema.ServiceSpec(name="db", image="mariadb:lts")]}), False)
     run_id = publish_service.start_run(db, "c1")
     docker = FakeDocker()
     publish_service.run_publish(factory, run_id, "c1", docker, FakeCtfd())
     db.expire_all()
     assert db.get(PublishRun, run_id).status == "succeeded"
-    assert ("pull", "mariadb:11") in docker.calls
-    assert ("push", f"{PREFIX}/mirror/mariadb:11") in docker.calls
+    assert ("pull", "mariadb:lts") in docker.calls
+    assert ("push", f"{PREFIX}/mirror/mariadb:lts") in docker.calls
 
 
 def test_publish_build_failure_stops(db):

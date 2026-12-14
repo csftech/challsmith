@@ -101,13 +101,13 @@ On the dev VM only (not part of the install), a native `go` older than `go.mod` 
 
 The installer downloads the Pulumi docker provider plugin from the GitHub releases (installed into the Pulumi home of chall-manager, volume `cm-pulumi`) and verifies it against the checksum file published next to it (pulumi-docker publishes SHA-1).
 
-With the proxy variables set, this download needs no further configuration.
+With the proxy variables set, this download needs no further configuration. If the proxy re-signs HTTPS traffic with its own certificate, set `GIT_SSL_NO_VERIFY=true`: the download then skips the TLS certificate check (`curl -k`).
 
 To override the download, set `PULUMI_DOCKER_PLUGIN` to a different URL or to an absolute local file path.
 
 - A URL is verified against the checksum file in the same directory.
 - For a local file, set `PULUMI_DOCKER_CHECKSUMS` to a local checksum file, otherwise verification is skipped with a warning.
-- The checksum file comes from the same host as the download, so this check detects corruption but not a compromised host.
+- The checksum file comes from the same host as the download, so this check detects corruption but not a compromised host. With `GIT_SSL_NO_VERIFY=true` both files are fetched without the certificate check, so it does not detect a tampered connection either.
 
 The plugin version is read from `infra/scenarios/go.mod` (pulumi-docker v5.3.0), and a plugin you supply yourself must be that version.
 
@@ -128,7 +128,7 @@ Docker Hub images are still pulled through the proxy, but the packages that imag
 - In `challsmith.env`, set any of `NEXUS_APK_URL`, `NEXUS_PYPI_URL`, `NEXUS_NPM_URL`, `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` (see `challsmith.env.example`). The URLs carry no login. `NEXUS_GOPROXY` and `NEXUS_GOSUMDB` also serve the scenario build.
 - Put the login in `nexus.credentials` next to `challsmith.env` (copy `nexus.credentials.example`): two lines, `NEXUS_USER=` and `NEXUS_PASSWORD=`. Leave the file out if your Nexus needs no login.
 - `sudo ./install.sh` moves the file to `/etc/challsmith/secrets/nexus.credentials` (directory `0700`, file `0600`, owner root). The copy in the repository is deleted, and nothing goes to `/opt/challsmith`. Without a new file in the repository, the stored one stays.
-- `GIT_SSL_NO_VERIFY=true` makes the `git clone` of the CTFd plugin skip the TLS check, for a proxy with its own certificate. It also sets the `git_ssl_no_verify` secret of challenge builds, and only the exact value `true` counts.
+- `GIT_SSL_NO_VERIFY=true` makes the `git clone` of the CTFd plugin and the download of the Pulumi plugin skip the TLS check, for a proxy with its own certificate. It also sets the `git_ssl_no_verify` secret of challenge builds, and only the exact value `true` counts.
 - A plain-http Nexus works for apk, pip and npm (over http the login travels unencrypted on the company network). Go never gets the login, so the Go proxy and checksum repositories in Nexus need anonymous read. A Nexus whose certificate comes from an internal CA is not supported yet.
 - The company proxy now serves only image pulls (the daemon, and the docker client of a build for registry tokens) and that `git clone` of the CTFd plugin, plus the web app's own Git sync (the `UPSTREAM_*` variables). The `RUN` steps of challenge builds get it only through the proxy secrets that a step mounts (see [The proxy](#the-proxy)).
 

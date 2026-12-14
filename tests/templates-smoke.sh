@@ -75,7 +75,7 @@ done
 # tcp
 n=cs-smoke-tcp-$sfx
 if build tcp app && run "$n" "cs-smoke-tcp-app:$sfx" -e FLAG='CTF{smoke}'; then
-  tcp_out() { [ -n "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" alpine:3.24 sh -c "nc -w 3 $n 9000 </dev/null")" ]; }
+  tcp_out() { [ -n "$(docker run --rm --network "$net" --label "cs-smoke=$sfx" alpine:latest sh -c "nc -w 3 $n 9000 </dev/null")" ]; }
   wait_for 30 tcp_out && ok "tcp output" || bad "tcp output"
 else bad "tcp build/run"; fi
 noflag tcp app

@@ -243,7 +243,7 @@
     "mountMode": "Mode",
     "sharedOption": "shared/ (shared folder)",
     "remove": "Delete",
-    "imagePlaceholder": "image (e.g. mariadb:11)",
+    "imagePlaceholder": "image (e.g. mariadb:lts)",
     "env": "Environment variables (one KEY=VALUE per line)",
     "addService": "Add service",
     "saved": "Saved",

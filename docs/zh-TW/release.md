@@ -29,7 +29,7 @@
 - 任何 container 使用中的 image，不論 container 是否在執行，所以 challsmith 的服務都包含在內。
 - CTFd 題目會執行的 image，從每個 `dynamic_iac` 題目的 `additional` 讀取，單一 container 看 `image`，多 container 看 `services[].image`。
 - registry 裡的 scenario，也就是 `challsmith/scenarios/*`。
-- 範本的基底 image，包括 `backend/templates/**/Dockerfile` 裡每個 `FROM`，以及 `template.yml` 裡只指定 image 的服務（例如 `mariadb:11`），本機與 registry 裡的 mirror 副本都算。
+- 範本的基底 image，包括 `backend/templates/**/Dockerfile` 裡每個 `FROM`，以及 `template.yml` 裡只指定 image 的服務（例如 `mariadb:lts`），本機與 registry 裡的 mirror 副本都算。
 - `challsmith.env` 的 `CLEANUP_KEEP_IMAGES` 列出的 image。格式是以逗號分隔、比對 `repo:tag` 的萬用字元，預設為 `csftech/php-ext:*,golang:1.27-alpine`，安裝與重新建置時要用 golang 建置 scenario。
 
 registry tag 是依 manifest digest 刪除的，所以如果有保留的 tag 指向同一個 digest，這個 tag 也會留下。
