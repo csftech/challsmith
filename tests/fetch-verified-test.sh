@@ -2,7 +2,7 @@
 # Tests fetch_verified (install.sh) against a fake curl: the download skips TLS certificate checks only when
 # GIT_SSL_NO_VERIFY is exactly "true", and the checksum is verified either way. No root and no network needed.
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-work="$(mktemp -d)"
+work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
 failed=0

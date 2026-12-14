@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests infra/boot/host-ip.sh against a fake `ip` command. No root needed.
 script="$(dirname "$0")/../infra/boot/host-ip.sh"
-work="$(mktemp -d)"
+work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin" "$work/net"
 failed=0
