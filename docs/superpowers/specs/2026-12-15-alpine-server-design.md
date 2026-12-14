@@ -18,7 +18,7 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 - Alpine 安裝時自動啟用 AppArmor（方案一）。
 - 開機後主控台要顯示 IP 或 CTFd 網址。
 - `install.sh` 下載 Pulumi plugin 的兩行 `curl -fL --retry` 加上 `-k`，但只在 `challsmith.env` 的 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時才加（12 月 15 日決定，原本的要求是一律加）。
-- image 調整：`node:26.13.1-alpine3.24` 改 `node:26-alpine`，`mariadb:11` 改 `mariadb:lts`，`alpine:3.24` 改 `alpine:latest`，`alpine/git:v2.47.2` 改 `alpine/git:latest`。
+- image 調整：`node:26.13.1-alpine3.24` 改 `node:26-alpine`，`mariadb:11` 改 `mariadb:lts`，`alpine:3.24` 改 `alpine:latest`，`alpine/git:v2.47.2` 改 `alpine/git:latest`。其中 CTFd 的資料庫後來發現不能換（見「第一個 PR」），這是我的決定，已告知使用者。
 - 分成三個 PR 依序進行。
 - 相關文件一併更新。
 
@@ -36,6 +36,7 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 - Alpine VM 的虛擬磁碟不支援 discard（`discard_max_bytes` 為 0），有 4 GB 的 swap 分割區，所以縮小 OVA 只能靠填零。
 - Ubuntu VM 上的用量：image 共 3.8 GB（chall-manager 904 MB、CTFd 703 MB、MariaDB 468 MB、PostgreSQL 452 MB、web 360 MB、api 357 MB），build cache 3.45 GB，容器 log 292 MB。
 - `mariadb:lts` 目前是 12.3，和 `mariadb:12` 同一個 digest。`alpine:latest` 是 3.25。
+- CTFd 3.8.9 無法在全新的 MariaDB 12.3 資料庫上初始化。12 月 15 日在 Ubuntu VM 用拋棄式的容器實測，migration `b295b033364d` 執行 `ALTER TABLE awards DROP FOREIGN KEY awards_ibfk_1` 時失敗（錯誤 1091）。MariaDB 12 把自動產生的外鍵名稱從 `<table>_ibfk_<n>` 改成 `1`、`2`，在那個資料庫裡建表確認過。同樣的做法換成 `mariadb:11`（11.8.10）就成功，18 秒內建好 27 張表並完成初始設定。
 
 ## 做法
 
@@ -44,7 +45,8 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 ### 第一個 PR：image 調整與 curl
 
 - 依上面的清單改 image，repo 裡所有出現的地方一起改：Dockerfile、`infra/compose.yaml`、範本、測試、介面的範例文字（`frontend/messages/*.json`）與文件。
-- `mariadb:lts` 會跟著換大版本，所以 compose 的 `ctfd-db` 加上 `MARIADB_AUTO_UPGRADE=1`。要在 Ubuntu VM 上用現有的 11.8 資料就地升級，確認 CTFd 正常，並跑 e2e 與範本 smoke 測試。
+- CTFd 的資料庫（compose 的 `ctfd-db`）例外，維持 `mariadb:11`，原因見上面的驗證結果。它是 11.8 LTS 這條線，支援到 2028 年 6 月，會跟著小版本更新，不會跨大版本，所以不需要 `MARIADB_AUTO_UPGRADE`。compose 裡用註解寫明原因。等 CTFd 支援 MariaDB 12 再換。
+- `nginx-php-db` 範本的資料庫是題目自己的，和 CTFd 無關，照使用者的要求改用 `mariadb:lts`，用範本的 smoke 測試與 e2e 確認它在 12.3 上正常。代價是 Desktop 版的 VM 上會有兩個 MariaDB image。
 - `fetch_verified` 的兩行 `curl` 在 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時加上 `-k`，其他情況照舊驗證 TLS 憑證。這個設定原本就代表「proxy 使用自己的憑證」，所以沿用它，不另外新增設定。註解與文件要寫明：略過憑證檢查時，checksum 檔也是以同樣方式下載的，這項檢查只防檔案損毀。這個 plugin 在 chall-manager 裡等同 root 權限，所以不在公司環境的安裝要維持憑證檢查。
 
 ### 第二個 PR：安裝腳本改成 sh，行為不變
@@ -192,7 +194,6 @@ Ubuntu `--server` 的封裝做同樣的事，swap 是檔案時改處理該檔案
 
 ## 尚未驗證
 
-- CTFd 3.8.9 與 MariaDB 12.3 是否相容，以及 11.8 的資料能否自動升級。
 - 本機沒有 image 時，scenario 能否從 `localhost:5000` 取出題目 image 並在等候時間內啟動。
 - `COMPOSE_PROFILES` 寫在 `--env-file` 的檔案裡是否生效。
 - CTFd 的 image 裡用 `python3` 加 requests 呼叫 chall-manager 是否可行。
