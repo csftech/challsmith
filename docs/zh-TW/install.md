@@ -95,13 +95,13 @@ build 以 `CGO_ENABLED=0`、`GOOS=linux` 與 `GOTOOLCHAIN=local` 執行，Go 不
 
 安裝程式會從 GitHub release 下載 Pulumi docker provider plugin（裝進 chall-manager 的 Pulumi home，也就是 volume `cm-pulumi`），並用旁邊的 checksum 檔驗證（pulumi-docker 只提供 SHA-1）。
 
-設好 proxy 變數後，這個下載不需要其他設定。
+設好 proxy 變數後，這個下載不需要其他設定。如果 proxy 會用自己的憑證重新簽發 HTTPS 連線，請設定 `GIT_SSL_NO_VERIFY=true`，下載時就會略過 TLS 憑證檢查（`curl -k`）。
 
 如果要改用別的來源，把 `PULUMI_DOCKER_PLUGIN` 設成另一個 URL 或本機檔案的絕對路徑。
 
 - URL 會用同目錄的 checksum 檔驗證。
 - 本機檔案則要把 `PULUMI_DOCKER_CHECKSUMS` 設成本機的 checksum 檔，否則會略過驗證並顯示警告。
-- checksum 檔與下載檔來自同一個主機，所以這項檢查只能發現檔案損毀，無法防範主機本身被入侵。
+- checksum 檔與下載檔來自同一個主機，所以這項檢查只能發現檔案損毀，無法防範主機本身被入侵。設了 `GIT_SSL_NO_VERIFY=true` 時，兩個檔案都不驗證憑證，所以連線被竄改也發現不了。
 
 plugin 版本從 `infra/scenarios/go.mod` 讀取（pulumi-docker v5.3.0），自行提供的 plugin 也必須是這個版本。
 
@@ -122,7 +122,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 - 在 `challsmith.env` 設定 `NEXUS_APK_URL`、`NEXUS_PYPI_URL`、`NEXUS_NPM_URL`、`NEXUS_GOPROXY`、`NEXUS_GOSUMDB` 其中需要的項目（見 `challsmith.env.example`）。網址不含帳密，`NEXUS_GOPROXY` 與 `NEXUS_GOSUMDB` 也用於 build scenario。
 - 帳密放在 `challsmith.env` 旁邊的 `nexus.credentials`（複製 `nexus.credentials.example`），共兩行：`NEXUS_USER=` 與 `NEXUS_PASSWORD=`。Nexus 不需要登入時，不放這個檔案即可。
 - `sudo ./install.sh` 會把它移到 `/etc/challsmith/secrets/nexus.credentials`（目錄 `0700`、檔案 `0600`、擁有者 root），並刪除 repo 裡的那一份，也不會放進 `/opt/challsmith`。repo 裡沒有新檔案時，沿用已存放的那一份。
-- `GIT_SSL_NO_VERIFY=true` 會讓 CTFd plugin 的 `git clone` 略過 TLS 憑證檢查，適用於 proxy 使用自簽憑證的環境。它也決定題目 build 的 `git_ssl_no_verify` secret，只有值剛好是 `true` 才生效。
+- `GIT_SSL_NO_VERIFY=true` 會讓 CTFd plugin 的 `git clone` 與 Pulumi plugin 的下載略過 TLS 憑證檢查，適用於 proxy 使用自簽憑證的環境。它也決定題目 build 的 `git_ssl_no_verify` secret，只有值剛好是 `true` 才生效。
 - apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 不會拿到帳密，所以 Nexus 裡的 Go proxy 與 checksum 倉庫要允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前尚不支援。
 - 公司 proxy 現在只用於拉取 image（daemon，以及 build 的 docker client 取得 registry token）、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`UPSTREAM_*` 變數）。題目 build 的 `RUN` 步驟只有在掛載 proxy secret 時才會經過 proxy（見 [proxy](#proxy)）。
 
