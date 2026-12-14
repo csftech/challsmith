@@ -98,7 +98,7 @@ def test_instance_defaults_and_zero_mana_is_valid():
 def test_shared_defaults_false_and_needs_folder_service():
     assert challenge_schema.ServiceSpec(name="a").shared is False
     with pytest.raises(ValidationError, match="shared"):
-        challenge_schema.ServiceSpec(name="a", image="mariadb:11", shared=True)
+        challenge_schema.ServiceSpec(name="a", image="mariadb:lts", shared=True)
 
 
 def test_dump_omits_shared_false():

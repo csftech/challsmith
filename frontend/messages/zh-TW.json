@@ -243,7 +243,7 @@
     "mountMode": "模式",
     "sharedOption": "shared/（共用資料夾）",
     "remove": "刪除",
-    "imagePlaceholder": "image（例如 mariadb:11）",
+    "imagePlaceholder": "image（例如 mariadb:lts）",
     "env": "環境變數（每行 KEY=VALUE）",
     "addService": "新增服務",
     "saved": "已儲存",

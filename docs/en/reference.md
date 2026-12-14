@@ -45,7 +45,7 @@ An empty `flag_prefix` (including a stored challenge that was saved with an empt
 [
   {"name": "web", "image": "localhost:5000/challsmith/sqli-1-web:ab12", "port": 80, "entry": true},
   {"name": "php", "image": "localhost:5000/challsmith/sqli-1-php:ab12"},
-  {"name": "db",  "image": "mariadb:11", "env": {"MARIADB_ROOT_PASSWORD": "x"}}
+  {"name": "db",  "image": "mariadb:lts", "env": {"MARIADB_ROOT_PASSWORD": "x"}}
 ]
 ```
 

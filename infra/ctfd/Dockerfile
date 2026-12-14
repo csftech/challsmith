@@ -1,5 +1,5 @@
 # No ctferio/ctfd tag combines CTFd 3.8.9 with ctfd-chall-manager v0.10.1 (latest bundle is 3.8.6-0.10.1), so bake the plugin in here.
-FROM alpine/git:v2.47.2 AS plugin
+FROM alpine/git:latest AS plugin
 # git clone is the only command that gets the company proxy. CLONE_* are not predefined proxy args
 # (those reach every RUN in every stage), so the proxy is mapped onto the clone command alone.
 # CLONE_* values are recorded in this stage's build cache metadata (never in the final image; the pre-release

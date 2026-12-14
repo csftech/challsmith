@@ -1,4 +1,4 @@
-FROM alpine:3.24
+FROM alpine:latest
 # Uses the company Nexus when the publish provides the secret, the official source otherwise.
 # --no-logfile: apk 3 would write the command line, login included, to /var/log/apk.log
 RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \

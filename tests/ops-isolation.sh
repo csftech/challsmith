@@ -132,7 +132,7 @@ iso_clean() {
 }
 iso_clean
 trap 'iso_clean; lis_clean' EXIT
-IMG=${ISOCHECK_IMAGE:-alpine:3.24}
+IMG=${ISOCHECK_IMAGE:-alpine:latest}
 iso_ok=1
 # the chal- bridge name puts the probe network under the instance firewall, like a real instance;
 # --dns and --dns-opt make the probe resolve names the way a scenario container does;

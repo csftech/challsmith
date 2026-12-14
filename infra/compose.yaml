@@ -50,6 +50,8 @@ services:
       timeout: 10s
 
   ctfd-db:
+    # not mariadb:lts: MariaDB 12 names foreign keys 1, 2, ... and the migrations of CTFd 3.8.9 drop them by
+    # the old <table>_ibfk_<n> names, so a new database fails to initialise. 11 is the 11.8 LTS line.
     image: mariadb:11
     restart: unless-stopped
     environment:

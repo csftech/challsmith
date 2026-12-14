@@ -29,7 +29,7 @@ These images and registry tags are always kept:
 - images used by any container, running or stopped (all challsmith services);
 - images that a CTFd challenge runs, read from each `dynamic_iac` challenge's `additional` (single `image`, multi `services[].image`);
 - the scenarios, `challsmith/scenarios/*` in the registry;
-- the template base images (every `FROM` in `backend/templates/**/Dockerfile` and every image-only service in a `template.yml`, such as `mariadb:11`, local and as registry mirror copies);
+- the template base images (every `FROM` in `backend/templates/**/Dockerfile` and every image-only service in a `template.yml`, such as `mariadb:lts`, local and as registry mirror copies);
 - what `CLEANUP_KEEP_IMAGES` in `challsmith.env` lists: comma-separated globs on `repo:tag`, default `csftech/php-ext:*,golang:1.27-alpine` (golang builds the scenarios, at install and on a rebuild).
 
 A registry tag is deleted by its manifest digest, so a tag whose digest a kept tag also points to stays.

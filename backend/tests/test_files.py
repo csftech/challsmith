@@ -140,7 +140,7 @@ def test_move_rejects_nested_or_repeated_sources(api, items):
 def test_move_bad_target(api, dst):
     make(api)
     meta = api.get("/challenges/c1").json()["meta"]
-    svcs = [*meta["services"], {"name": "db", "image": "mariadb:11"}]
+    svcs = [*meta["services"], {"name": "db", "image": "mariadb:lts"}]
     assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": svcs}).status_code == 200
     put(api, "shared/a")
     before = api.get("/challenges/c1").json()["files"]
@@ -327,7 +327,7 @@ def test_commit_put_rechecks_clash_under_lock(api, db):
 def test_commit_put_rechecks_meta_under_lock(api, db):
     make(api)
     meta = api.get("/challenges/c1").json()["meta"]
-    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:11"}]}).status_code == 200
+    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:lts"}]}).status_code == 200
     svc = folder_svc(api)
     path = f"services/{svc}/f.txt"
     keep, _ = challenge_service.prepare_put(db, "c1", path)  # the loaded row stays in the identity map
@@ -397,7 +397,7 @@ def test_non_multipart_body_is_422_without_parsing(api, monkeypatch, url):
 def test_upload_rechecks_meta_under_lock(api, db):
     make(api)
     meta = api.get("/challenges/c1").json()["meta"]
-    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:11"}]}).status_code == 200
+    assert api.put("/challenges/c1", json={**meta, "scenario": "multi", "services": [*meta["services"], {"name": "db", "image": "mariadb:lts"}]}).status_code == 200
     svc = folder_svc(api)
 
     class Switching(io.BytesIO):

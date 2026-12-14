@@ -11,7 +11,7 @@ Open `http://127.0.0.1:3000` in the VM's browser and log in with `WEB_ADMIN_USER
 1. Create: choose a slug (lowercase letters, digits and `-`, at most 48 characters), a name and a template. The app creates the challenge with the template's files.
 2. Edit: change the settings (category, tags, description, points, flag, protocol, resource limits, services) and the files. See [Editing files](#editing-files).
 3. Publish: the app builds the service images, pushes them to `localhost:5000` and creates the CTFd challenge, or updates the same one if it was published before.
-   - A service that uses an official image (for example `mariadb:11`) is copied to `localhost:5000/challsmith/mirror/<name>:<tag>`.
+   - A service that uses an official image (for example `mariadb:lts`) is copied to `localhost:5000/challsmith/mirror/<name>:<tag>`.
    - Publishing writes the build-context files as `0644` and directories as `0755`, so run scripts with `sh script` or `chmod +x` them in the `Dockerfile`.
 4. Read the publish log, which shows the docker output. If a build or push fails, publishing stops there, CTFd is not touched and the published version stays as it was.
 
@@ -69,7 +69,7 @@ A read-write mount lets the mounting service write into the source service's fol
 
 - The mounting service writes as its own user (`mysql` in the official MariaDB image). That user does not exist in the source image, so the source's Dockerfile must set the folder's owner by numeric uid, or make it writable.
 - Open up only the folder that needs it, as in the uploads example above.
-- To look up the uid, run for example `docker run --rm --entrypoint id mariadb:11 -u mysql`.
+- To look up the uid, run for example `docker run --rm --entrypoint id mariadb:lts -u mysql`.
 - The source service always mounts read-write.
 - Read-write mounts need the rebuilt scenario image. `install.sh` rebuilds it, and the Cleanup page has a rebuild button. An older scenario image ignores `rw` and mounts read-only.
 

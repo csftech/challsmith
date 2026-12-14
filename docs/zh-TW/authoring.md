@@ -11,7 +11,7 @@
 1. 建立：填入 slug（小寫字母、數字與 `-`，最長 48 個字元）、名稱並選一個範本，app 會用範本的檔案建立題目。
 2. 編輯：修改題目的設定（分類、標籤、說明、分數、flag、protocol、資源上限、服務）與檔案，見[編輯檔案](#編輯檔案)。
 3. 發佈：app 會 build 各服務的 image 並推到 `localhost:5000`，然後建立 CTFd 題目，如果之前發佈過，就更新同一個題目。
-   - 使用官方 image 的服務（例如 `mariadb:11`）會複製到 `localhost:5000/challsmith/mirror/<名稱>:<tag>`。
+   - 使用官方 image 的服務（例如 `mariadb:lts`）會複製到 `localhost:5000/challsmith/mirror/<名稱>:<tag>`。
    - 發佈時 build context 裡的檔案權限是 `0644`、資料夾是 `0755`，所以腳本要用 `sh script` 執行，或在 `Dockerfile` 裡 `chmod +x`。
 4. 查看發佈 log，裡面有 docker 的輸出。build 或 push 失敗時，發佈會停在那一步，不會動到 CTFd，已發佈的版本維持原樣。
 
@@ -69,7 +69,7 @@
 
 - 掛載的服務以自己的使用者寫入（官方 MariaDB image 是 `mysql`）。來源 image 裡沒有這個使用者，所以來源的 Dockerfile 要用數字 uid 設定資料夾的擁有者，或開放寫入權限。
 - 只開放需要的那個資料夾，做法和上面的上傳資料夾相同。
-- 要查 uid，可以執行 `docker run --rm --entrypoint id mariadb:11 -u mysql`。
+- 要查 uid，可以執行 `docker run --rm --entrypoint id mariadb:lts -u mysql`。
 - 來源服務一律以讀寫方式掛載。
 - 讀寫掛載需要重建過的 scenario image。`install.sh` 會重建，清理頁也有重建按鈕。舊的 scenario image 會忽略 `rw`，仍以唯讀方式掛載。
 
