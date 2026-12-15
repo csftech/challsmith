@@ -1,16 +1,19 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # challsmith one-shot installer. Run: sudo ./install.sh (safe to re-run).
+# POSIX sh: it runs under dash and busybox ash. What differs between systems is in infra/os/.
 set -euo pipefail
 
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST=/opt/challsmith
 ENVF="$DEST/challsmith.env"
-export DEBIAN_FRONTEND=noninteractive
+. "$SRC/infra/install/lib.sh"
 
 # 1. preconditions
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo ./install.sh" >&2; exit 1; }
 . /etc/os-release
-[ "${ID:-}" = ubuntu ] && [ "${VERSION_ID:-}" = 26.04 ] || { echo "Ubuntu 26.04 required (found ${PRETTY_NAME:-unknown})" >&2; exit 1; }
+[ "${ID:-}" = ubuntu ] || { echo "Ubuntu 26.04 required (found ${PRETTY_NAME:-unknown})" >&2; exit 1; }
+. "$SRC/infra/os/$ID.sh"
+os_check_version || { echo "Ubuntu 26.04 required (found ${PRETTY_NAME:-unknown})" >&2; exit 1; }
 [ -f "$SRC/challsmith.env" ] || { echo "Missing challsmith.env: copy challsmith.env.example to challsmith.env and fill it in first." >&2; exit 1; }
 
 # values may be single-quoted (e.g. URLs containing &), which sourcing handles
@@ -24,7 +27,7 @@ NO_PROXY_ALL="localhost,127.0.0.1,registry${NO_PROXY:+,$NO_PROXY}"
 [ -z "$HTTP_PROXY$HTTPS_PROXY" ] || export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" no_proxy="$NO_PROXY_ALL"
 
 # temp dirs, some holding rendered credentials, are removed on any exit
-chk= tmp= BUILD_SECRETS=
+chk= tmp= BUILD_SECRETS= new_env=
 scenarios_pushed=0
 # On an upgrade from a version without the firewall, chall-manager still serves the old, unrestricted scenarios until
 # this run pushes the new ones. A failure before that point must not leave it running. Docker may be absent or down
@@ -32,7 +35,7 @@ scenarios_pushed=0
 on_exit() {
   local rc=$? ids
   set +e
-  rm -rf ${chk:+"$chk"} ${tmp:+"$tmp"} ${BUILD_SECRETS:+"$BUILD_SECRETS"}
+  rm -rf ${chk:+"$chk"} ${tmp:+"$tmp"} ${BUILD_SECRETS:+"$BUILD_SECRETS"} ${new_env:+"$new_env"}
   if [ "$rc" -ne 0 ] && [ "$scenarios_pushed" -eq 0 ]; then
     ids="$(docker ps -q --filter label=com.docker.compose.project=challsmith --filter label=com.docker.compose.service=chall-manager 2>/dev/null)"
     if [ -n "$ids" ] && docker stop $ids >/dev/null 2>&1; then
@@ -65,54 +68,26 @@ except ValueError:
   done
 }
 
-# 2. apt proxy
-if [ -n "$HTTP_PROXY$HTTPS_PROXY" ]; then
-  {
-    [ -z "$HTTP_PROXY" ] || echo "Acquire::http::Proxy \"$HTTP_PROXY\";"
-    [ -z "$HTTPS_PROXY" ] || echo "Acquire::https::Proxy \"$HTTPS_PROXY\";"
-  } > /etc/apt/apt.conf.d/90challsmith-proxy
-fi
-
-# 3. packages (skip Docker if already usable; docker.io conflicts with docker-ce)
-apt-get update -y
-apt-get install -y curl gettext-base rsync openssl python3 nftables
-if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
-  echo "Docker and compose plugin already present, skipping Docker install."
-else
-  apt-get install -y docker.io docker-compose-v2 docker-buildx
-fi
-# needs python3 from the apt step above
+# 2. and 3. package proxy and packages
+os_install_packages
+# needs python3 from the packages above
 warn_if_reachable_by_instances "$HTTP_PROXY" "$HTTPS_PROXY" "${NEXUS_APK_URL:-}" "${NEXUS_PYPI_URL:-}" "${NEXUS_NPM_URL:-}" "${NEXUS_GOPROXY:-}"
 
 # 4. docker daemon config; restart only when something changed
 changed=0
-install -d /etc/systemd/system/docker.service.d
-dropin=/etc/systemd/system/docker.service.d/http-proxy.conf
-if [ -n "$HTTP_PROXY$HTTPS_PROXY" ]; then
-  new="[Service]
-Environment=\"HTTP_PROXY=$HTTP_PROXY\"
-Environment=\"HTTPS_PROXY=$HTTPS_PROXY\"
-Environment=\"NO_PROXY=$NO_PROXY_ALL\""
-  if [ ! -f "$dropin" ] || [ "$(cat "$dropin")" != "$new" ]; then echo "$new" > "$dropin"; changed=1; fi
-elif [ -f "$dropin" ]; then
-  rm "$dropin"; changed=1
-fi
+[ "$(os_docker_proxy)" != changed ] || changed=1
 # Docker moves on to 192.168.0.0/16 once 172.17-172.31 are used up, and the firewall lets instances reach it
 install -d /etc/docker
 pools="$(python3 "$SRC/infra/firewall/docker_address_pools.py" /etc/docker/daemon.json)" || exit 1
 [ "$pools" != changed ] || changed=1
 # instance firewall: Docker refuses to start without it, so it is loaded first
 install -D -m 644 "$SRC/infra/firewall/instance-firewall.nft" /etc/challsmith/instance-firewall.nft
-install -m 644 "$SRC/infra/firewall/challsmith-instance-firewall.service" /etc/systemd/system/challsmith-instance-firewall.service
-install -D -m 644 "$SRC/infra/firewall/docker-instance-firewall.conf" /etc/systemd/system/docker.service.d/challsmith-instance-firewall.conf
-systemctl daemon-reload
-systemctl enable challsmith-instance-firewall.service
-systemctl restart challsmith-instance-firewall.service
-systemctl enable --now docker
+os_load_instance_firewall
+os_start_docker
 # a run that stopped before the restart left daemon.json new and Docker on its old pools;
 # the expected JSON is POOLS in infra/firewall/docker_address_pools.py, in the format docker info prints
 [ "$(docker info --format '{{json .DefaultAddressPools}}')" = '[{"Base":"172.16.0.0/12","Size":24}]' ] || changed=1
-[ "$changed" -eq 0 ] || systemctl restart docker
+[ "$changed" -eq 0 ] || os_restart_docker
 # build secrets (Nexus logins) need BuildKit through buildx, and `--mount=type=secret,env=` needs the
 # Dockerfile 1.10 frontend built into Engine 27+ (no `# syntax=` line: pulling the frontend fails behind the proxy)
 docker buildx version >/dev/null 2>&1 || { echo "docker buildx is not available (needed for build secrets): install the docker buildx plugin and rerun." >&2; exit 1; }
@@ -120,28 +95,13 @@ engine="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
 [ "${engine%%.*}" -ge 27 ] 2>/dev/null || { echo "Docker Engine 27 or newer is required (found ${engine:-none}): upgrade Docker and rerun." >&2; exit 1; }
 
 # 5. accounts (no passwords set here)
-getent group docker >/dev/null || groupadd docker
-id aps >/dev/null 2>&1 || useradd -m -s /bin/bash aps
-usermod -aG docker aps
-if id ops >/dev/null 2>&1; then
-  # an existing ops must not keep privileged groups
-  for g in docker sudo adm lxd; do
-    if id -nG ops | tr ' ' '\n' | grep -qx "$g"; then gpasswd -d ops "$g" >/dev/null; echo "Removed ops from group $g."; fi
-  done
-else
-  useradd -m -s /bin/bash ops
-fi
+os_add_accounts
 
 # 5b. ops firewall: no ops traffic to container networks or the registry (see infra/firewall/ops-firewall.nft)
 install -D -m 644 "$SRC/infra/firewall/ops-firewall.nft" /etc/challsmith/ops-firewall.nft
-install -m 644 "$SRC/infra/firewall/challsmith-ops-firewall.service" /etc/systemd/system/challsmith-ops-firewall.service
-systemctl daemon-reload
-systemctl enable challsmith-ops-firewall.service
-systemctl restart challsmith-ops-firewall.service
-# 5c. instance reset at boot and on every Docker start (enabled, not started now; failures never block other units)
-install -m 644 "$SRC/infra/boot/challsmith-boot-reset.service" /etc/systemd/system/challsmith-boot-reset.service
-systemctl daemon-reload
-systemctl enable challsmith-boot-reset.service
+os_load_ops_firewall
+# 5c. instance reset at boot and on every Docker start
+os_enable_boot_reset
 # the listen address, VM IP and wait limit shared with chall-manager and the api; must exist before the stack starts (it is a bind mount)
 install -d -m 755 /etc/challsmith/net
 "$SRC/infra/boot/host-ip.sh"
@@ -168,47 +128,33 @@ firefox_policy="$(python3 "$SRC/infra/firefox/firefox_policy.py" /etc/firefox/po
 
 # 6. copy repo
 install -d -o aps -g aps -m 750 "$DEST"
-OLD_ENV=/dev/null; [ ! -f "$ENVF" ] || { OLD_ENV="$(mktemp)"; cp "$ENVF" "$OLD_ENV"; }
-rsync -a --chmod=o-rwx --exclude=.git --exclude=.env --exclude=nexus.credentials --exclude=.superpowers --exclude=infra/scenarios/bin "$SRC/" "$DEST/"
 # the image sources must match the repo exactly: drop files an older version left behind (both build with COPY . .)
-rsync -a --delete --chmod=o-rwx --exclude=.git --exclude=.env --exclude=node_modules --exclude=.next "$SRC/frontend/" "$DEST/frontend/"
-rsync -a --delete --chmod=o-rwx --exclude=.git --exclude=.env --exclude=__pycache__ --exclude=.pytest_cache "$SRC/backend/" "$DEST/backend/"
+rm -rf "$DEST/frontend" "$DEST/backend"
+# challsmith.env is left out: step 7 writes it in one move, so a run that stops here keeps the installed passwords
+copy_tree "$SRC" "$DEST" .git .env nexus.credentials .superpowers challsmith.env node_modules .next __pycache__ .pytest_cache
 # leftovers of the oras-based install: they would land in the api image and every scenario build context
 rm -rf "$DEST/infra/scenarios/push.sh" "$DEST/infra/scenarios/bin" "$DEST/bin/oras"
 rmdir "$DEST/bin" 2>/dev/null || true
+chmod -R o-rwx "$DEST"
 chown -R aps:aps "$DEST"
 chmod 750 "$DEST"
-chmod 600 "$ENVF"
 
-# 7. secrets: fill only when empty (rsync replaced the env file, so prefer the previous install's value)
+# 7. challsmith.env: the repo's file, with the secrets of the previous install; empty secrets are generated
+new_env="$(mktemp "$ENVF.XXXXXX")"
+cat "$SRC/challsmith.env" > "$new_env"
 NEW_SECRETS=" "
-fill() { # $1 = key, $2 = random bytes (default 32); an installed non-empty value always wins
-  old="$(sed -n "s/^$1=//p" "$OLD_ENV" | head -n1)"
-  cur="$(sed -n "s/^$1=//p" "$ENVF" | head -n1)"
-  if [ -n "$old" ]; then
-    [ -z "$cur" ] || [ "$cur" = "$old" ] || echo "WARNING: $1 in challsmith.env differs from the installed value; ignored, keeping the installed one." >&2
-    val="$old"
-  elif [ -z "$cur" ]; then
-    val="$(openssl rand -hex "${2:-32}")"; NEW_SECRETS+="$1 "
-  else
-    return 0
-  fi
-  # awk with ENVIRON writes the value verbatim (sed would expand & and choke on |), and cat keeps the file mode
-  t="$(mktemp "$ENVF.XXXXXX")"
-  K="$1" V="$val" awk 'index($0, ENVIRON["K"] "=") == 1 {print ENVIRON["K"] "=" ENVIRON["V"]; d = 1; next} {print} END {if (!d) print ENVIRON["K"] "=" ENVIRON["V"]}' "$ENVF" > "$t"
-  cat "$t" > "$ENVF"; rm -f "$t"
-}
-fill CTFD_SECRET_KEY
-fill CTFD_DB_PASSWORD
-fill APP_DB_PASSWORD
-fill WEB_ADMIN_PASSWORD 16
-fill CTFD_ADMIN_PASSWORD 16
-[ "$OLD_ENV" = /dev/null ] || rm -f "$OLD_ENV"
+for secret in CTFD_SECRET_KEY:32 CTFD_DB_PASSWORD:32 APP_DB_PASSWORD:32 WEB_ADMIN_PASSWORD:16 CTFD_ADMIN_PASSWORD:16; do
+  NEW_SECRETS="$NEW_SECRETS$(fill_secret "$new_env" "$ENVF" "${secret%:*}" "${secret#*:}") "
+done
+chown aps:aps "$new_env"
+chmod 600 "$new_env"
+mv -f "$new_env" "$ENVF"
+new_env=
 
 # 8. render ctfd-setup.yaml (reload env so generated secrets and admin values are current)
 set -a; . "$ENVF"; set +a
-envsubst '${CTFD_ADMIN_NAME} ${CTFD_ADMIN_EMAIL} ${CTFD_ADMIN_PASSWORD}' \
-  < "$DEST/infra/ctfd/setup.yaml.tmpl" > "$DEST/infra/ctfd/setup.yaml"
+render_template "$DEST/infra/ctfd/setup.yaml.tmpl" CTFD_ADMIN_NAME CTFD_ADMIN_EMAIL CTFD_ADMIN_PASSWORD \
+  > "$DEST/infra/ctfd/setup.yaml"
 chown aps:aps "$DEST/infra/ctfd/setup.yaml"
 chmod 600 "$DEST/infra/ctfd/setup.yaml"
 
@@ -216,8 +162,12 @@ chmod 600 "$DEST/infra/ctfd/setup.yaml"
 # Build secrets live in an aps-only temp dir (compose runs as aps); only `dc up --build` reads them.
 BUILD_SECRETS="$(mktemp -d /run/challsmith-build.XXXXXX)"
 chown aps:aps "$BUILD_SECRETS"; chmod 700 "$BUILD_SECRETS"
-creds_arg=(); [ ! -f "$CREDS" ] || creds_arg=("$CREDS")
-rc=0; python3 "$NEXUS_UTIL" "$BUILD_SECRETS" "${creds_arg[@]}" || rc=$?
+rc=0
+if [ -f "$CREDS" ]; then
+  python3 "$NEXUS_UTIL" "$BUILD_SECRETS" "$CREDS" || rc=$?
+else
+  python3 "$NEXUS_UTIL" "$BUILD_SECRETS" || rc=$?
+fi
 [ "$rc" -eq 0 ] || { echo "Cannot generate the Nexus build secrets (see above), aborting." >&2; exit 1; }
 chown aps:aps "$BUILD_SECRETS"/*
 # sudo resets the environment, so NEXUS_SECRETS_DIR goes through env; it is set only for the build (see infra/compose.yaml)
@@ -235,7 +185,7 @@ rc=0; dc wait ctfd-setup >/dev/null || rc=$?
 [ "$rc" -eq 0 ] || { echo "ctfd-setup failed (exit $rc), see: docker compose -p challsmith logs ctfd-setup" >&2; exit 1; }
 code="$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/setup)"
 [ "$code" = 302 ] || { echo "CTFd /setup returned $code, expected a redirect (CTFd not set up), aborting." >&2; exit 1; }
-for _ in $(seq 60); do
+for attempt in $(seq 60); do
   curl -fsS --noproxy '*' -o /dev/null http://127.0.0.1:5000/v2/ && break
   sleep 2
 done
@@ -251,31 +201,6 @@ dc exec -T api python -c "import sys; from app.clients.ctfd_client import CtfdCl
 PULUMI_DOCKER_VERSION="$(sed -n 's|.*pulumi-docker/sdk/v5 v||p' "$DEST/infra/scenarios/go.mod" | head -n1)"
 [ -n "$PULUMI_DOCKER_VERSION" ] || { echo "Cannot read pulumi-docker version from infra/scenarios/go.mod" >&2; exit 1; }
 : "${PULUMI_DOCKER_PLUGIN:=}" "${PULUMI_DOCKER_CHECKSUMS:=}"
-
-# fetch_verified <source url|path> <asset name> <checksums name> <local checksums file|""> <out file>
-fetch_verified() {
-  local src=$1 asset=$2 sums=$3 localsums=$4 out=$5 sf="$5.sums" want got insecure=
-  # A company proxy that re-signs TLS fails curl's certificate check on the redirect to the release host.
-  # GIT_SSL_NO_VERIFY=true is the setting for such a proxy, so only then curl skips the check (-k). The checksum
-  # file then comes over the same kind of connection, so the check below only detects a damaged download.
-  [ "${GIT_SSL_NO_VERIFY:-}" != true ] || insecure=1
-  case "$src" in
-    http://*|https://*)
-      [ -z "$insecure" ] || echo "GIT_SSL_NO_VERIFY=true: downloading $asset without TLS certificate checks." >&2
-      curl -fL ${insecure:+-k} --retry 3 -o "$out" "$src" || { echo "Download failed: $src" >&2; exit 1; }
-      curl -fL ${insecure:+-k} --retry 3 -o "$sf" "${src%/*}/$sums" || { echo "Checksum download failed: ${src%/*}/$sums" >&2; exit 1; } ;;
-    *)
-      [ -f "$src" ] || { echo "Local file not found: $src" >&2; exit 1; }
-      cp "$src" "$out"
-      if [ -n "$localsums" ]; then cp "$localsums" "$sf"; else sf=; echo "WARNING: no checksum file for local $asset, skipping checksum verification." >&2; fi ;;
-  esac
-  if [ -n "$sf" ]; then
-    want="$(awk -v f="$asset" '{n=$2; sub(/^[.][/]/,"",n)} n==f {print $1}' "$sf")"
-    case ${#want} in 40) got="$(sha1sum "$out" | cut -d' ' -f1)" ;; *) got="$(sha256sum "$out" | cut -d' ' -f1)" ;; esac  # pulumi-docker publishes SHA-1 only
-    [ -n "$want" ] && [ "$want" = "$got" ] || { echo "Checksum mismatch for $asset (expected '${want:-none}', got $got), aborting." >&2; exit 1; }
-  fi
-  chmod 644 "$out"
-}
 
 tmp="$(mktemp -d)"; chmod 755 "$tmp"
 
@@ -336,7 +261,7 @@ burp_installer_name() {
 # A failed probe only means we download again.
 burp_latest=$(curl -fsSI --retry 3 "$BURP_URL" | burp_installer_name || true)
 if [ -n "$burp_latest" ] && [ "$(cat "$BURP/.challsmith-version" 2>/dev/null)" = "$burp_latest" ]; then
-  echo "Burp Suite is up to date ($burp_latest), skipping."
+  printf 'Burp Suite is up to date (%s), skipping.\n' "$burp_latest"
 else
   curl -fsSL --retry 3 -D "$tmp/burp.headers" -o "$tmp/burp.sh" "$BURP_URL"
   # A proxy's block page can come back with status 200: keep the working install unless this is the installer script.
@@ -349,8 +274,8 @@ else
   chmod +x "$tmp/burp.sh"
   rm -rf "$BURP"
   "$tmp/burp.sh" -q -dir "$BURP"
-  echo "$burp_installed" > "$BURP/.challsmith-version"
-  echo "Burp Suite installed (${burp_installed:-latest release})."
+  printf '%s\n' "$burp_installed" > "$BURP/.challsmith-version"
+  printf 'Burp Suite installed (%s).\n' "${burp_installed:-latest release}"
 fi
 cat > /usr/share/applications/burpsuite.desktop <<DESK
 [Desktop Entry]
