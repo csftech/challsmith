@@ -4,28 +4,38 @@
 # the keys fill_secret generated in this run, each followed by a space
 NEW_SECRETS=" "
 
-# detect_os <os-release file>: prints ubuntu (Ubuntu Desktop) or alpine. Any other system, Ubuntu Server included,
-# gets a message on stderr and status 1. os-release does not tell Desktop from Server, but only a desktop install
-# has an ubuntu-desktop package (ubuntu-desktop, ubuntu-desktop-minimal and the like).
-detect_os() {
+# system_id <os-release file>: prints ubuntu or alpine, from the file's ID only. Any other system gets a message on
+# stderr and status 1. uninstall.sh and cleanup.sh use it: they must keep working on an installed Ubuntu that has lost
+# its ubuntu-desktop package (apt removes it along with some desktop components).
+system_id() {
   (
     . "$1"
     case "${ID:-}" in
-      ubuntu)
-        if ! dpkg-query -W -f='${db:Status-Abbrev}\n' 'ubuntu-desktop*' 2>/dev/null | grep -q '^ii'; then
-          printf '%s\n' "Ubuntu Desktop required: no ubuntu-desktop package is installed on ${PRETTY_NAME:-unknown}." >&2
-          exit 1
-        fi
-        echo ubuntu
-        ;;
-      alpine)
-        echo alpine
+      ubuntu|alpine)
+        printf '%s\n' "$ID"
         ;;
       *)
         printf '%s\n' "Unsupported system (${PRETTY_NAME:-unknown}): challsmith installs on Ubuntu Desktop or Alpine." >&2
         exit 1
         ;;
     esac
+  )
+}
+
+# detect_os <os-release file>: like system_id, but an Ubuntu without an ubuntu-desktop package (Ubuntu Server) gets a
+# message on stderr and status 1 too. os-release does not tell Desktop from Server, but only a desktop install has an
+# ubuntu-desktop package (ubuntu-desktop, ubuntu-desktop-minimal and the like).
+detect_os() {
+  (
+    . "$1"
+    system="$(system_id "$1")" || exit 1
+    if [ "$system" = ubuntu ]; then
+      if ! dpkg-query -W -f='${db:Status-Abbrev}\n' 'ubuntu-desktop*' 2>/dev/null | grep -q '^ii'; then
+        printf '%s\n' "Ubuntu Desktop required: no ubuntu-desktop package is installed on ${PRETTY_NAME:-unknown}." >&2
+        exit 1
+      fi
+    fi
+    echo "$system"
   )
 }
 

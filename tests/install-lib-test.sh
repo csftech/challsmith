@@ -21,7 +21,7 @@ exists() { # prints whether path $1 exists
   if [ -e "$1" ]; then echo present; else echo missing; fi
 }
 
-# --- detect_os
+# --- detect_os and system_id
 
 # Answers dpkg-query -W -f='${db:Status-Abbrev}\n' 'ubuntu-desktop*' for the packages listed in $PACKAGES
 # ("name status" lines): one status line per matching package, and exit 1 when none matches, as dpkg-query does.
@@ -51,13 +51,13 @@ os_release() { # $1 = ID, $2 = VERSION_ID, $3 = PRETTY_NAME
   printf 'PRETTY_NAME="%s"\nVERSION_ID="%s"\nID=%s\n' "$3" "$2" "$1" > "$work/os-release"
 }
 
-detect() { # $1 = the installed packages, one "name status" per line; sets $out, $code and $err
-  printf '%s\n' "$1" > "$work/packages"
+detect() { # $1 = detect_os or system_id, $2 = the installed packages, one "name status" per line; sets $out, $code and $err
+  printf '%s\n' "$2" > "$work/packages"
   out=$(
     PATH="$work/bin:$PATH"
     PACKAGES="$work/packages"
     export PACKAGES
-    detect_os "$work/os-release" 2> "$work/stderr"
+    "$1" "$work/os-release" 2> "$work/stderr"
   )
   code=$?
   err=$(cat "$work/stderr")
@@ -66,39 +66,48 @@ detect() { # $1 = the installed packages, one "name status" per line; sets $out,
 for version in 26.04 24.04; do
   os_release ubuntu "$version" "Ubuntu $version LTS"
 
-  detect "ubuntu-desktop-minimal ii
+  detect detect_os "ubuntu-desktop-minimal ii
 ubuntu-desktop un"
   check "Ubuntu $version with ubuntu-desktop-minimal: system" ubuntu "$out"
   check "Ubuntu $version with ubuntu-desktop-minimal: exit code" 0 "$code"
 
-  detect "ubuntu-desktop ii"
+  detect detect_os "ubuntu-desktop ii"
   check "Ubuntu $version with ubuntu-desktop only: system" ubuntu "$out"
   check "Ubuntu $version with ubuntu-desktop only: exit code" 0 "$code"
 
-  detect "ubuntu-desktop-minimal rc
+  detect detect_os "ubuntu-desktop-minimal rc
 ubuntu-server ii"
   check "Ubuntu $version, a removed desktop package: exit code" 1 "$code"
   check "Ubuntu $version, a removed desktop package: nothing printed" "" "$out"
   check "Ubuntu $version, a removed desktop package: message" \
     "Ubuntu Desktop required: no ubuntu-desktop package is installed on Ubuntu $version LTS." "$err"
 
-  detect "ubuntu-server ii"
+  detect detect_os "ubuntu-server ii"
   check "Ubuntu Server $version: exit code" 1 "$code"
   check "Ubuntu Server $version: message" \
     "Ubuntu Desktop required: no ubuntu-desktop package is installed on Ubuntu $version LTS." "$err"
+
+  # uninstall.sh and the boot reset (cleanup.sh) still need to know the system there
+  detect system_id "ubuntu-server ii"
+  check "system_id on Ubuntu $version without a desktop package: system" ubuntu "$out"
+  check "system_id on Ubuntu $version without a desktop package: exit code" 0 "$code"
 done
 
 os_release alpine 3.23.0 "Alpine Linux v3.23"
-detect ""
-check "Alpine: system" alpine "$out"
-check "Alpine: exit code" 0 "$code"
+for detector in detect_os system_id; do
+  detect "$detector" ""
+  check "$detector on Alpine: system" alpine "$out"
+  check "$detector on Alpine: exit code" 0 "$code"
+done
 
 os_release debian 13 "Debian GNU/Linux 13 (trixie)"
-detect ""
-check "Debian: exit code" 1 "$code"
-check "Debian: nothing printed" "" "$out"
-check "Debian: message" \
-  "Unsupported system (Debian GNU/Linux 13 (trixie)): challsmith installs on Ubuntu Desktop or Alpine." "$err"
+for detector in detect_os system_id; do
+  detect "$detector" ""
+  check "$detector on Debian: exit code" 1 "$code"
+  check "$detector on Debian: nothing printed" "" "$out"
+  check "$detector on Debian: message" \
+    "Unsupported system (Debian GNU/Linux 13 (trixie)): challsmith installs on Ubuntu Desktop or Alpine." "$err"
+done
 
 # --- set_env_value
 

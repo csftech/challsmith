@@ -10,7 +10,7 @@ set -eu
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 . "$SRC/infra/install/lib.sh"
-os=$(detect_os /etc/os-release) || exit 1
+os=$(system_id /etc/os-release) || exit 1
 . "$SRC/infra/install/$os.sh"
 
 DEST=/opt/challsmith
