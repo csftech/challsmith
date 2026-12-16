@@ -52,12 +52,22 @@ release_ended() {
   done
 }
 
+# pass_sigint: SIGINT to app.cli.release in the api container. Right after release.sh has started, compose may not have
+# started python yet, so when pkill finds nothing it tries once more a second later.
+pass_sigint() {
+  if dc exec -T api pkill -INT -f app.cli.release >/dev/null 2>&1; then
+    return 0
+  fi
+  sleep 1
+  dc exec -T api pkill -INT -f app.cli.release >/dev/null 2>&1
+}
+
 # stop_release: the trap of Ctrl-C, TERM and a hang-up. Compose ending does not end the release it started in the api
 # container, so SIGINT goes on to it there, and the release ends its bulk publish as interrupted.
 stop_release() {
   # a second signal ends release.sh at once instead of coming back here
   trap - INT TERM HUP
-  if dc exec -T api pkill -INT -f app.cli.release >/dev/null 2>&1 && release_ended; then
+  if pass_sigint && release_ended; then
     echo "Release interrupted: run release.sh again to finish it." >&2
   else
     printf '%s\n' "The release may still be running in the api container. To stop it, run in $DEST:" >&2

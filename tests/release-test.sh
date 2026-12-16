@@ -13,14 +13,26 @@ failed=0
 
 # docker plays compose running the release in the api container: it writes its arguments, one per line, to $CALL_LOG,
 # the Git token of its environment to $TOKEN_LOG and its stdin to $STDIN_LOG. With FAKE_RUNS_UNTIL_STOPPED set, the
-# release goes on until pkill stops it, 20 s at most, and pgrep finds it until then; pkill writes its arguments to
-# $STOP_LOG, and with FAKE_PKILL_FAILS set it fails. id answers for uid 1000 in the groups of $FAKE_GROUPS.
+# release goes on until pkill stops it, 20 s at most, and pgrep finds it until then; pkill adds its arguments to
+# $STOP_LOG and finds nothing every time with FAKE_PKILL_FAILS=always, the first time with FAKE_PKILL_FAILS=once. id
+# answers for uid 1000 in the groups of $FAKE_GROUPS.
 cat > "$work/bin/docker" <<'FAKE'
 #!/bin/sh
 case "$*" in
   *" exec -T api pkill -INT -f app.cli.release")
-    printf '%s\n' "$*" > "$STOP_LOG"
-    [ -z "${FAKE_PKILL_FAILS:-}" ] || exit 1
+    printf '%s\n' "$*" >> "$STOP_LOG"
+    case "${FAKE_PKILL_FAILS:-}" in
+      always)
+        exit 1
+        ;;
+      once)
+        # as when compose has not started python yet
+        if [ ! -e "$WORK/pkill-tried" ]; then
+          : > "$WORK/pkill-tried"
+          exit 1
+        fi
+        ;;
+    esac
     : > "$WORK/stopped"
     exit 0
     ;;
@@ -93,7 +105,7 @@ usage="Usage: ./release.sh --git <URL> [--branch <branch>] [--dir <folder>]"
 # release.sh takes the same way, stands for it here. Every wait is bounded.
 pkill_fails=
 interrupt_release() { # runs release.sh with a release that goes on until stopped, then sends release.sh TERM; sets $code
-  rm -f "$work/stop" "$work/stopped" "$work/running"
+  rm -f "$work/stop" "$work/stopped" "$work/running" "$work/pkill-tried"
   (
     cd "$work" || exit 99
     exec env PATH="$work/bin:$PATH" CALL_LOG="$work/call" TOKEN_LOG="$work/token" STDIN_LOG="$work/stdin" \
@@ -185,7 +197,15 @@ check "TERM: release.sh passes SIGINT on to the release in the api container" \
 check "TERM: exit code" 130 "$code"
 check "TERM: the release was interrupted" yes "$(printed "Release interrupted: run release.sh again to finish it.")"
 
-pkill_fails=1
+pkill_fails=once
+interrupt_release
+pkill_fails=
+check "TERM before python has started: pkill tries again" 2 "$(grep -c . "$work/stop")"
+check "TERM before python has started: exit code" 130 "$code"
+check "TERM before python has started: the release was interrupted" yes \
+  "$(printed "Release interrupted: run release.sh again to finish it.")"
+
+pkill_fails=always
 interrupt_release
 pkill_fails=
 check "TERM, pkill failing: exit code" 130 "$code"
