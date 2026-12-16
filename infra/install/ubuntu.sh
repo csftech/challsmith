@@ -10,10 +10,11 @@ ROOT_HINT='sudo ./install.sh' # how to run the installer as root
 PROFILES=web                  # the compose profiles to start: the web app
 CTFD_BIND=127.0.0.1           # the address CTFd's port 8000 is published on
 
-# words of the messages of install.sh and uninstall.sh
+# words of the messages of install.sh, uninstall.sh and cleanup.sh
 SUDO_HINT='sudo '
 DOCKER_START_HINT='sudo systemctl start challsmith-instance-firewall docker'
 SERVICES_TEXT='the challsmith systemd units and the ops and instance firewalls'
+COMPOSE_USER_HINT='aps (or root)'
 
 export DEBIAN_FRONTEND=noninteractive
 
