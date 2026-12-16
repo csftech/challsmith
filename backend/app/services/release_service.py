@@ -1,0 +1,109 @@
+"""The release of python -m app.cli.release, which stands in for the web app on Alpine: every challenge of a Git
+repository or a backup archive is imported, the source winning every conflict, then every challenge is published in one
+bulk publish that this process runs, and once all of them are published the pre-release cleanup runs."""
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from app.clients import ctfd_client, docker_client, git_client
+from app.core.config import get_settings
+from app.models import PublishBatchItem
+from app.repositories import challenge_repository, publish_batch_repository, publish_run_repository
+from app.services import cleanup_service, publish_batch_service, sync_service
+from app.services.errors import BadRequest, DomainError
+
+# a skipped challenge is on CTFd already and unchanged since its last publish, or was deleted during the release
+PUBLISHED = ("succeeded", "skipped")
+
+
+def import_git(db: Session, url: str, branch: str, directory: str, username: str, token: str | None) -> dict:
+    """Imports the challenges of a branch. The settings, the login among them, exist only in this call: none is stored."""
+    settings = {**sync_service.DEFAULT_GIT, "remote_url": url, "branch": branch, "dir": directory,
+                "username": username, "token": token}
+    sync_service.check_git_settings(settings)
+    # a clone of its own, deleted at the end: the VM keeps no copy of the repository's history, and the web app's sync,
+    # which runs in another process, keeps its own
+    with tempfile.TemporaryDirectory() as temp:
+        repo = git_client.GitRepo(Path(temp) / "repo", settings, get_settings().proxy_env)
+        preview = sync_service.repo_preview(db, repo)
+    return _import(db, f"git {url} ({branch}, {directory})", preview)
+
+
+def import_archive(db: Session, data: bytes) -> dict:
+    """Imports the challenges of a backup archive (GET /backup)."""
+    return _import(db, "backup archive", sync_service.archive_preview(db, data))
+
+
+def _import(db: Session, source: str, preview: dict) -> dict:
+    """Applies a preview, the source winning every conflict. A preview with an invalid challenge writes nothing."""
+    if not preview["items"]:
+        raise BadRequest(f"no challenges found in {source}")
+    invalid = {item["slug"]: item["error"] for item in preview["items"] if item["status"] == "invalid"}
+    if invalid:
+        return {"source": source, "imported": [], "invalid": invalid}
+    decisions = {item["slug"]: "source" for item in preview["items"] if item["status"] == "conflict"}
+    applied = sync_service.apply(db, preview["preview_id"], decisions)["applied"]
+    return {"source": source, "imported": applied, "invalid": {}}
+
+
+def publish_all(
+    db_factory: Callable[[], Session],
+    docker: docker_client.DockerOps,
+    ctfd: ctfd_client.CtfdClient,
+) -> list[dict]:
+    """Publishes every challenge in one bulk publish; returns the slug, status and note of each. The note of a failed
+    publish is the last line of its log. Ctrl-C ends the batch as interrupted and fails the publish it was running."""
+    with db_factory() as db:
+        slugs = [ch.slug for ch in challenge_repository.list_all(db)]
+        batch_id = publish_batch_service.create_batch(db, slugs)
+    try:
+        publish_batch_service.run_batch(db_factory, batch_id, docker, ctfd)
+    except KeyboardInterrupt:
+        # nothing else would end them: a running batch refuses the next release's, and a running publish holds that
+        # one up at its challenge and refuses the cleanup
+        with db_factory() as db:
+            publish_batch_service.interrupt_running(db)
+            publish_run_repository.fail_running(db, "publish interrupted\n")
+            db.commit()
+        raise
+    with db_factory() as db:
+        return [_outcome(db, item) for item in publish_batch_repository.items_of(db, batch_id)]
+
+
+def _outcome(db: Session, item: PublishBatchItem) -> dict:
+    note = item.note
+    if item.status == "failed" and note is None and item.run_id is not None:
+        # the error ends the log; for a build, that last line names the step that failed
+        lines = publish_run_repository.get(db, item.run_id).log.splitlines()
+        if lines:
+            note = lines[-1].removeprefix("FAILED: ")
+    return {"slug": item.slug, "status": item.status, "note": note}
+
+
+def release(
+    db_factory: Callable[[], Session],
+    imported: dict,
+    docker: docker_client.DockerOps,
+    ctfd: ctfd_client.CtfdClient,
+    cm,
+    registry,
+    log: Callable[[str], None],
+) -> dict:
+    """The rest of a release once the import has run: every challenge is published, and once all of them are, the
+    pre-release cleanup runs. An import with invalid challenges goes no further. Returns the import's result with
+    published (the items of publish_all) and cleanup (the result of run_cleanup) added, each None when its step did
+    not run, and error, the reason a step stopped as a whole."""
+    out = {**imported, "published": None, "cleanup": None, "error": None}
+    if imported["invalid"]:
+        return out
+    log("Publishing every challenge, one build after another: this can take a while.")
+    try:
+        out["published"] = publish_all(db_factory, docker, ctfd)
+        if all(item["status"] in PUBLISHED for item in out["published"]):
+            with db_factory() as db:
+                out["cleanup"] = cleanup_service.run_cleanup(db, cm, ctfd, docker, registry, log)
+    except DomainError as e:
+        out["error"] = e.detail
+    return out
