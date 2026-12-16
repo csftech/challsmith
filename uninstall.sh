@@ -64,6 +64,7 @@ fi
 # after the Docker block: if removing the containers fails, set -e stops the uninstall with the rules still loaded
 nft delete table inet challsmith_ops 2>/dev/null || true
 nft delete table inet challsmith_instances 2>/dev/null || true
+nft delete table inet challsmith_instance_host 2>/dev/null || true
 rm -rf /etc/challsmith /run/challsmith-build.*
 if [ "$VOLUMES" -eq 1 ]; then
   rm -rf "$DEST"

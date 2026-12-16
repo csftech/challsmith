@@ -199,6 +199,8 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
 
 reverse shell 要連到 VM 在 NAT 網段的位址（`ip addr` 看得到的 192.168.x.y），或學員電腦在這個網段的位址。bridge 閘道位址（`172.x.0.1`）會被擋。學員在 VM 上用 `nc -lvnp 4444` 這類指令監聽，就接得到 shell。規則見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)。
 
+Alpine 是交付給學員的 VM，上面的 instance 連不到 VM 本身的任何服務，所以 reverse shell 要連到學員的 Kali。container 經由 VM 的位址與對外 port 連自己的 instance 也會被擋，同一個 instance 裡請改用服務名稱，例如 `http://web`。
+
 ## 在自己的 Dockerfile 使用公司 proxy
 
 發佈時，每個服務的 build 還會收到三個公司 proxy 的 secret：`https_proxy`、`no_proxy` 與 `git_ssl_no_verify`。如何設定 proxy 見 [proxy](install.md#proxy)。

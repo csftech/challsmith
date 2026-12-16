@@ -1,0 +1,19 @@
+# challsmith, on Alpine: challenge instances reach no service of the VM itself, on any of its addresses. The input hook
+# sees only the packets for the VM itself, so the rules need no address, whichever one DHCP gives the VM. Connections
+# to other machines, such as a reverse shell to Kali, pass the forward hook and are not affected. Only the replies to
+# connections the VM opened into an instance pass, such as those of Docker's userland proxy.
+# A file of its own because Ubuntu Desktop does not load it: there a reverse shell may call back to the VM, where
+# authors test challenges as ops.
+# Loaded by the challsmith-firewall OpenRC service after the instance firewall, whose input chain (priority -10) has
+# dropped forged and invalid packets by then.
+table inet challsmith_instance_host
+delete table inet challsmith_instance_host
+
+table inet challsmith_instance_host {
+  chain input {
+    type filter hook input priority 0; policy accept;
+    iifname "chal-*" ct state established,related ct direction reply accept
+    iifname "chal-*" meta l4proto tcp reject with tcp reset
+    iifname "chal-*" reject with icmpx admin-prohibited
+  }
+}

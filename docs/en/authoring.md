@@ -200,6 +200,8 @@ Challenge containers have no internet access and no outside DNS. Service names i
 
 A reverse shell must connect to the VM's address on the NAT segment (the 192.168.x.y that `ip addr` shows) or to the trainee's computer on that segment. The bridge gateway address (`172.x.0.1`) is blocked. A listener such as `nc -lvnp 4444` run by the trainee on the VM receives the shell. The rules are in [The instance firewall](security.md#the-instance-firewall).
 
+On Alpine, the VM delivered to trainees, instances reach no service of the VM itself, so a reverse shell goes to the trainee's Kali VM. A container that calls its own instance at the VM's address and published port is blocked too: inside one instance, use the service names, for example `http://web`.
+
 ## Using the company proxy in your own Dockerfile
 
 Publishing also passes three secrets for the company proxy to every service build: `https_proxy`, `no_proxy` and `git_ssl_no_verify`. How to configure the proxy is in [The proxy](install.md#the-proxy).

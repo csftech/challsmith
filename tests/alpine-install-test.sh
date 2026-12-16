@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests the Alpine helpers of infra/install/alpine.sh on temp files: the community repository and the challsmith block
-# of Docker's OpenRC settings. No root and no network needed.
+# of Docker's OpenRC settings, then the firewall service and the rules it loads, with fake install, rc-update,
+# rc-service and nft commands. No root and no network needed.
 set -u
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" || exit 1
@@ -104,6 +105,67 @@ rc_need=\"challsmith-firewall\"
 
 remove_docker_confd "$confd"
 check "remove_docker_confd: the file is as it was before challsmith" same "$(same_bytes "$work/docker.before" "$confd")"
+
+# --- os_firewall_service and the challsmith-firewall service, with fake commands that only write down their command
+# line; the command line given as $FAIL fails
+
+mkdir "$work/bin"
+cat > "$work/bin/fake" <<'FAKE'
+#!/bin/sh
+echo "${0##*/} $*" >> "$CALLS"
+[ "${0##*/} $*" != "$FAIL" ]
+FAKE
+chmod +x "$work/bin/fake"
+for command in install rc-update rc-service nft; do
+  ln -s fake "$work/bin/$command"
+done
+
+with_fakes() { # $1 = the command line that fails, or "", then a command: runs it with the fakes; sets $code and $calls
+  : > "$work/calls"
+  (
+    PATH="$work/bin:$PATH"
+    CALLS="$work/calls"
+    FAIL="$1"
+    export CALLS FAIL
+    shift
+    "$@"
+  ) > /dev/null 2>&1
+  code=$?
+  calls="$(cat "$work/calls")"
+}
+
+# read by os_firewall_service
+# shellcheck disable=SC2034
+SRC="$repo"
+with_fakes "" os_firewall_service
+check "os_firewall_service: the rules that keep instances away from the VM, then the service, which loads them" \
+  "install -D -m 644 $repo/infra/firewall/instance-host.nft /etc/challsmith/instance-host.nft
+install -m 755 $repo/infra/openrc/challsmith-firewall /etc/init.d/challsmith-firewall
+rc-update add challsmith-firewall boot
+rc-service challsmith-firewall status
+rc-service challsmith-firewall reload" "$calls"
+
+# the service, with its rules files in a folder of the test
+mkdir "$work/rules"
+sed "s|/etc/challsmith/|$work/rules/|g" "$repo/infra/openrc/challsmith-firewall" > "$work/challsmith-firewall"
+. "$work/challsmith-firewall"
+
+with_fakes "" load_rules
+check "challsmith-firewall: the instance firewall, then the rules that keep instances away from the VM" \
+  "nft -f $work/rules/instance-firewall.nft
+nft -f $work/rules/instance-host.nft" "$calls"
+
+# as after finalize.sh
+: > "$work/rules/lockdown.nft"
+with_fakes "" load_rules
+check "challsmith-firewall with lockdown.nft: the firewall that blocks the internet comes last" \
+  "nft -f $work/rules/instance-firewall.nft
+nft -f $work/rules/instance-host.nft
+nft -f $work/rules/lockdown.nft" "$calls"
+
+# Docker needs the service, so it does not start without these rules
+with_fakes "nft -f $work/rules/instance-host.nft" load_rules
+check "challsmith-firewall when the rules that keep instances away from the VM fail: exit code" 1 "$code"
 
 if [ "$failed" -eq 0 ]; then
   echo "alpine install test: PASS"

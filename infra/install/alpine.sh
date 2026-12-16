@@ -248,8 +248,10 @@ os_docker_proxy() {
   fi
 }
 
-# the service that loads the instance firewall, in the boot runlevel
+# the service that loads the instance firewall, in the boot runlevel, and the rules that keep instances away from the
+# VM itself, which only Alpine has
 os_firewall_service() {
+  install -D -m 644 "$SRC/infra/firewall/instance-host.nft" /etc/challsmith/instance-host.nft
   install -m 755 "$SRC/infra/openrc/challsmith-firewall" /etc/init.d/challsmith-firewall
   rc-update add challsmith-firewall boot
   # a running service reloads the rules: restarting it would restart Docker too, which needs it
