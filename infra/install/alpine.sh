@@ -17,7 +17,10 @@ DOCKER_START_HINT='rc-service docker start'
 SERVICES_TEXT='the challsmith OpenRC services, the challsmith block of /etc/conf.d/docker and the instance firewall'
 COMPOSE_USER_HINT=root
 
-APK_PACKAGES='docker docker-cli-compose docker-cli-buildx nftables apparmor python3 curl git zerofree open-vm-tools'
+# apparmor comes last, from os_last_step
+APK_PACKAGES='docker docker-cli-compose docker-cli-buildx nftables python3 curl git zerofree open-vm-tools'
+# holds Y once the running kernel has AppArmor on
+APPARMOR_ENABLED_FILE=/sys/module/apparmor/parameters/enabled
 
 # enable_community <repositories file>: enables Alpine's community repository, where Docker is, for the mirror and
 # version of the first enabled main repository: uncomments its line, or adds one when there is none. A file with
@@ -83,6 +86,77 @@ write_docker_confd() {
     [ -z "$4" ] || printf 'export NO_PROXY=%s\n' "$(single_quoted "$4")"
     echo '# challsmith end'
   } >> "$1"
+}
+
+# lsm_with_apparmor <running security modules>: the kernel parameter lsm= that keeps the running modules and adds
+# apparmor. lsm= replaces the kernel's own list. capability is left out: the kernel always runs it first.
+lsm_with_apparmor() {
+  printf '%s\n' "$1" | awk -F, '
+    {
+      for (i = 1; i <= NF; i++) {
+        if ($i != "capability" && $i != "apparmor") {
+          list = list $i ","
+        }
+      }
+      print "lsm=" list "apparmor"
+    }
+  '
+}
+
+# grub_add_apparmor <GRUB settings file> <running security modules>: makes the kernel parameters of
+# GRUB_CMDLINE_LINUX_DEFAULT turn AppArmor on, and prints changed or unchanged. apparmor joins the last lsm= parameter,
+# the one the kernel takes; without one, lsm_with_apparmor's parameter is added, and a file without the variable gets a
+# line for it. Only lines of the form GRUB_CMDLINE_LINUX_DEFAULT="..." are changed: when a line that is not a comment
+# sets the variable in another form, the file stays and the status is 1, since a line added at the end would replace
+# its value. The new file is written next to the old one and then renamed, so the boot settings are never half written.
+grub_add_apparmor() {
+  local lsm temp
+  if grep 'GRUB_CMDLINE_LINUX_DEFAULT=' "$1" | grep -v '^[[:space:]]*#' \
+    | grep -qv '^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*"$'; then
+    printf '%s\n' "Cannot change $1: only lines of the form GRUB_CMDLINE_LINUX_DEFAULT=\"...\" can be changed." >&2
+    return 1
+  fi
+  lsm="$(lsm_with_apparmor "$2")" || return 1
+  temp="$(mktemp "$1.XXXXXX")" || return 1
+  # a copy first, so the new file keeps the mode and owner of the old one
+  cp -p "$1" "$temp" || { rm -f "$temp"; return 1; }
+  LSM="$lsm" awk '
+    BEGIN { prefix = "GRUB_CMDLINE_LINUX_DEFAULT=\"" }
+    index($0, prefix) == 1 {
+      found = 1
+      # the parameters between the quotes; a changed line gets one space between them
+      params = substr($0, length(prefix) + 1, length($0) - length(prefix) - 1)
+      n = split(params, words, " ")
+      last = 0
+      for (i = 1; i <= n; i++) {
+        if (substr(words[i], 1, 4) == "lsm=") last = i
+      }
+      if (last == 0) {
+        n++
+        words[n] = ENVIRON["LSM"]
+      } else if (index("," substr(words[last], 5) ",", ",apparmor,") == 0) {
+        words[last] = words[last] ",apparmor"
+      } else {
+        print
+        next
+      }
+      line = prefix words[1]
+      for (i = 2; i <= n; i++) line = line " " words[i]
+      print line "\""
+      next
+    }
+    { print }
+    END {
+      if (!found) print prefix ENVIRON["LSM"] "\""
+    }
+  ' "$1" > "$temp" || { rm -f "$temp"; return 1; }
+  if cmp -s "$1" "$temp"; then
+    rm -f "$temp"
+    echo unchanged
+    return 0
+  fi
+  mv -f "$temp" "$1" || { rm -f "$temp"; return 1; }
+  echo changed
 }
 
 # the community repository and the packages; apk takes the proxy from http_proxy, https_proxy and no_proxy, which
@@ -163,9 +237,37 @@ os_extras() {
   :
 }
 
-# nothing to do
+# AppArmor, which Alpine's kernel has but does not turn on: the package, its service, which loads the profiles at boot,
+# and apparmor in the kernel's lsm= parameter through GRUB, all in effect from the next boot. Without GRUB, the parameter
+# to add by hand is printed. install.sh runs this in an || list, where set -e does not apply.
 os_last_step() {
-  :
+  local modules lsm result
+  if ! apk add apparmor; then
+    printf '%s\n' "Installing apparmor failed (see above): fix the cause and rerun $ROOT_HINT." >&2
+    return 1
+  fi
+  if ! rc-update add apparmor boot; then
+    printf '%s\n' "Adding the apparmor service to the boot runlevel failed (see above): fix the cause and rerun $ROOT_HINT." >&2
+    return 1
+  fi
+  modules="$(cat /sys/kernel/security/lsm)"
+  if [ -z "$modules" ]; then
+    echo "Cannot read the running security modules from /sys/kernel/security/lsm, so AppArmor is not turned on." >&2
+    return 1
+  fi
+  lsm="$(lsm_with_apparmor "$modules")" || return 1
+  if ! command -v grub-mkconfig >/dev/null || [ ! -f /boot/grub/grub.cfg ]; then
+    printf '%s\n' "This system does not boot with GRUB (no grub-mkconfig or /boot/grub/grub.cfg), so AppArmor is not turned on: add $lsm to the kernel parameters of its boot loader, then reboot." >&2
+    return 1
+  fi
+  if ! result="$(grub_add_apparmor /etc/default/grub "$modules")"; then
+    printf '%s\n' "AppArmor is not turned on: add $lsm to GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub, run grub-mkconfig -o /boot/grub/grub.cfg, then reboot." >&2
+    return 1
+  fi
+  if [ "$result" = changed ] && ! grub-mkconfig -o /boot/grub/grub.cfg; then
+    echo "grub-mkconfig failed (see above), so AppArmor is not turned on: fix the cause, run grub-mkconfig -o /boot/grub/grub.cfg, then reboot." >&2
+    return 1
+  fi
 }
 
 os_done_message() {
@@ -187,10 +289,11 @@ MSG
       printf '%s\n' "Generated CTFD_ADMIN_PASSWORD: $(env_value "$ENVF" CTFD_ADMIN_PASSWORD)"
       ;;
   esac
-  cat <<'MSG'
-Reboot to load AppArmor: reboot
-Then publish the challenges: cd /opt/challsmith, then ./release.sh --git <URL> or ./release.sh <backup.tar.gz>
-MSG
+  # the kernel turns AppArmor on at boot only
+  if [ "$(cat "$APPARMOR_ENABLED_FILE" 2>/dev/null)" != Y ]; then
+    echo "Reboot to load AppArmor: reboot"
+  fi
+  echo "Then publish the challenges: cd /opt/challsmith, then ./release.sh --git <URL> or ./release.sh <backup.tar.gz>"
 }
 
 # the OpenRC services and the challsmith block of /etc/conf.d/docker. zap marks the firewall service stopped without
@@ -207,7 +310,7 @@ os_uninstall() {
 
 # what uninstall.sh leaves in place, besides the Docker volumes and this repository
 os_uninstall_kept() {
-  printf '%s\n' "  - the packages the installer added: $APK_PACKAGES"
+  printf '%s\n' "  - the packages the installer added: $APK_PACKAGES apparmor"
   if [ -e /etc/docker/daemon.json ]; then
     echo "  - /etc/docker/daemon.json"
   fi

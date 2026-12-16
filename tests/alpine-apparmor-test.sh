@@ -1,0 +1,115 @@
+#!/bin/sh
+# Tests the AppArmor step of infra/install/alpine.sh on temp files: apparmor in the lsm= kernel parameter of GRUB's
+# settings, and the reboot reminder of the closing message. No root and no network needed.
+set -u
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)" || exit 1
+trap 'rm -rf "$work"' EXIT
+failed=0
+
+. "$repo/infra/install/lib.sh"
+. "$repo/infra/install/alpine.sh"
+
+check() { # $1 = case name, $2 = expected, $3 = actual
+  if [ "$2" != "$3" ]; then
+    printf '%s\n' "FAIL: $1 (want '$2', got '$3')"
+    failed=1
+  fi
+}
+
+same_bytes() { # prints whether files $1 and $2 are equal
+  if cmp -s "$1" "$2"; then echo same; else echo different; fi
+}
+
+# --- grub_add_apparmor
+
+grub="$work/grub"
+# as on Alpine: the kernel has AppArmor, but it is not among the running modules
+running=lockdown,capability,landlock,yama
+
+grub_add() { # runs grub_add_apparmor on $grub with the running modules above; sets $out and $code
+  out="$(grub_add_apparmor "$grub" "$running" 2>/dev/null)"
+  code=$?
+}
+
+printf '%s\n' 'GRUB_TIMEOUT=2' 'GRUB_CMDLINE_LINUX_DEFAULT="modules=sd-mod quiet"' 'GRUB_CMDLINE_LINUX="console=ttyS0"' \
+  > "$grub"
+chmod 640 "$grub"
+grub_add
+check "without lsm=: output" changed "$out"
+check "without lsm=: exit code" 0 "$code"
+check "without lsm=: lsm= lists the running modules except capability, then apparmor; the rest stays" 'GRUB_TIMEOUT=2
+GRUB_CMDLINE_LINUX_DEFAULT="modules=sd-mod quiet lsm=lockdown,landlock,yama,apparmor"
+GRUB_CMDLINE_LINUX="console=ttyS0"' "$(cat "$grub")"
+check "the file keeps its mode" 640 "$(stat -c %a "$grub")"
+
+cp "$grub" "$work/first-run"
+inode="$(stat -c %i "$grub")"
+grub_add
+check "the same file again: output" unchanged "$out"
+check "the same file again: the file stays byte for byte" same "$(same_bytes "$work/first-run" "$grub")"
+check "the same file again: the file is not replaced" "$inode" "$(stat -c %i "$grub")"
+check "no temp file is left, after a change or none" "" "$(find "$work" -name 'grub.*')"
+
+printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT="modules=sd-mod lsm=landlock,yama quiet"' > "$grub"
+grub_add
+check "lsm= without apparmor: output" changed "$out"
+check "lsm= without apparmor: apparmor is added to its list" \
+  'GRUB_CMDLINE_LINUX_DEFAULT="modules=sd-mod lsm=landlock,yama,apparmor quiet"' "$(cat "$grub")"
+
+printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT="quiet lsm=landlock,apparmor,yama"' > "$grub"
+cp "$grub" "$work/with-apparmor"
+grub_add
+check "lsm= with apparmor: output" unchanged "$out"
+check "lsm= with apparmor: the file stays byte for byte" same "$(same_bytes "$work/with-apparmor" "$grub")"
+
+# the kernel takes the last lsm= parameter
+printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT="lsm=landlock,apparmor quiet lsm=yama"' > "$grub"
+grub_add
+check "two lsm= parameters: apparmor is added to the last one" \
+  'GRUB_CMDLINE_LINUX_DEFAULT="lsm=landlock,apparmor quiet lsm=yama,apparmor"' "$(cat "$grub")"
+
+printf '%s\n' 'GRUB_TIMEOUT=2' '#GRUB_CMDLINE_LINUX_DEFAULT="quiet"' > "$grub"
+grub_add
+check "without GRUB_CMDLINE_LINUX_DEFAULT: output" changed "$out"
+check "without GRUB_CMDLINE_LINUX_DEFAULT: a line with lsm= only is added, the commented one stays" 'GRUB_TIMEOUT=2
+#GRUB_CMDLINE_LINUX_DEFAULT="quiet"
+GRUB_CMDLINE_LINUX_DEFAULT="lsm=lockdown,landlock,yama,apparmor"' "$(cat "$grub")"
+
+printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT=""' > "$grub"
+grub_add
+check "an empty GRUB_CMDLINE_LINUX_DEFAULT gets lsm= only" \
+  'GRUB_CMDLINE_LINUX_DEFAULT="lsm=lockdown,landlock,yama,apparmor"' "$(cat "$grub")"
+
+# a line added at the end would replace a value set in another form, with the parameters Alpine needs to boot
+for line in "GRUB_CMDLINE_LINUX_DEFAULT='quiet'" '  GRUB_CMDLINE_LINUX_DEFAULT="quiet"' \
+  'export GRUB_CMDLINE_LINUX_DEFAULT="quiet"'; do
+  printf '%s\n' "$line" > "$grub"
+  cp "$grub" "$work/other-form"
+  grub_add
+  check "$line: exit code" 1 "$code"
+  check "$line: no output" "" "$out"
+  check "$line: the file stays byte for byte" same "$(same_bytes "$work/other-form" "$grub")"
+done
+
+check "lsm_with_apparmor: apparmor once, at the end, when it runs already" "lsm=landlock,yama,apparmor" \
+  "$(lsm_with_apparmor capability,apparmor,landlock,yama)"
+
+# --- the reboot reminder of the closing message
+
+APPARMOR_ENABLED_FILE="$work/enabled"
+
+reboot_lines() { # prints how many lines of the closing message ask for a reboot
+  ENVF=/opt/challsmith/challsmith.env os_done_message | grep -c Reboot
+}
+
+echo N > "$APPARMOR_ENABLED_FILE"
+check "closing message, AppArmor not running yet: asks for a reboot" 1 "$(reboot_lines)"
+echo Y > "$APPARMOR_ENABLED_FILE"
+check "closing message, AppArmor running: no reboot" 0 "$(reboot_lines)"
+
+if [ "$failed" -eq 0 ]; then
+  echo "alpine apparmor test: PASS"
+else
+  exit 1
+fi
