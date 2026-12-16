@@ -6,7 +6,7 @@
 
 ## 服務如何配合
 
-平台服務只綁在 127.0.0.1。instance 的 port 預設綁在 0.0.0.0，同一個網段的機器都連得到。監聽位址可以在設定頁修改，見[設定頁](authoring.md#設定頁)。
+平台服務只綁在 127.0.0.1。instance 的 port 預設綁在 0.0.0.0，同一個網段的機器都連得到。監聽位址可以在設定頁修改，見[設定頁](authoring.md#設定頁)。Alpine 上的 `install.sh` 會在安裝後的 `challsmith.env` 寫入 `CTFD_BIND=0.0.0.0` 與空的 `COMPOSE_PROFILES`，所以 CTFd 在所有位址上監聽，屬於 compose profile `web` 的 web app 也不會啟動。
 
 另有防火牆擋住 `ops` 連往 container 與 registry（見[安全性](security.md)）。
 
@@ -30,6 +30,23 @@ scenario 的單元測試，在 build 用的同一個 container image 裡執行�
 ```
 docker run --rm -v "$PWD/infra/scenarios:/src" -w /src golang:1.27-alpine go test ./...
 ```
+
+### shell 測試
+
+`tests/*-test.sh` 用暫存檔與假的指令測試 shell 腳本，範圍包括安裝程式的函式、`cleanup.sh`、`release.sh`、登入提示，以及 `finalize.sh` 用到的函式。這些測試執行的是真正的安裝函式，測試或腳本寫錯時，可能改到執行它們的機器，所以只能在用完即丟的 container 或測試機上執行，不要在自己的電腦上執行，並限制檔案大小。部分案例依系統而不同，請在 Alpine container 裡以 root 與一般使用者各執行一次：
+
+```
+docker run --rm --ulimit fsize=104857600 -v "$PWD:/src:ro" -w /src alpine sh -c 'for t in tests/*-test.sh; do sh "$t" || exit 1; done'
+docker run --rm --ulimit fsize=104857600 -u 1000 -v "$PWD:/src:ro" -w /src alpine sh -c 'for t in tests/*-test.sh; do sh "$t" || exit 1; done'
+```
+
+再到 Ubuntu 測試機上以 `dash` 執行一次：
+
+```
+for t in tests/*-test.sh; do (ulimit -f 204800; dash "$t") || break; done
+```
+
+每個測試通過時印出 `<名稱> test: PASS`，失敗的案例各印一行 `FAIL:`。
 
 ### 端對端測試
 

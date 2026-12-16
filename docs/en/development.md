@@ -8,6 +8,7 @@ This page is for maintainers and contributors: how the services fit together, ho
 
 The platform services bind only to 127.0.0.1. Challenge instance ports bind to 0.0.0.0 by default, so machines on the same network can reach them.
 The listen address can be changed on the settings page, see [The settings page](authoring.md#the-settings-page).
+On Alpine, `install.sh` writes `CTFD_BIND=0.0.0.0` and an empty `COMPOSE_PROFILES` into the installed `challsmith.env`, so CTFd listens on every address and the web app, which is in the compose profile `web`, does not start.
 
 A firewall keeps `ops` away from the containers and the registry (see [Security](security.md)).
 
@@ -31,6 +32,23 @@ Unit tests for the scenarios, run in the same container image the build uses:
 ```
 docker run --rm -v "$PWD/infra/scenarios:/src" -w /src golang:1.27-alpine go test ./...
 ```
+
+### Shell tests
+
+`tests/*-test.sh` test the shell scripts with temporary files and fake commands: the installer's functions, `cleanup.sh`, `release.sh`, the login screen banner and the functions `finalize.sh` uses. They run the real install functions, so a mistake in a test or a script can change the machine they run on: run them only in a throwaway container or on a test VM, never on your own computer, and with a file size limit. Some cases depend on the system, so run them in an Alpine container, as root and as a normal user:
+
+```
+docker run --rm --ulimit fsize=104857600 -v "$PWD:/src:ro" -w /src alpine sh -c 'for t in tests/*-test.sh; do sh "$t" || exit 1; done'
+docker run --rm --ulimit fsize=104857600 -u 1000 -v "$PWD:/src:ro" -w /src alpine sh -c 'for t in tests/*-test.sh; do sh "$t" || exit 1; done'
+```
+
+and once more under `dash` on an Ubuntu test VM:
+
+```
+for t in tests/*-test.sh; do (ulimit -f 204800; dash "$t") || break; done
+```
+
+Each test prints `<name> test: PASS`, or a `FAIL:` line for each case that failed.
 
 ### End-to-end tests
 

@@ -2,14 +2,23 @@ English | [繁體中文](../zh-TW/install.md)
 
 # Install
 
-This page is for whoever sets up the VM: install, reinstall, uninstall, and the settings for a company network with a proxy and Nexus.
+This page is for whoever sets up a VM: install on Ubuntu Desktop or Alpine, reinstall, uninstall, and the settings for a company network with a proxy and Nexus.
 
 ## Requirements
 
-You need an Ubuntu 26.04 Desktop VM with internet access, directly or through the company proxies.
-You also need Docker Engine 27 or newer. The installer installs Docker and stops if the engine is older or `docker buildx` is missing.
+challsmith installs on two systems:
+
+- Ubuntu 26.04 Desktop, the authoring VM, with internet access, directly or through the company proxies.
+- Alpine Linux, the VM delivered to trainees:
+  - a VM with UEFI firmware, so that `setup-alpine` installs GRUB: the installer turns AppArmor on through GRUB's kernel parameters;
+  - the ext4 root file system that `setup-alpine` creates, with or without LVM: `finalize.sh` writes zeros to its unused blocks with zerofree, which handles ext2, ext3 and ext4 only;
+  - internet access, directly or through the company proxy and Nexus.
+
+Both need Docker Engine 27 or newer. The installer installs Docker and stops if the engine is older or `docker buildx` is missing.
 
 ## Install
+
+On Ubuntu Desktop (for Alpine, see [Install on Alpine](#install-on-alpine)):
 
 1. Copy the repository to the VM, then `cp challsmith.env.example challsmith.env` and edit it.
    - The CTFd admin name and email are required.
@@ -50,6 +59,25 @@ Every run of `sudo ./install.sh` sets the CTFd home page (the welcome page train
 To change the text, edit that file in the repository and rerun `sudo ./install.sh`.
 Edits made to the home page in the CTFd admin UI are overwritten at the next install.
 
+## Install on Alpine
+
+On Alpine, the installer sets up CTFd for trainees only: no web app, no Burp Suite or Firefox settings, and no `aps` or `ops` account. Docker Compose runs as root, and CTFd listens on port 8000 on every address of the VM, so that trainees reach it from their Kali VM. Run everything as root:
+
+1. Get the code: `apk add git`, then `git clone <challsmith repository URL>` and `cd challsmith`.
+2. `cp challsmith.env.example challsmith.env` and edit it as on Ubuntu Desktop (see [Install](#install-1)). The CTFd admin name and email are required. In a company network, see [Company network](#company-network).
+3. Run `./install.sh`. One run is enough. It does the following:
+   - enables Alpine's community repository and installs Docker, nftables, zerofree, open-vm-tools and the other packages it needs;
+   - installs the instance firewall and the boot service as the OpenRC services `challsmith-firewall` and `challsmith-boot`. At every boot, the boot service writes CTFd's address on the login screen and resets the challenge instances;
+   - starts the same services as on Ubuntu Desktop, except the web app;
+   - records the folder `install.sh` ran from, which `finalize.sh` deletes at the end;
+   - sets up AppArmor as its last step.
+
+   Its last lines show CTFd's address, the generated CTFd admin password and what to do next. The password is shown only by the run that generated it; later, read it with `grep CTFD_ADMIN_PASSWORD /opt/challsmith/challsmith.env`.
+4. Reboot (`reboot`), which turns AppArmor on. From then on, the login screen shows CTFd's address on every boot, for example `CTFd: http://<VM-IP>:8000`.
+5. Publish the challenges with `release.sh` (see [Release on Alpine](release.md#release-on-alpine)).
+
+When the AppArmor step fails, for example on a VM that does not boot with GRUB, the install ends with `AppArmor is not turned on: fix the error above first.` and a non-zero exit code, and the lines above it say what to do (see [AppArmor is not on after the reboot](troubleshooting.md#apparmor-is-not-on-after-the-reboot)). The other steps are done by then, and `./install.sh` can run again once you have fixed the cause.
+
 ## Uninstall
 
 `sudo ./uninstall.sh` removes challsmith from the VM. It lists what it will remove and asks you to type `yes` (`--yes` skips the question). It removes:
@@ -66,11 +94,13 @@ What it keeps:
 
 `--volumes` removes every Docker volume and that `challsmith.env` as well, which cannot be undone.
 
+On Alpine, run `./uninstall.sh` as root. It removes the OpenRC services `challsmith-firewall` and `challsmith-boot` and the challsmith block of `/etc/conf.d/docker`, which holds Docker's proxy settings. Besides the Docker volumes and `challsmith.env`, it keeps the packages the installer added, `/etc/docker/daemon.json`, the community repository in `/etc/apk/repositories`, `apparmor` in the `lsm=` kernel parameter of `/etc/default/grub`, and the CTFd line of the login screen in `/etc/issue`.
+
 ## Company network
 
 ### The proxy
 
-On the host, apt and the GitHub release downloads go through the company proxy, and the Docker daemon pulls images through it.
+On the host, apt and the GitHub release downloads go through the company proxy, and the Docker daemon pulls images through it. On Alpine, apk takes apt's place, `release.sh` fetches from Git through the proxy as the web app's Git sync does, and Docker's proxy settings are in `/etc/conf.d/docker`.
 
 The docker client that starts an image build (compose during the install, the web app when publishing) gets the proxy as well, because BuildKit fetches the registry login token, Docker Hub's anonymous one included, through the client rather than the daemon.
 The build's `RUN` steps are not given the proxy settings by default.

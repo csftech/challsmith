@@ -55,7 +55,24 @@ Docker checks the table only when it starts. While Docker runs, `nft flush rules
 - If only the challsmith tables (`inet challsmith_instances`, `inet challsmith_ops`) are gone, run `sudo systemctl restart challsmith-instance-firewall challsmith-ops-firewall`. Connections that an instance or `ops` opened while a table was missing are cut when it is loaded again.
 - After a full flush or a start of `nftables.service`, run that command, then `sudo systemctl restart docker`, which resets running instances.
 
+On Alpine, the OpenRC service `challsmith-firewall` loads the rules, and Docker does not start unless that service has started: `rc-service challsmith-firewall status` shows it. After a full flush or a start of Alpine's `nftables` service, run `rc-service challsmith-firewall reload`, which loads the instance firewall again (and, after `finalize.sh`, the firewall that blocks the internet), then `rc-service docker restart`, which resets running instances.
+
 A challenge that needs the internet is not supported, by design (see [The instance firewall](security.md#the-instance-firewall)).
+
+## AppArmor is not on after the reboot
+
+On Alpine, `cat /sys/module/apparmor/parameters/enabled` prints `Y` once AppArmor is on. When it does not:
+
+- If the install ended with `AppArmor is not turned on: fix the error above first.`, its last step failed, and the lines above it say why and what to do. Fix the cause, run `./install.sh` again and reboot.
+- If the install reported no error, check that the kernel got the parameter: `cat /proc/cmdline` should show `apparmor` in `lsm=`. If it does not, run `./install.sh` again and reboot: as long as AppArmor is off, every run of `install.sh` writes GRUB's configuration again.
+
+## The VM does not boot with GRUB
+
+On Alpine, the installer turns AppArmor on through GRUB only, which Alpine installs on a VM with UEFI firmware. With another boot loader, the last step prints `This system does not boot with GRUB` and the `lsm=` parameter to add, and the install ends with a non-zero exit code after all its other steps. Add that parameter to the kernel parameters of your boot loader and reboot, or install Alpine again on a VM with UEFI firmware.
+
+## The root file system cannot be made read-only
+
+Step 5 of `finalize.sh` stops the services and makes the root file system read-only for zerofree. When a process still writes to it, `finalize.sh` stops with `Step 5 failed: the root file system cannot be made read-only`. The services are stopped by then: reboot to start them again, then run `./finalize.sh` again before you start anything else on the VM. If it fails again, stop the service that writes to the disk first (`rc-status` lists the services that run).
 
 ## Known limitations
 
@@ -66,8 +83,9 @@ A challenge that needs the internet is not supported, by design (see [The instan
    - A trainee opens a new instance afterwards, and its flag changes.
    - Right after boot, wait until the reset has finished (`systemctl status challsmith-boot-reset`) before opening instances, because one started during the reset may be deleted.
    - A failure of the unit is logged in the journal (`journalctl -u challsmith-boot-reset`) and does not stop other services.
+   - On Alpine, the OpenRC service `challsmith-boot` runs the same reset in the background, and its log is `/var/log/challsmith-boot-reset.log`.
 2. php single-container challenges use `php -S`, which is single-threaded. That is fine for one trainee per VM.
-3. Anyone with the vmdk can get root. Dynamic flags only stop trainees from copying each other's flags. The writeup and the oral check are the real control.
+3. Anyone with the vmdk or the OVA can get root. Dynamic flags only stop trainees from copying each other's flags. The writeup and the oral check are the real control.
 4. An import preview is kept in the api's memory for 30 minutes, so after the api restarts you must run the preview again.
 5. The web app answers only to the Host names in `WEB_ALLOWED_HOSTS` (default `localhost:3000,127.0.0.1:3000`), which stops DNS rebinding. If you reach the VM by another name, add it in `challsmith.env` (comma separated); any other Host gets 421.
 6. The web app has one account, and it signs in to CTFd with the CTFd admin account, so the two passwords must be kept in step.
