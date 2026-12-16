@@ -16,6 +16,7 @@ from app.services.errors import BadRequest, DomainError
 
 # a skipped challenge is on CTFd already and unchanged since its last publish, or was deleted during the release
 PUBLISHED = ("succeeded", "skipped")
+LOG_LINES = 20  # of a failed publish's log, which Alpine has no web app to show in full
 
 
 def import_git(db: Session, url: str, branch: str, directory: str, username: str, token: str | None) -> dict:
@@ -53,8 +54,9 @@ def publish_all(
     docker: docker_client.DockerOps,
     ctfd: ctfd_client.CtfdClient,
 ) -> list[dict]:
-    """Publishes every challenge in one bulk publish; returns the slug, status and note of each. The note of a failed
-    publish is the last line of its log. Ctrl-C ends the batch as interrupted and fails the publish it was running."""
+    """Publishes every challenge in one bulk publish; returns the slug, status, note and log of each. A failed publish
+    has the last LOG_LINES lines of its log in log and the last one in note; the others have an empty log. Ctrl-C ends
+    the batch as interrupted and fails the publish it was running."""
     with db_factory() as db:
         slugs = [ch.slug for ch in challenge_repository.list_all(db)]
         batch_id = publish_batch_service.create_batch(db, slugs)
@@ -73,13 +75,13 @@ def publish_all(
 
 
 def _outcome(db: Session, item: PublishBatchItem) -> dict:
-    note = item.note
-    if item.status == "failed" and note is None and item.run_id is not None:
+    note, log = item.note, []
+    if item.status == "failed" and item.run_id is not None:
+        log = publish_run_repository.get(db, item.run_id).log.splitlines()[-LOG_LINES:]
         # the error ends the log; for a build, that last line names the step that failed
-        lines = publish_run_repository.get(db, item.run_id).log.splitlines()
-        if lines:
-            note = lines[-1].removeprefix("FAILED: ")
-    return {"slug": item.slug, "status": item.status, "note": note}
+        if note is None and log:
+            note = log[-1].removeprefix("FAILED: ")
+    return {"slug": item.slug, "status": item.status, "note": note, "log": log}
 
 
 def release(

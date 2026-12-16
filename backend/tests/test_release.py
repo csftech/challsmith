@@ -1,5 +1,6 @@
 import dataclasses
 import io
+import re
 import subprocess
 import sys
 
@@ -97,8 +98,15 @@ def test_failed_publish_skips_the_cleanup(db, cleanups, monkeypatch, capsys):
     data = archive_util.make_tar_gz(folders(db, "a", "b"))
     assert release(monkeypatch, ["--archive", "-"], data, FailFor("b")) == 1
     assert cleanups == []
-    assert capsys.readouterr().out == (
+    # the image tag ends with a hash of the challenge's files
+    out = re.sub(r"(?<=/b-app:)[0-9a-f]{12}\b", "<hash>", capsys.readouterr().out)
+    assert out == (
         "Publishing every challenge, one build after another: this can take a while.\n"
+        "\n"
+        "The end of the publish log of b:\n"
+        "    building localhost:5000/challsmith/b-app:<hash>\n"
+        "    step 1/1\n"
+        "    FAILED: boom\n"
         "\n"
         "Challenges that were not published:\n"
         "  b: boom\n"
@@ -110,6 +118,17 @@ def test_failed_publish_skips_the_cleanup(db, cleanups, monkeypatch, capsys):
         "  CTFd       http://<VM-IP>:8000\n"
         "  result     FAILED\n"
     )
+
+
+def test_a_failed_publish_shows_the_last_20_lines_of_its_log(db, cleanups, monkeypatch, capsys):
+    data = archive_util.make_tar_gz(folders(db, "a", "b"))
+    docker = FailFor("b")
+    docker.leak = [f"output {n}" for n in range(30)]  # what every build prints, b's and a's
+    assert release(monkeypatch, ["--archive", "-"], data, docker) == 1
+    out = capsys.readouterr().out
+    log = [line for line in out.splitlines() if line.startswith("    ")]
+    assert log == [f"    output {n}" for n in range(12, 30)] + ["    step 1/1", "    FAILED: boom"]
+    assert "publish log of b" in out and "publish log of a" not in out
 
 
 def test_git_release_does_not_store_the_token(db, cleanups, monkeypatch, capsys, tmp_path):

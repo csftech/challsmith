@@ -1,8 +1,9 @@
 """python -m app.cli.release (--git URL [--branch main] [--dir challenges] | --archive -): what release.sh runs on
 Alpine, which has no web app. Imports the challenges of a Git repository, or of a backup archive read from stdin, the
 source winning every conflict; publishes every challenge; runs the pre-release cleanup (same as POST /cleanup) once all
-of them are published; then prints a summary. A private repository takes its login from CHALLSMITH_GIT_USER and
-CHALLSMITH_GIT_TOKEN. Exit code: 0 when everything is published and cleaned up, 1 otherwise, 2 for bad arguments."""
+of them are published; then prints a summary, with the end of the log of each failed publish above it. A private
+repository takes its login from CHALLSMITH_GIT_USER and CHALLSMITH_GIT_TOKEN. Exit code: 0 when everything is
+published and cleaned up, 1 otherwise, 2 for bad arguments."""
 import argparse
 import os
 import sys
@@ -40,6 +41,17 @@ def _arguments(argv) -> argparse.Namespace:
 
 def _challenges(count: int) -> str:
     return "1 challenge" if count == 1 else f"{count} challenges"
+
+
+def _logs(result: dict) -> list[str]:
+    """The end of the publish log of each challenge that failed to publish, a paragraph each."""
+    lines = []
+    for item in result["published"] or []:
+        if item["log"]:
+            lines.append(f"The end of the publish log of {item['slug']}:")
+            lines += [f"    {line}" for line in item["log"]]
+            lines.append("")
+    return lines
 
 
 def _problems(result: dict) -> list[str]:
@@ -114,7 +126,7 @@ def main(argv=None) -> int:
             if c is not None:
                 c.close()
     _say("")
-    for line in _problems(result) + _summary(result):
+    for line in _logs(result) + _problems(result) + _summary(result):
         _say(line)
     return 0 if result["cleanup"] is not None else 1
 
