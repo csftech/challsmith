@@ -8,7 +8,7 @@ This page is for maintainers and contributors: how the services fit together, ho
 
 The platform services bind only to 127.0.0.1. Challenge instance ports bind to 0.0.0.0 by default, so machines on the same network can reach them.
 The listen address can be changed on the settings page, see [The settings page](authoring.md#the-settings-page).
-On Alpine, `install.sh` writes `CTFD_BIND=0.0.0.0` and an empty `COMPOSE_PROFILES` into the installed `challsmith.env`, so CTFd listens on every address and the web app, which is in the compose profile `web`, does not start.
+On Alpine, `install.sh` writes `CTFD_BIND=0.0.0.0`, an empty `COMPOSE_PROFILES` and `CTFD_INDEX=index-alpine.md` into the installed `challsmith.env`, so CTFd listens on every address, the web app, which is in the compose profile `web`, does not start, and `ctfd-setup` takes the CTFd home page from `infra/ctfd/index-alpine.md`.
 
 A firewall keeps `ops` away from the containers and the registry (see [Security](security.md)).
 

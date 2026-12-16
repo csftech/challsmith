@@ -55,7 +55,7 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 ### CTFd 首頁
 
-每次執行 `sudo ./install.sh`，都會用 `infra/ctfd/index.md` 設定 CTFd 首頁，也就是新人看到的歡迎頁。要修改文字，請編輯 repo 裡的這個檔案，再重新執行 `sudo ./install.sh`。在 CTFd 管理介面修改首頁的內容，會在下次安裝時被覆蓋。
+每次執行 `sudo ./install.sh`，都會用 `infra/ctfd/index.md` 設定 CTFd 首頁，也就是新人看到的歡迎頁，Alpine 則用 `infra/ctfd/index-alpine.md`，內容是寫給從 Kali VM 開啟 CTFd 的學員。要修改文字，請編輯 repo 裡對應系統的檔案，再重新執行 `sudo ./install.sh`（Alpine 上是 `./install.sh`）。在 CTFd 管理介面修改首頁的內容，會在下次安裝時被覆蓋。
 
 ## 在 Alpine 上安裝
 

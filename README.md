@@ -23,7 +23,7 @@ CTFd runs with the ctfd-chall-manager plugin, and every challenge instance is st
 
 ## What trainees see
 
-Trainees log in to CTFd (`http://127.0.0.1:8000` on the Ubuntu VM, the address on the login screen of the Alpine VM), open a challenge and start their own instance. CTFd shows the address to attack. The CTFd home page tells them how it works; its text is [`infra/ctfd/index.md`](infra/ctfd/index.md) ([how it is installed](docs/en/install.md#the-ctfd-home-page)).
+Trainees log in to CTFd (`http://127.0.0.1:8000` on the Ubuntu VM, the address on the login screen of the Alpine VM), open a challenge and start their own instance. CTFd shows the address to attack. The CTFd home page tells them how it works; its text is [`infra/ctfd/index.md`](infra/ctfd/index.md), on Alpine [`infra/ctfd/index-alpine.md`](infra/ctfd/index-alpine.md) ([how it is installed](docs/en/install.md#the-ctfd-home-page)).
 
 ![A challenge in CTFd with the connection address of the instance](docs/images/en/ctfd-instance.png)
 

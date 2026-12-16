@@ -6,7 +6,7 @@
 
 ## 服務如何配合
 
-平台服務只綁在 127.0.0.1。instance 的 port 預設綁在 0.0.0.0，同一個網段的機器都連得到。監聽位址可以在設定頁修改，見[設定頁](authoring.md#設定頁)。Alpine 上的 `install.sh` 會在安裝後的 `challsmith.env` 寫入 `CTFD_BIND=0.0.0.0` 與空的 `COMPOSE_PROFILES`，所以 CTFd 在所有位址上監聽，屬於 compose profile `web` 的 web app 也不會啟動。
+平台服務只綁在 127.0.0.1。instance 的 port 預設綁在 0.0.0.0，同一個網段的機器都連得到。監聽位址可以在設定頁修改，見[設定頁](authoring.md#設定頁)。Alpine 上的 `install.sh` 會在安裝後的 `challsmith.env` 寫入 `CTFD_BIND=0.0.0.0`、空的 `COMPOSE_PROFILES` 與 `CTFD_INDEX=index-alpine.md`，所以 CTFd 在所有位址上監聽，屬於 compose profile `web` 的 web app 不會啟動，`ctfd-setup` 也改用 `infra/ctfd/index-alpine.md` 當作 CTFd 首頁。
 
 另有防火牆擋住 `ops` 連往 container 與 registry（見[安全性](security.md)）。
 

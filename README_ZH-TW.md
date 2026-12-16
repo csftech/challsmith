@@ -23,7 +23,7 @@ CTFd 搭配 ctfd-chall-manager plugin，每個題目 instance 都由 chall-manag
 
 ## 新人看到的畫面
 
-新人登入 CTFd（Ubuntu VM 上是 `http://127.0.0.1:8000`，Alpine VM 則是登入提示上顯示的網址），開啟題目並啟動自己的 instance，CTFd 會顯示要攻擊的位址。CTFd 首頁會告訴他們怎麼使用，文字放在 [`infra/ctfd/index.md`](infra/ctfd/index.md)（[安裝方式](docs/zh-TW/install.md#ctfd-首頁)）。
+新人登入 CTFd（Ubuntu VM 上是 `http://127.0.0.1:8000`，Alpine VM 則是登入提示上顯示的網址），開啟題目並啟動自己的 instance，CTFd 會顯示要攻擊的位址。CTFd 首頁會告訴他們怎麼使用，文字放在 [`infra/ctfd/index.md`](infra/ctfd/index.md)，Alpine 用的是 [`infra/ctfd/index-alpine.md`](infra/ctfd/index-alpine.md)（[安裝方式](docs/zh-TW/install.md#ctfd-首頁)）。
 
 ![CTFd 的題目頁面，顯示 instance 的連線位址](docs/images/zh-TW/ctfd-instance.png)
 

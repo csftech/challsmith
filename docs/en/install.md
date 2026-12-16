@@ -55,8 +55,8 @@ Existing installs copied `CM_MANA_TOTAL=5` from the old example. Change it to `0
 
 ### The CTFd home page
 
-Every run of `sudo ./install.sh` sets the CTFd home page (the welcome page trainees see) from `infra/ctfd/index.md`.
-To change the text, edit that file in the repository and rerun `sudo ./install.sh`.
+Every run of `sudo ./install.sh` sets the CTFd home page (the welcome page trainees see) from `infra/ctfd/index.md`. On Alpine it comes from `infra/ctfd/index-alpine.md`, written for trainees who open CTFd from their Kali VM.
+To change the text, edit the file of your system in the repository and rerun `sudo ./install.sh` (`./install.sh` on Alpine).
 Edits made to the home page in the CTFd admin UI are overwritten at the next install.
 
 ## Install on Alpine
