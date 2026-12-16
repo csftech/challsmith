@@ -154,7 +154,7 @@ Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`�
 5. 禁止連外之後，VM 與平台的 container 還能連的是 loopback、192.168.0.0/16，以及平台服務之間的連線。
 6. Alpine 的 AppArmor 在安裝的最後一步設定，重新開機後生效，只支援 GRUB 開機。
 7. `release.sh` 讓 CTFd 和這次的來源一致，來源沒有的題目會從資料庫與 CTFd 刪除，交出去的 CTFd 不會留著舊的或測試用的題目。
-8. Alpine 上的 instance 連不到 VM 本身的任何服務：多載入一個只有 input chain 的規則檔，只放行 instance 收到的回應。送到 VM 自己的封包一定經過 input，所以不需要知道 DHCP 給 VM 的位址；連到 Kali 的 reverse shell 走 forward，不受影響。Ubuntu Desktop 不載入這個檔案，出題者仍可讓 reverse shell 連回 VM 測題目。
+8. Alpine 上的 instance 連不到 VM 本身的任何服務：多載入一個規則檔，它的 input chain 只放行 instance 收到的回應。送到 VM 自己的封包一定經過 input，所以不需要知道 DHCP 給 VM 的位址；經由 VM 的位址連到對外 port 的連線會被 Docker 改寫目的地、改走 forward，由同一個檔案的 forward chain 拒絕。連到 Kali 的 reverse shell 走 forward 而且沒有被改寫，不受影響。Ubuntu Desktop 不載入這個檔案，出題者仍可讓 reverse shell 連回 VM 測題目。
 
 ## 留給實作的事
 
