@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests the AppArmor step of infra/install/alpine.sh on temp files: apparmor in the lsm= kernel parameter of GRUB's
-# settings, and the reboot reminder of the closing message. No root and no network needed.
+# settings, the reboot reminder of the closing message, and os_last_step with fake apk, rc-update and grub-mkconfig
+# commands. No root and no network needed.
 set -u
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" || exit 1
@@ -107,6 +108,64 @@ echo N > "$APPARMOR_ENABLED_FILE"
 check "closing message, AppArmor not running yet: asks for a reboot" 1 "$(reboot_lines)"
 echo Y > "$APPARMOR_ENABLED_FILE"
 check "closing message, AppArmor running: no reboot" 0 "$(reboot_lines)"
+
+# --- os_last_step, with fake apk, rc-update and grub-mkconfig that only write down their arguments
+
+mkdir "$work/bin"
+cat > "$work/bin/fake" <<'FAKE'
+#!/bin/sh
+echo "${0##*/} $*" >> "$CALLS"
+FAKE
+chmod +x "$work/bin/fake"
+for command in apk rc-update grub-mkconfig; do
+  ln -s fake "$work/bin/$command"
+done
+LSM_FILE="$work/lsm"
+GRUB_DEFAULTS="$work/defaults"
+GRUB_CFG="$work/boot-grub.cfg"
+printf '%s' "$running" > "$LSM_FILE"
+: > "$GRUB_CFG"
+
+last_step() { # runs os_last_step with the fake commands; sets $code, $calls and $mkconfig, the number of grub-mkconfig runs
+  : > "$work/calls"
+  (
+    PATH="$work/bin:$PATH"
+    CALLS="$work/calls"
+    export CALLS
+    os_last_step
+  ) > "$work/last-step-output" 2>&1
+  code=$?
+  calls="$(cat "$work/calls")"
+  mkconfig="$(grep -c '^grub-mkconfig ' "$work/calls")"
+}
+
+echo N > "$APPARMOR_ENABLED_FILE"
+printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT="quiet"' > "$GRUB_DEFAULTS"
+last_step
+check "os_last_step: exit code" 0 "$code"
+check "os_last_step: the package, its service, then GRUB's configuration" "apk add apparmor
+rc-update add apparmor boot
+grub-mkconfig -o $GRUB_CFG" "$calls"
+
+# the settings file has apparmor now, as after a run whose grub-mkconfig failed
+last_step
+check "os_last_step again before the reboot: grub-mkconfig runs again" 1 "$mkconfig"
+
+echo Y > "$APPARMOR_ENABLED_FILE"
+last_step
+check "os_last_step with AppArmor running and nothing to change: no grub-mkconfig" 0 "$mkconfig"
+
+printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT="quiet"' > "$GRUB_DEFAULTS"
+last_step
+check "os_last_step with AppArmor running and a changed file: grub-mkconfig runs" 1 "$mkconfig"
+
+echo N > "$APPARMOR_ENABLED_FILE"
+rm "$GRUB_CFG"
+last_step
+check "os_last_step without GRUB: exit code" 1 "$code"
+check "os_last_step without GRUB: no grub-mkconfig" 0 "$mkconfig"
+check "os_last_step without GRUB: the kernel parameter to add by hand is printed" 1 \
+  "$(grep -c 'add lsm=lockdown,landlock,yama,apparmor to the kernel parameters' "$work/last-step-output")"
 
 if [ "$failed" -eq 0 ]; then
   echo "alpine apparmor test: PASS"

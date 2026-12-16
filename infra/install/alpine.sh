@@ -19,8 +19,12 @@ COMPOSE_USER_HINT=root
 
 # apparmor comes last, from os_last_step
 APK_PACKAGES='docker docker-cli-compose docker-cli-buildx nftables python3 curl git zerofree open-vm-tools'
-# holds Y once the running kernel has AppArmor on
-APPARMOR_ENABLED_FILE=/sys/module/apparmor/parameters/enabled
+
+# the files of the AppArmor step, which the tests replace with their own
+APPARMOR_ENABLED_FILE=/sys/module/apparmor/parameters/enabled # holds Y once the running kernel has AppArmor on
+LSM_FILE=/sys/kernel/security/lsm                             # the running security modules
+GRUB_DEFAULTS=/etc/default/grub
+GRUB_CFG=/boot/grub/grub.cfg
 
 # enable_community <repositories file>: enables Alpine's community repository, where Docker is, for the mirror and
 # version of the first enabled main repository: uncomments its line, or adds one when there is none. A file with
@@ -86,6 +90,11 @@ write_docker_confd() {
     [ -z "$4" ] || printf 'export NO_PROXY=%s\n' "$(single_quoted "$4")"
     echo '# challsmith end'
   } >> "$1"
+}
+
+# apparmor_enabled: whether the running kernel has AppArmor on; the kernel turns it on at boot only
+apparmor_enabled() {
+  [ "$(cat "$APPARMOR_ENABLED_FILE" 2>/dev/null)" = Y ]
 }
 
 # lsm_with_apparmor <running security modules>: the kernel parameter lsm= that keeps the running modules and adds
@@ -250,23 +259,26 @@ os_last_step() {
     printf '%s\n' "Adding the apparmor service to the boot runlevel failed (see above): fix the cause and rerun $ROOT_HINT." >&2
     return 1
   fi
-  modules="$(cat /sys/kernel/security/lsm)"
+  modules="$(cat "$LSM_FILE")"
   if [ -z "$modules" ]; then
-    echo "Cannot read the running security modules from /sys/kernel/security/lsm, so AppArmor is not turned on." >&2
+    printf '%s\n' "Cannot read the running security modules from $LSM_FILE, so AppArmor is not turned on." >&2
     return 1
   fi
   lsm="$(lsm_with_apparmor "$modules")" || return 1
-  if ! command -v grub-mkconfig >/dev/null || [ ! -f /boot/grub/grub.cfg ]; then
-    printf '%s\n' "This system does not boot with GRUB (no grub-mkconfig or /boot/grub/grub.cfg), so AppArmor is not turned on: add $lsm to the kernel parameters of its boot loader, then reboot." >&2
+  if ! command -v grub-mkconfig >/dev/null || [ ! -f "$GRUB_CFG" ]; then
+    printf '%s\n' "This system does not boot with GRUB (no grub-mkconfig or $GRUB_CFG), so AppArmor is not turned on: add $lsm to the kernel parameters of its boot loader, then reboot." >&2
     return 1
   fi
-  if ! result="$(grub_add_apparmor /etc/default/grub "$modules")"; then
-    printf '%s\n' "AppArmor is not turned on: add $lsm to GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub, run grub-mkconfig -o /boot/grub/grub.cfg, then reboot." >&2
+  if ! result="$(grub_add_apparmor "$GRUB_DEFAULTS" "$modules")"; then
+    printf '%s\n' "AppArmor is not turned on: add $lsm to GRUB_CMDLINE_LINUX_DEFAULT in $GRUB_DEFAULTS, run grub-mkconfig -o $GRUB_CFG, then reboot." >&2
     return 1
   fi
-  if [ "$result" = changed ] && ! grub-mkconfig -o /boot/grub/grub.cfg; then
-    echo "grub-mkconfig failed (see above), so AppArmor is not turned on: fix the cause, run grub-mkconfig -o /boot/grub/grub.cfg, then reboot." >&2
-    return 1
+  # until AppArmor runs, every run writes GRUB's configuration again: a run after a failed grub-mkconfig completes it
+  if [ "$result" = changed ] || ! apparmor_enabled; then
+    if ! grub-mkconfig -o "$GRUB_CFG"; then
+      printf '%s\n' "grub-mkconfig failed (see above), so AppArmor is not turned on: fix the cause, run grub-mkconfig -o $GRUB_CFG, then reboot." >&2
+      return 1
+    fi
   fi
 }
 
@@ -289,8 +301,7 @@ MSG
       printf '%s\n' "Generated CTFD_ADMIN_PASSWORD: $(env_value "$ENVF" CTFD_ADMIN_PASSWORD)"
       ;;
   esac
-  # the kernel turns AppArmor on at boot only
-  if [ "$(cat "$APPARMOR_ENABLED_FILE" 2>/dev/null)" != Y ]; then
+  if ! apparmor_enabled; then
     echo "Reboot to load AppArmor: reboot"
   fi
   echo "Then publish the challenges: cd /opt/challsmith, then ./release.sh --git <URL> or ./release.sh <backup.tar.gz>"
