@@ -158,6 +158,13 @@ check "fill_secret: 16 bytes give 32 characters" 32 "${#generated}"
 check "fill_secret: every generated key is listed" " S T " "$NEW_SECRETS"
 check "fill_secret: the file keeps its mode" 600 "$(stat -c %a "$work/installed.env")"
 
+# a previous env file that cannot be read must not lead to a new secret
+printf 'U=\n' > "$work/installed.env"
+fill_secret "$work/installed.env" "$work/missing.env" U 2>/dev/null
+code=$?
+check "fill_secret: an unreadable previous env file fails" 1 "$code"
+check "fill_secret: an unreadable previous env file changes nothing" "U=" "$(cat "$work/installed.env")"
+
 # --- render_setup_yaml
 
 cat > "$work/setup.yaml.tmpl" <<'TEMPLATE'

@@ -44,13 +44,19 @@ set_env_value() {
   rm -f "$temp"
 }
 
+# env_value <env file> <KEY>: prints the value of the first KEY= line
+env_value() {
+  awk -v key="$2=" 'index($0, key) == 1 { print substr($0, length(key) + 1); exit }' "$1"
+}
+
 # fill_secret <installed env> <previous env> <KEY> [bytes, 32 by default]: gives KEY a value when it has none. The
 # previous install's value always wins, since the copy replaced the env file with the repository's. Without one, an
 # empty KEY gets 2 x bytes random hex characters and is added to NEW_SECRETS.
 fill_secret() {
   local old cur value
-  old="$(sed -n "s/^$3=//p" "$2" | head -n 1)"
-  cur="$(sed -n "s/^$3=//p" "$1" | head -n 1)"
+  # a failed read stops here: taken for an empty value, it would replace a secret that existing data depends on
+  old="$(env_value "$2" "$3")" || return 1
+  cur="$(env_value "$1" "$3")" || return 1
   if [ -n "$old" ]; then
     if [ -n "$cur" ] && [ "$cur" != "$old" ]; then
       printf '%s\n' "WARNING: $3 in challsmith.env differs from the installed value; ignored, keeping the installed one." >&2
