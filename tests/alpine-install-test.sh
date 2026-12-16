@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests the Alpine helpers of infra/install/alpine.sh on temp files: the community repository and the challsmith block
-# of Docker's OpenRC settings, then the firewall service and the rules it loads, with fake install, rc-update,
-# rc-service and nft commands. No root and no network needed.
+# of Docker's OpenRC settings, then the firewall service, with fake install, rc-update, rc-service and nft commands,
+# and the rules of instance-host.nft. No root and no network needed.
 set -u
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" || exit 1
@@ -166,6 +166,27 @@ nft -f $work/rules/lockdown.nft" "$calls"
 # Docker needs the service, so it does not start without these rules
 with_fakes "nft -f $work/rules/instance-host.nft" load_rules
 check "challsmith-firewall when the rules that keep instances away from the VM fail: exit code" 1 "$code"
+
+# --- the rules of instance-host.nft: nft -c checks that they load, not that they are the intended ones
+
+chain_rules() { # $1 = the name of a chain of instance-host.nft: prints its lines, without comments and indentation
+  awk -v chain="$1" '
+    $1 == "chain" && $2 == chain { inside = 1; next }
+    inside && $1 == "}" { exit }
+    inside && NF && $1 !~ /^#/ { sub(/^ +/, ""); print }
+  ' "$repo/infra/firewall/instance-host.nft"
+}
+
+check "instance-host.nft: the input chain lets through only the replies from instances" \
+  'type filter hook input priority 0; policy accept;
+iifname "chal-*" ct state established,related ct direction reply accept
+iifname "chal-*" meta l4proto tcp reject with tcp reset
+iifname "chal-*" reject with icmpx admin-prohibited' "$(chain_rules input)"
+
+check "instance-host.nft: the forward chain refuses what instances send to the VM's published ports, which Docker translated" \
+  'type filter hook forward priority 0; policy accept;
+iifname "chal-*" ct direction original ct status dnat meta l4proto tcp reject with tcp reset
+iifname "chal-*" ct direction original ct status dnat reject with icmpx admin-prohibited' "$(chain_rules forward)"
 
 if [ "$failed" -eq 0 ]; then
   echo "alpine install test: PASS"

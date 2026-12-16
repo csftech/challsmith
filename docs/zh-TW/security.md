@@ -62,7 +62,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 因為 VM 自己的 NAT 位址在 192.168.0.0/16 之內，Ubuntu Desktop 上的 instance 仍然連得到 VM 上綁在所有位址的服務，例如 sshd，出題者也因此能在 VM 上監聽，測試 reverse shell。其他 instance 對外開的 port 也一樣：Docker 讓各 instance 的網路彼此隔離，但別的 instance 對外開的 port，仍然連得到 VM 的 NAT 位址上的那個 port。
 
-Alpine 上的 `challsmith-firewall` 還會載入 `inet challsmith_instance_host` 表（`/etc/challsmith/instance-host.nft`），所以不論 DHCP 給 VM 的是哪個位址，instance 都連不到 VM 本身的任何服務，但仍然連得到 192.168.0.0/16 裡的其他機器，reverse shell 要連到 Kali 這類機器。instance 經由 VM 的位址連自己對外的 port 也會被擋，因為 Docker 的位址轉換不處理來自 instance 自己網路的連線，這個連線會變成連 VM 本身。同一個 instance 裡請改用服務名稱互連，例如 `http://web`。
+Alpine 上的 `challsmith-firewall` 還會載入 `inet challsmith_instance_host` 表（`/etc/challsmith/instance-host.nft`），所以不論 DHCP 給 VM 的是哪個位址，instance 都連不到 VM 本身的任何服務，但仍然連得到 192.168.0.0/16 裡的其他機器，reverse shell 要連到 Kali 這類機器。instance 經由 VM 的位址連對外的 port 也會被擋，不論是別的 instance 還是自己的 port，所以同一個 instance 裡請改用服務名稱互連，例如 `http://web`。
 
 外部 DNS 另外用第二個方法擋。Docker 內建的 DNS 會從主機送出往上游的查詢，防火牆看不到，所以每個 instance 容器的 Docker `dns` 都設成 `127.0.0.1`，並加上解析器選項 `timeout:1 attempts:1`。這樣外部名稱約一秒內就會查不到（不加選項的話，C 函式庫的解析器要等 5 秒），instance 內的服務名稱（例如 `db`）照常解析。
 
