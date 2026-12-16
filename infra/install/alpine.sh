@@ -64,7 +64,9 @@ remove_docker_confd() {
 
 # single_quoted <value>: the value in single quotes, with each ' in it written as '\'', so sh reads it back verbatim
 single_quoted() {
-  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+  local escaped
+  escaped="$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+  printf "'%s'" "$escaped"
 }
 
 # write_docker_confd <file> <HTTP_PROXY> <HTTPS_PROXY> <NO_PROXY>: one challsmith block at the end of Docker's OpenRC
