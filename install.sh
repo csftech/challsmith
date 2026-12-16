@@ -116,6 +116,7 @@ fill_secret "$ENVF" "$OLD_ENV" CTFD_ADMIN_PASSWORD 16
 # this system's compose settings, which every later compose run (cleanup.sh, the boot reset) reads from here too
 set_env_value "$ENVF" COMPOSE_PROFILES "$PROFILES"
 set_env_value "$ENVF" CTFD_BIND "$CTFD_BIND"
+set_env_value "$ENVF" CTFD_INDEX "$CTFD_INDEX"
 
 # 8. render ctfd-setup.yaml (reload env so generated secrets and admin values are current)
 set -a; . "$ENVF"; set +a

@@ -9,6 +9,7 @@ OWNER=aps                     # owns /opt/challsmith and runs docker compose
 ROOT_HINT='sudo ./install.sh' # how to run the installer as root
 PROFILES=web                  # the compose profiles to start: the web app
 CTFD_BIND=127.0.0.1           # the address CTFd's port 8000 is published on
+CTFD_INDEX=index.md           # CTFd's home page, a file of infra/ctfd
 
 # words of the messages of install.sh, uninstall.sh and cleanup.sh
 SUDO_HINT='sudo '

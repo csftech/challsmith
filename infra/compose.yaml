@@ -82,7 +82,8 @@ services:
       FILE: /ctfd-setup.yaml
     volumes:
       - ./ctfd/setup.yaml:/ctfd-setup.yaml:ro
-      - ./ctfd/index.md:/ctfd-index.md:ro
+      # install.sh writes CTFD_INDEX into the installed challsmith.env: index.md on Ubuntu Desktop, index-alpine.md on Alpine
+      - ./ctfd/${CTFD_INDEX:-index.md}:/ctfd-index.md:ro
     depends_on:
       ctfd:
         condition: service_healthy

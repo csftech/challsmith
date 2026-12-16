@@ -10,6 +10,7 @@ OWNER=root               # owns /opt/challsmith and runs docker compose
 ROOT_HINT='./install.sh' # how to run the installer as root
 PROFILES=                # the compose profiles to start: none, there is no web app
 CTFD_BIND=0.0.0.0        # the address CTFd's port 8000 is published on: every one, for the trainees' machines
+CTFD_INDEX=index-alpine.md # CTFd's home page, a file of infra/ctfd: it sends trainees to CTFd from their Kali VM
 
 # words of the messages of install.sh, uninstall.sh and cleanup.sh
 SUDO_HINT=
