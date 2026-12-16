@@ -41,7 +41,7 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 - `install.sh`、`uninstall.sh`、`cleanup.sh` 與新的 `release.sh`、`finalize.sh` 都是 POSIX sh（`#!/bin/sh`），在 Ubuntu 的 dash 與 Alpine 的 busybox ash 都能執行。
 - `infra/install/lib.sh` 放兩種系統共用的步驟：讀 `challsmith.env`、產生密碼、複製程式到 `/opt/challsmith`、Nexus 帳密、啟動 compose、確認 CTFd 與 registry、套用 mana、安裝 Pulumi plugin、build 並推 scenario。
 - `infra/install/ubuntu.sh` 與 `infra/install/alpine.sh` 只放兩邊不同的步驟，兩個檔案提供同一組函式，例如套件、Docker 的 proxy 設定與服務、防火牆與開機服務的安裝和移除、帳號、結尾的訊息。`install.sh` 讀 `/etc/os-release` 決定載入哪一個。
-- `ID=ubuntu` 而且 `VERSION_ID=26.04` 是 Ubuntu Desktop，`ID=alpine` 是 Alpine，其他系統拒絕安裝。Docker Engine 27 以上的檢查保留。
+- `ID=ubuntu`、`VERSION_ID=26.04`，而且裝了 `ubuntu-desktop-minimal` 是 Ubuntu Desktop。`/etc/os-release` 分不出 Desktop 與 Server，這個套件是每一個 Ubuntu Desktop 都有、Ubuntu Server 沒有的。`ID=alpine` 是 Alpine。其他系統拒絕安裝，Ubuntu Server 也一樣，因為出題要用桌面上的 Firefox 與 Burp Suite。Docker Engine 27 以上的檢查保留。
 
 ### 2. 兩種系統的差異
 
