@@ -1,10 +1,10 @@
 #!/bin/sh
 # shellcheck disable=SC2034
-# The Alpine part of install.sh and uninstall.sh, sourced after infra/install/lib.sh: apk with the community
-# repository, OpenRC, and Docker's settings in /etc/conf.d/docker. Alpine runs the stack as root, without the web app,
-# aps, ops, Firefox or Burp Suite. The file of another system defines the same names. The settings below, and $changed
-# set by os_docker_proxy, are read by the scripts that source this file, which is why shellcheck is told not to report
-# them as unused.
+# The Alpine part of install.sh and uninstall.sh, and the helpers of finalize.sh, sourced after infra/install/lib.sh:
+# apk with the community repository, OpenRC, and Docker's settings in /etc/conf.d/docker. Alpine runs the stack as
+# root, without the web app, aps, ops, Firefox or Burp Suite. The file of another system defines the same names.
+# The settings below, and $changed set by os_docker_proxy, are read by the scripts that source this file, which is
+# why shellcheck is told not to report them as unused.
 
 OWNER=root               # owns /opt/challsmith and runs docker compose
 ROOT_HINT='./install.sh' # how to run the installer as root
@@ -25,6 +25,9 @@ APPARMOR_ENABLED_FILE=/sys/module/apparmor/parameters/enabled # holds Y once the
 LSM_FILE=/sys/kernel/security/lsm                             # the running security modules
 GRUB_DEFAULTS=/etc/default/grub
 GRUB_CFG=/boot/grub/grub.cfg
+
+# the install folder, which finalize.sh works in and never deletes; the tests replace it with their own
+INSTALL_DIR=/opt/challsmith
 
 # enable_community <repositories file>: enables Alpine's community repository, where Docker is, for the mirror and
 # version of the first enabled main repository: uncomments its line, or adds one when there is none. A file with
@@ -168,6 +171,56 @@ grub_add_apparmor() {
   echo changed
 }
 
+# apk_repositories_to_cdn <repositories file> <NEXUS_APK_URL>: the repositories under the Nexus URL, given with or
+# without a / at the end, move to the same path on Alpine's CDN; the other lines stay as they are. Without a URL the
+# file stays. The URL is matched with a / after it, so a repository whose name only starts the same stays.
+apk_repositories_to_cdn() {
+  local temp
+  [ -n "$2" ] || return 0
+  temp="$(mktemp "$1.XXXXXX")" || return 1
+  NEXUS="${2%/}/" awk '
+    index($0, ENVIRON["NEXUS"]) == 1 {
+      print "https://dl-cdn.alpinelinux.org/alpine/" substr($0, length(ENVIRON["NEXUS"]) + 1)
+      next
+    }
+    { print }
+  ' "$1" > "$temp" || { rm -f "$temp"; return 1; }
+  cat "$temp" > "$1"
+  rm -f "$temp"
+}
+
+# check_source_dir <path>: whether finalize.sh may delete the path as the folder install.sh ran from: a folder with
+# install.sh and infra/install/lib.sh, other than / and the install folder. Both sides are compared without symlinks,
+# so another way to write / or the install folder is refused too.
+check_source_dir() {
+  local real install
+  if [ -z "$1" ] || [ ! -f "$1/install.sh" ] || [ ! -f "$1/infra/install/lib.sh" ]; then
+    return 1
+  fi
+  real="$(cd "$1" && pwd -P)" || return 1
+  install="$(cd "$INSTALL_DIR" 2>/dev/null && pwd -P)"
+  [ "$real" != / ] && [ "$real" != "$install" ]
+}
+
+# root_fs_type <mounts file>: the file system type of /, from the last line for / (a later mount hides an earlier one)
+root_fs_type() {
+  awk '$2 == "/" { type = $3 } END { print type }' "$1"
+}
+
+# root_device <mounts file>: the device of /, from the same line as root_fs_type
+root_device() {
+  awk '$2 == "/" { device = $1 } END { print device }' "$1"
+}
+
+# clear_upstream_settings <env file>: empties the proxy and Nexus settings. The delivered VM reaches neither, and a
+# proxy URL may carry a login.
+clear_upstream_settings() {
+  local key
+  for key in HTTP_PROXY HTTPS_PROXY NO_PROXY NEXUS_APK_URL NEXUS_PYPI_URL NEXUS_NPM_URL NEXUS_GOPROXY NEXUS_GOSUMDB; do
+    set_env_value "$1" "$key" "" || return 1
+  done
+}
+
 # the community repository and the packages; apk takes the proxy from http_proxy, https_proxy and no_proxy, which
 # install.sh exports
 os_packages() {
@@ -198,9 +251,9 @@ os_docker_proxy() {
 os_firewall_service() {
   install -m 755 "$SRC/infra/openrc/challsmith-firewall" /etc/init.d/challsmith-firewall
   rc-update add challsmith-firewall boot
-  # a running service gets the rules loaded directly: restarting it would restart Docker too, which needs it
+  # a running service reloads the rules: restarting it would restart Docker too, which needs it
   if rc-service challsmith-firewall status >/dev/null 2>&1; then
-    nft -f /etc/challsmith/instance-firewall.nft
+    rc-service challsmith-firewall reload
   else
     rc-service challsmith-firewall start
   fi
@@ -241,9 +294,13 @@ os_boot_service() {
   rc-update add challsmith-boot default
 }
 
-# nothing to do
+# the folder install.sh runs from, for finalize.sh to delete, written without symlinks so that finalize.sh deletes the
+# folder and not a link to it. A repository cloned into the install folder itself is not written down: finalize.sh
+# keeps the install folder.
 os_extras() {
-  :
+  if check_source_dir "$SRC"; then
+    (cd "$SRC" && pwd -P) > /etc/challsmith/source-dir
+  fi
 }
 
 # AppArmor, which Alpine's kernel has but does not turn on: the package, its service, which loads the profiles at boot,

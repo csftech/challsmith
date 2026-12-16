@@ -1,0 +1,27 @@
+# challsmith, once finalize.sh has run: the VM and the platform's containers may reach only loopback, 192.168.0.0/16
+# (the LAN) and 172.16.0.0/12 (Docker's networks, where the platform services talk to each other). Replies, DHCP and
+# IPv6 neighbor and router discovery pass; everything else is dropped, IPv6 included. Connections in are not limited
+# (no input chain), so the trainees reach CTFd and the instances. The instance firewall still limits the instances:
+# this table lets them reach nothing more.
+# Loaded by the challsmith-firewall OpenRC service after the instance firewall, from /etc/challsmith/lockdown.nft, where
+# finalize.sh puts it.
+table inet challsmith_lockdown
+delete table inet challsmith_lockdown
+
+table inet challsmith_lockdown {
+  chain output {
+    type filter hook output priority 0; policy drop;
+    oifname "lo" accept
+    ct state established,related accept
+    # DHCP, to keep the VM's address
+    udp dport 67 accept
+    ip daddr { 192.168.0.0/16, 172.16.0.0/12 } accept
+    # what a host sends for IPv6 neighbor and router discovery
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    ip daddr { 192.168.0.0/16, 172.16.0.0/12 } accept
+  }
+}
