@@ -125,7 +125,7 @@ zerofree 只能處理 ext2、ext3 與 ext4，Alpine 預設的根目錄是 ext4�
 
 ### 7. 防火牆
 
-- instance 防火牆沿用現在的規則檔，兩種系統相同。同一個 instance 裡的 container 照常互連，例如 php 連 db。不同的 instance 之間不能互連，不論是不同的題目，還是同一題的另一個 instance。instance 也連不到 CTFd、chall-manager、registry、api 與 VM 在 Docker 網路上的位址，對外只能連到 192.168.0.0/16。VM 在 192.168.0.0/16 的位址也在這個範圍裡，平台用的 port 照樣擋下，所以 instance 和 Kali 一樣只連得到 VM 的 SSH。平台的服務之間照常互連，例如 CTFd 要呼叫 chall-manager。Alpine 用一個 OpenRC 服務在 Docker 之前載入它，Docker 要等這個服務啟動之後才會啟動，和 Ubuntu 的 systemd 單元相同。
+- instance 防火牆沿用現在的規則檔，兩種系統相同。同一個 instance 裡的 container 照常互連，例如 php 連 db。不同的 instance 之間不能互連，不論是不同的題目，還是同一題的另一個 instance。instance 也連不到 CTFd、chall-manager、registry、api，以及 VM 本身的任何服務，不論 DHCP 給 VM 的是哪個位址；對外只能連到 192.168.0.0/16 裡的其他機器，例如 Kali。instance 經由 VM 的位址連回自己對外的 port 也會被擋下，同一個 instance 裡的 container 用服務名稱互連。平台的服務之間照常互連，例如 CTFd 要呼叫 chall-manager。Alpine 用一個 OpenRC 服務在 Docker 之前載入它，Docker 要等這個服務啟動之後才會啟動，和 Ubuntu 的 systemd 單元相同。
 - 禁止連外的規則是新的檔案，只在 Alpine 收尾時放進去，之後每次開機由同一個服務載入。VM 本身與平台的 container 只能連到 loopback、192.168.0.0/16，以及平台服務之間在 Docker 網路裡的連線，回應與 DHCP 照常通過，其他目的地一律丟棄，IPv6 也一樣。instance 仍然受上面的 instance 防火牆限制，不會因為這條規則多連到任何地方。
 - 連進來的連線不限制，因為 Kali 要連 CTFd（8000）與 instance 的 port。SSH 維持系統原本的設定。
 
@@ -154,6 +154,7 @@ Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`�
 5. 禁止連外之後，VM 與平台的 container 還能連的是 loopback、192.168.0.0/16，以及平台服務之間的連線。
 6. Alpine 的 AppArmor 在安裝的最後一步設定，重新開機後生效，只支援 GRUB 開機。
 7. `release.sh` 讓 CTFd 和這次的來源一致，來源沒有的題目會從資料庫與 CTFd 刪除，交出去的 CTFd 不會留著舊的或測試用的題目。
+8. instance 連不到 VM 本身的任何服務。instance 防火牆的 input chain 只放行 instance 收到的回應，因為送到 VM 自己的封包一定經過 input，不需要知道 DHCP 給 VM 的位址；連到 Kali 的 reverse shell 走 forward，不受影響。兩種系統共用這份規則。
 
 ## 留給實作的事
 
