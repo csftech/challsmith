@@ -2,7 +2,7 @@
 # Tests what release.sh hands docker compose, with fake id and docker commands. No network needed. The backup archive
 # must reach compose's stdin unchanged; the Git login must reach compose through the environment, never as an argument;
 # arguments release.sh does not take, and a user outside the docker group, start nothing; a TERM (as a Ctrl-C) must go
-# on to the release in the api container as SIGINT.
+# on to the release in the api container as SIGINT. These run on Alpine; on Ubuntu, release.sh must refuse to run.
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
@@ -141,6 +141,24 @@ compose_call() { # the arguments compose gets, one per line, ending with those g
     -e CHALLSMITH_GIT_USER -e CHALLSMITH_GIT_TOKEN api python -m app.cli.release "$@"
 }
 
+finish() { # reports the result and ends the test
+  if [ "$failed" -eq 0 ]; then
+    echo "release test: PASS"
+    exit 0
+  fi
+  exit 1
+}
+
+# release.sh runs on Alpine only, the system the cases below run on: on the Ubuntu Desktop that the test also runs on,
+# it says why and starts nothing
+if ! grep -qx 'ID=alpine' /etc/os-release; then
+  run_release --git https://git.example/challenges.git </dev/null
+  check "Ubuntu: exit code" 1 "$code"
+  check "Ubuntu: the reason" yes "$(printed "release.sh is for Alpine: on Ubuntu Desktop, publish from the web app.")"
+  check "Ubuntu: compose is not run" no "$(compose_ran)"
+  finish
+fi
+
 # random bytes, so that every byte value has to come through, in a file whose name has a space
 head -c 65536 /dev/urandom > "$work/my backup.tar.gz"
 run_release "$work/my backup.tar.gz" </dev/null
@@ -217,8 +235,4 @@ run_release "$work/my backup.tar.gz" </dev/null
 check "a user outside the docker group: exit code" 1 "$code"
 check "a user outside the docker group: compose is not run" no "$(compose_ran)"
 
-if [ "$failed" -eq 0 ]; then
-  echo "release test: PASS"
-else
-  exit 1
-fi
+finish

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Imports the challenges of a Git repository or a backup archive, publishes every challenge to CTFd and, once all of
 # them are published, runs the pre-export cleanup, through app.cli.release in the api container, which prints a summary
-# at the end. docker compose runs as the account that runs the stack: aps on Ubuntu, root on Alpine.
+# at the end. Alpine only, run as root or by a member of the docker group: on Ubuntu Desktop, the web app publishes.
 # Usage: ./release.sh --git <URL> [--branch <branch>] [--dir <folder>]
 #        ./release.sh <backup.tar.gz>
 # A private repository takes its login from the environment: export CHALLSMITH_GIT_USER and CHALLSMITH_GIT_TOKEN first.
@@ -9,13 +9,17 @@
 here=$(dirname "$(readlink -f "$0")")
 . "$here/infra/install/lib.sh"
 os=$(system_id /etc/os-release) || exit 1
-. "$here/infra/install/$os.sh"
+if [ "$os" != alpine ]; then
+  echo "release.sh is for Alpine: on Ubuntu Desktop, publish from the web app." >&2
+  exit 1
+fi
+. "$here/infra/install/alpine.sh"
 # for dc_in, in infra/install/lib.sh, which shellcheck does not read: this folder is the install folder
 DEST=$here
 # shellcheck disable=SC2034
 ENVF="$DEST/challsmith.env"
 if [ "$(id -u)" -ne 0 ]; then
-  id -nG | tr ' ' '\n' | grep -qx docker || { printf '%s\n' "Run as $COMPOSE_USER_HINT: this user is not in the docker group." >&2; exit 1; }
+  id -nG | tr ' ' '\n' | grep -qx docker || { echo "Run as root: this user is not in the docker group." >&2; exit 1; }
 fi
 
 usage() {
