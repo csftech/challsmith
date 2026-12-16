@@ -12,7 +12,13 @@ if [ "$os" != alpine ]; then
   exit 1
 fi
 . "$here/infra/install/alpine.sh"
-# the steps work on the install folder, wherever this copy of finalize.sh is; dc, in infra/install/lib.sh, reads both
+# The installed copy only: its files come from the same install as the firewall service, and a copy in the folder
+# install.sh ran from would delete itself in step 3, before the steps that may fail and need a run again.
+if [ "$here" != "$INSTALL_DIR" ]; then
+  printf '%s\n' "Run the installed copy: cd $INSTALL_DIR, then ./finalize.sh" >&2
+  exit 1
+fi
+# for dc, in infra/install/lib.sh
 DEST=$INSTALL_DIR
 ENVF="$DEST/challsmith.env"
 # the folder install.sh ran from, written down by os_extras in infra/install/alpine.sh
@@ -62,7 +68,7 @@ echo "  2. the proxy and Nexus settings are cleared"
 if [ -e "$source_dir" ]; then
   printf '%s\n' "  3. $source_dir, the folder install.sh ran from, is deleted"
 else
-  echo "  3. no folder is deleted: the folder install.sh ran from is gone"
+  printf '%s\n' "  3. no folder is deleted: $RECORD names no folder that still exists"
 fi
 echo "  4. the firewall that blocks the internet is turned on"
 echo "  5. the services stop, the free space of the root file system is zeroed, and the VM powers off"
