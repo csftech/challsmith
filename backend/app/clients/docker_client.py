@@ -93,12 +93,13 @@ class DockerOps:
                     sizes[i] = int(size)
         return [(i, "" if "<none>" in (repo, tag) else f"{repo}:{tag}", sizes.get(i, 0)) for i, repo, tag in rows]
 
-    def container_image_ids(self, log: Log) -> set[str]:
-        """Image ids of every container, running or stopped."""
+    def container_images(self, log: Log) -> set[str]:
+        """Image ids of every container, running or stopped, and the image names the containers were created from."""
         ids = self._run(["docker", "ps", "-a", "-q", "--no-trunc"], log, quiet=True)
         if not ids:
             return set()
-        return {line for line in self._run(["docker", "inspect", "--format", "{{.Image}}", *ids], log, quiet=True) if line}
+        rows = self._run(["docker", "inspect", "--format", "{{.Image}}\t{{.Config.Image}}", *ids], log, quiet=True)
+        return {value for row in rows for value in row.split("\t") if value}
 
     def remove_image(self, ref: str, log: Log) -> None:
         # never -f: an image a container still uses must make this fail
