@@ -56,7 +56,8 @@ def get_git_settings(db: Session) -> dict:
     return {**s, "token_set": bool(token)}
 
 
-def put_git_settings(db: Session, values: dict) -> dict:
+def check_git_settings(values: dict) -> None:
+    """The checks of the remote, the branch and the folder; a release from Git makes them on settings it never stores."""
     if not values["remote_url"].startswith(_URL_PREFIXES):
         raise BadRequest("remote_url must start with https://, http:// or file:// (or be an absolute path)", code="invalid_remote_url")
     for key, ok in (("branch", git_client.valid_ref), ("dir", git_client.valid_dir)):
@@ -64,6 +65,10 @@ def put_git_settings(db: Session, values: dict) -> dict:
             raise BadRequest(f"invalid {key}", code="invalid_field")
     if "@" in urlsplit(values["remote_url"]).netloc:
         raise BadRequest("remote_url must not contain credentials; use the username and token fields", code="remote_credentials")
+
+
+def put_git_settings(db: Session, values: dict) -> dict:
+    check_git_settings(values)
     old = _git_settings(db)
     if values.get("token") is None:
         values["token"] = old["token"]
@@ -171,7 +176,11 @@ def preview(db: Session, source: dict[str, dict[str, bytes]], invalid: dict[str,
 
 
 def git_preview(db: Session) -> dict:
-    repo = _repo(db)
+    return repo_preview(db, _repo(db))
+
+
+def repo_preview(db: Session, repo: git_client.GitRepo) -> dict:
+    """The preview of what the branch of repo holds; a release from Git gives a repo of settings never stored."""
     try:
         with git_client.GitRepo.lock:
             repo.fetch()
