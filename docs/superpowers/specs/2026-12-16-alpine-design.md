@@ -13,7 +13,7 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 
 - `install.sh` 自動判斷是 Ubuntu Desktop 還是 Alpine，安裝對應的內容。
 - Alpine 以 root 安裝，不建立 aps 與 ops，不裝 web 介面、Burp Suite 與 Firefox 設定。
-- 兩種系統都裝 open-vm-tools。
+- 兩種系統都裝 open-vm-tools 與 git。
 - Alpine 啟用 AppArmor，讓 Docker 以預設的 profile 限制每個 container，和 Ubuntu 相同。
 - Alpine 上用一支腳本從 Git 或本機備份匯入題目、全部發佈、執行清理，最後印出簡短的摘要。
 - 收尾時刪除原本的安裝資料夾，打開禁止連外的防火牆，用 zerofree 清掉磁碟上已刪除檔案留下的內容，然後關機，接著匯出 OVA。
@@ -49,7 +49,7 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 |---|---|---|
 | 執行 compose 的帳號 | aps | root |
 | 建立帳號 | aps 與 ops | 不建立 |
-| 加裝的套件 | 現在的清單，加上 open-vm-tools | docker、docker-cli-compose、docker-cli-buildx、nftables、apparmor、python3、curl、zerofree、open-vm-tools |
+| 加裝的套件 | 現在的清單，加上 open-vm-tools 與 git | docker、docker-cli-compose、docker-cli-buildx、nftables、apparmor、python3、curl、git、zerofree、open-vm-tools |
 | AppArmor | 系統預設已啟用 | 安裝程式啟用，重新開機後生效 |
 | 服務 | systemd | OpenRC |
 | web 介面（:3000） | 有 | 沒有 |
@@ -60,13 +60,14 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 | 登入提示上的 CTFd 網址 | 沒有 | 每次開機更新 |
 | Burp Suite 與 Firefox 設定 | 有 | 沒有 |
 
-python3 與 curl 是共用的安裝步驟要用的工具。`rsync`、`envsubst` 與 `openssl` 只用在很小的地方，改用兩邊都內建的 tar、awk 與 `/dev/urandom`：複製程式時用 tar 排除不該複製的檔案，`backend` 與 `frontend` 先刪除再複製，讓它們和來源完全一致。
+python3 與 curl 是共用的安裝步驟要用的工具。主機上的 git 用來取得與更新 challsmith 的程式，`release.sh` 從 Git 匯入題目時用的是 api container 裡的 git。`rsync`、`envsubst` 與 `openssl` 只用在很小的地方，改用兩邊都內建的 tar、awk 與 `/dev/urandom`：複製程式時用 tar 排除不該複製的檔案，`backend` 與 `frontend` 先刪除再複製，讓它們和來源完全一致。
 
 web 介面在 compose 裡放進一個 profile，只有 Ubuntu Desktop 啟動它。CTFd 綁定的位址由安裝程式寫進設定，compose 從設定讀取。
 
 ### 3. Alpine 上的流程
 
 ```
+apk add git && git clone <challsmith 的網址>   # 第一次取得程式時
 ./install.sh                          # 在原本的安裝資料夾執行：先設定 AppArmor，請你重新開機
 （重新開機）
 ./install.sh                          # 再執行一次：CTFd、chall-manager、api，不裝 web
