@@ -14,6 +14,7 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 - `install.sh` 自動判斷是 Ubuntu Desktop 還是 Alpine，安裝對應的內容。
 - Alpine 以 root 安裝，不建立 aps 與 ops，不裝 web 介面、Burp Suite 與 Firefox 設定。
 - 兩種系統都裝 open-vm-tools。
+- Alpine 啟用 AppArmor，讓 Docker 以預設的 profile 限制每個 container，和 Ubuntu 相同。
 - Alpine 上用一支腳本從 Git 或本機備份匯入題目、全部發佈、執行清理，最後印出簡短的摘要。
 - 收尾時刪除原本的安裝資料夾，打開禁止連外的防火牆，用 zerofree 清掉磁碟上已刪除檔案留下的內容，然後關機，接著匯出 OVA。
 - 學員開機後，在登入提示上方就看得到 CTFd 的網址。
@@ -22,7 +23,7 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 ## 不做的事
 
 - Ubuntu Desktop 不增加新功能。維持現狀指的是使用者看得到的結果：安裝的檔案、服務、帳號與防火牆相同，就地更新之後原本的密碼與資料照常使用。產生密碼的方式與腳本內部的寫法可以改變。
-- Alpine 不啟用 AppArmor，Docker 預設的 seccomp 與 capability 限制照常生效。
+- 除了 AppArmor，不另外開其他安全模組。Yama 與 Landlock 已經預設啟用，SELinux 這類模組沒有編進 Alpine 的核心。lockdown 防的是修改執行中的核心，但學員擁有整台 VM，從主控台就能取得 root，所以對這個用途沒有幫助。
 - swap 與其他可能殘留的機敏資訊先不處理，驗收時檢查整台 VM，結果再討論（見「驗收」）。
 
 ## 做法
@@ -48,7 +49,8 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 |---|---|---|
 | 執行 compose 的帳號 | aps | root |
 | 建立帳號 | aps 與 ops | 不建立 |
-| 加裝的套件 | 現在的清單，加上 open-vm-tools | docker、docker-cli-compose、docker-cli-buildx、nftables、python3、curl、rsync、zerofree、open-vm-tools |
+| 加裝的套件 | 現在的清單，加上 open-vm-tools | docker、docker-cli-compose、docker-cli-buildx、nftables、apparmor、python3、curl、zerofree、open-vm-tools |
+| AppArmor | 系統預設已啟用 | 安裝程式啟用，重新開機後生效 |
 | 服務 | systemd | OpenRC |
 | web 介面（:3000） | 有 | 沒有 |
 | CTFd 的 port | 127.0.0.1:8000 | 0.0.0.0:8000 |
@@ -58,14 +60,16 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 | 登入提示上的 CTFd 網址 | 沒有 | 每次開機更新 |
 | Burp Suite 與 Firefox 設定 | 有 | 沒有 |
 
-python3、curl 與 rsync 是共用的安裝步驟要用的工具。`envsubst` 與 `openssl` 只用在很小的地方，改用兩邊都內建的 awk 與 `/dev/urandom`。
+python3 與 curl 是共用的安裝步驟要用的工具。`rsync`、`envsubst` 與 `openssl` 只用在很小的地方，改用兩邊都內建的 tar、awk 與 `/dev/urandom`：複製程式時用 tar 排除不該複製的檔案，`backend` 與 `frontend` 先刪除再複製，讓它們和來源完全一致。
 
 web 介面在 compose 裡放進一個 profile，只有 Ubuntu Desktop 啟動它。CTFd 綁定的位址由安裝程式寫進設定，compose 從設定讀取。
 
 ### 3. Alpine 上的流程
 
 ```
-./install.sh                          # 在原本的安裝資料夾執行：CTFd、chall-manager、api，不裝 web
+./install.sh                          # 在原本的安裝資料夾執行：先設定 AppArmor，請你重新開機
+（重新開機）
+./install.sh                          # 再執行一次：CTFd、chall-manager、api，不裝 web
 cd /opt/challsmith
 ./release.sh --git <網址> [--branch <branch>] [--dir <目錄>]
 ./release.sh <備份.tar.gz>             # 匯入、全部發佈、清理、印出摘要
@@ -75,7 +79,13 @@ cd /opt/challsmith
 
 關機之後在 VMware 匯出 OVA。安裝與發佈時 VM 可以直接連外，也可以經由 `challsmith.env` 的 proxy 與 Nexus 設定，和 Ubuntu Desktop 相同。
 
-### 4. release.sh
+### 4. AppArmor
+
+Alpine 的核心已經編進 AppArmor，只是沒有在預設啟用的清單裡。安裝程式加裝 `apparmor` 套件，讓它的服務開機時載入，並在 GRUB 的核心參數 `lsm=` 加上 apparmor（保留核心原本啟用的模組），再重新產生 GRUB 的設定。這些設定要重新開機才生效，而 container 只有在 AppArmor 啟用之後建立，才會套用 Docker 預設的 profile，所以 AppArmor 還沒啟用時，安裝程式設定完就停下來，請使用者重新開機後再執行一次，之後所有 container 都在 AppArmor 之下建立。
+
+只支援 GRUB，也就是 Alpine 以 UEFI 安裝時的預設。用其他開機程式時，安裝程式停下來並說明要手動加上的核心參數。
+
+### 5. release.sh
 
 `release.sh` 和現在的 `cleanup.sh` 一樣，在 api container 裡執行後端的程式（新增 `python -m app.cli.release`），用的是 web 介面背後同一套匯入、發佈與清理，不需要在主機上用 curl 或 jq 呼叫 HTTP API。
 
@@ -96,7 +106,7 @@ Summary
 
 失敗時 `result` 是 `FAILED`，摘要上方列出失敗的題目與一行原因，結束碼不是 0。
 
-### 5. finalize.sh
+### 6. finalize.sh
 
 只在 Alpine 上執行，要先輸入確認字，接著依序：
 
@@ -110,35 +120,36 @@ zerofree 只能處理 ext2、ext3 與 ext4，Alpine 預設的根目錄是 ext4�
 
 每一步重跑都不會出錯，所以中途失敗時修正原因再執行一次即可。根目錄改不成唯讀時，說明原因並停止，重新開機就會恢復服務。
 
-### 6. 防火牆
+### 7. 防火牆
 
 - instance 防火牆沿用現在的規則檔，兩種系統相同。Alpine 用一個 OpenRC 服務在 Docker 之前載入它，Docker 要等這個服務啟動之後才會啟動，和 Ubuntu 的 systemd 單元相同。
 - 禁止連外的規則是新的檔案，只在 Alpine 收尾時放進去，之後每次開機由同一個服務載入。VM 本身與 container 只能連到 loopback、192.168.0.0/16 與 Docker 自己的網路，回應與 DHCP 照常通過，其他目的地一律丟棄，IPv6 也一樣。
 - 連進來的連線不限制，因為 Kali 要連 CTFd（8000）與 instance 的 port。SSH 維持系統原本的設定。
 
-### 7. 開機
+### 8. 開機
 
 Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`）、把 CTFd 的網址寫進 `/etc/issue`（登入提示上方的訊息）、在背景刪除開機前留下的 instance（沿用 `reset-instances.sh`）。Docker 重新啟動時也會再執行一次，和 Ubuntu Desktop 相同，沒有偵測到位址時，訊息會說明這台 VM 沒有網路位址。
 
 開機重設是經由 api container 刪除 instance，所以 api 與出題資料庫會留在交付的 VM 裡，只是沒有 web 介面。
 
-### 8. 文件
+### 9. 文件
 
 `docs/en` 與 `docs/zh-TW` 同步更新：install（新增 Alpine 一節）、release（Alpine 的發佈、收尾與匯出 OVA）、security（禁止連外，以及收尾清掉了什麼）、README。
 
 ## 驗收
 
 - Ubuntu Desktop：在現在的安裝上就地更新，安裝的檔案、服務、帳號與防火牆和更新前相同，e2e 與 ops 隔離檢查通過。
-- Alpine：在乾淨的 VM 上安裝兩次，一次直接連外，一次經由測試用的 proxy，分別用 Git 與備份發佈，執行收尾，重新開機後確認登入提示有 CTFd 的網址。以另一台 VM 代替 Kali，確認連得到 CTFd、能啟動 instance、能送出 flag、instance 能 reverse shell 回來，也確認 VM 本身、CTFd 與 instance 都連不到網際網路。
+- Alpine：在乾淨的 VM 上安裝兩次，一次直接連外，一次經由測試用的 proxy，分別用 Git 與備份發佈，執行收尾，重新開機後確認登入提示有 CTFd 的網址，AppArmor 已啟用，instance 的 container 套用了 Docker 預設的 profile。以另一台 VM 代替 Kali，確認連得到 CTFd、能啟動 instance、能送出 flag、instance 能 reverse shell 回來，也確認 VM 本身、CTFd 與 instance 都連不到網際網路。
 - 機敏資訊：測試時在 proxy 帳密、`nexus.credentials` 與 Git token 放可以辨認的假值，收尾之後搜尋整顆磁碟（包括 swap 與沒有使用的區塊）與 Docker 的資料，把找到的地方列出來，和使用者討論要不要處理。
 
 ## 設計時做的決定
 
 1. api 與出題資料庫留在交付的 VM，因為開機重設要用 api。題目的原始檔要不要從交付的 VM 移除，放到驗收後的機敏資訊討論。
-2. Alpine 加裝 python3、curl 與 rsync 給共用的安裝步驟使用，安裝之後保留。
+2. Alpine 加裝 python3 與 curl 給共用的安裝步驟使用，安裝之後保留。
 3. `release.sh` 與 `finalize.sh` 分開，在不可逆的收尾之前，可以先用 Kali 確認 CTFd。
 4. 來源有不合格的題目時不發佈，有題目發佈失敗時不清理。
 5. 禁止連外之後，還能連的目的地是 loopback、192.168.0.0/16 與 Docker 自己的網路。
+6. Alpine 的 AppArmor 只支援 GRUB 開機。
 
 ## 留給實作的事
 
