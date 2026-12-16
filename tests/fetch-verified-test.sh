@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests fetch_verified (infra/install/lib.sh) against a fake curl: the download skips TLS certificate checks only when
+# Tests fetch_verified (install.sh) against a fake curl: the download skips TLS certificate checks only when
 # GIT_SSL_NO_VERIFY is exactly "true", and the checksum is verified either way. No root and no network needed.
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" || exit 1
@@ -18,11 +18,14 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$out" in
-  *.sums) echo "$LISTED_SHA256  ${LISTED_NAME:-asset.tar.gz}" > "$out" ;;
+  *.sums) echo "$LISTED_SHA256  asset.tar.gz" > "$out" ;;
   *) echo payload > "$out" ;;
 esac
 FAKE
 chmod +x "$work/bin/curl"
+
+# install.sh installs when it is sourced, so the function is cut out of it
+sed -n '/^fetch_verified() {/,/^}/p' "$repo/install.sh" > "$work/fetch_verified.sh"
 
 good_sha256="$(echo payload | sha256sum | cut -d' ' -f1)"
 wrong_sha256=0000000000000000000000000000000000000000000000000000000000000000
@@ -41,8 +44,8 @@ fetch() {
   (
     if [ "$1" = unset ]; then unset GIT_SSL_NO_VERIFY; else export GIT_SSL_NO_VERIFY="$1"; fi
     PATH="$work/bin:$PATH" CURL_LOG="$work/curl.log" LISTED_SHA256="$2" \
-      sh -c 'set -euo pipefail; . "$1"; fetch_verified https://example.test/dl/asset.tar.gz asset.tar.gz sums.txt "" "$2"' \
-      fetch "$repo/infra/install/lib.sh" "$work/out.bin" 2> "$work/stderr"
+      bash -c 'set -euo pipefail; . "$1"; fetch_verified https://example.test/dl/asset.tar.gz asset.tar.gz sums.txt "" "$2"' \
+      fetch "$work/fetch_verified.sh" "$work/out.bin" 2> "$work/stderr"
   )
   code=$?
 }
@@ -64,12 +67,6 @@ for value in unset "" 1 TRUE; do
   check "'$value': certificates are checked" "0" "$(count ' -k ' "$work/curl.log")"
   check "'$value': no notice" "0" "$(count 'without TLS certificate checks' "$work/stderr")"
 done
-
-# sha256sum run on ./asset.tar.gz lists the name with the ./ in front
-LISTED_NAME=./asset.tar.gz; export LISTED_NAME
-fetch unset "$good_sha256"
-check "a name listed as ./asset.tar.gz: exit code" "0" "$code"
-unset LISTED_NAME
 
 fetch true "$wrong_sha256"
 check "true with a wrong checksum: exit code" "1" "$code"

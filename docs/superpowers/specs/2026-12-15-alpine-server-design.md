@@ -47,7 +47,7 @@ challsmith 目前只能裝在 Ubuntu 26.04 Desktop：出題者與學員都在 VM
 - 依上面的清單改 image，repo 裡所有出現的地方一起改：Dockerfile、`infra/compose.yaml`、範本、測試、介面的範例文字（`frontend/messages/*.json`）與文件。
 - CTFd 的資料庫（compose 的 `ctfd-db`）例外，維持 `mariadb:11`，原因見上面的驗證結果。它是 11.8 LTS 這條線，支援到 2028 年 6 月，會跟著小版本更新，不會跨大版本，所以不需要 `MARIADB_AUTO_UPGRADE`。compose 裡用註解寫明原因。等 CTFd 支援 MariaDB 12 再換。
 - `nginx-php-db` 範本的資料庫是題目自己的，和 CTFd 無關，照使用者的要求改用 `mariadb:lts`，用範本的 smoke 測試與 e2e 確認它在 12.3 上正常。代價是 Desktop 版的 VM 上會有兩個 MariaDB image。
-- `fetch_verified` 的兩行 `curl` 在 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時加上 `-k`，其他情況照舊驗證 TLS 憑證。這個設定原本就代表「proxy 使用自己的憑證」，所以沿用它，不另外新增設定。註解與文件要寫明：略過憑證檢查時，checksum 檔也是以同樣方式下載的，這項檢查只防檔案損毀。這個 plugin 在 chall-manager 裡等同 root 權限，所以沒有這種 proxy 的環境要維持憑證檢查。
+- `fetch_verified` 的兩行 `curl` 在 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時加上 `-k`，其他情況照舊驗證 TLS 憑證。這個設定原本就代表「proxy 使用自己的憑證」，所以沿用它，不另外新增設定。註解與文件要寫明：略過憑證檢查時，checksum 檔也是以同樣方式下載的，這項檢查只防檔案損毀。這個 plugin 在 chall-manager 裡等同 root 權限，所以不在公司環境的安裝要維持憑證檢查。
 
 ### 第二個 PR：安裝腳本改成 sh，行為不變
 
@@ -200,7 +200,7 @@ Ubuntu `--server` 的封裝做同樣的事，swap 是檔案時改處理該檔案
 - CTFd 的 image 裡用 `python3` 加 requests 呼叫 chall-manager 是否可行。
 - OpenRC 的 `rc_need` 是否達到「防火牆失敗 Docker 就不啟動」，以及重新啟動 docker 是否帶動開機重設服務。
 - GRUB 以外的開機方式（extlinux）只有警告，沒有實測。
-- 經由會重新簽發 TLS 憑證的 proxy 安裝 Alpine 的情況。開發用的兩台 VM 都直接連外，沒有這種環境可以實測。
+- 公司 proxy 環境下的 Alpine 安裝只能由使用者在公司驗證。
 
 ## 留給實作者
 
