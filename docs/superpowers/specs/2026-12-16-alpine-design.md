@@ -92,7 +92,7 @@ Docker 每次啟動 container 時才決定要套用哪個 AppArmor profile，沒
 `release.sh` 和現在的 `cleanup.sh` 一樣，在 api container 裡執行後端的程式（新增 `python -m app.cli.release`），用的是 web 介面背後同一套匯入、發佈與清理，不需要在主機上用 curl 或 jq 呼叫 HTTP API。
 
 - 來源是 Git 時，私有 repo 的帳號與 token 由環境變數提供，只在這次執行時使用，不存進資料庫。備份檔經由 stdin 送進 container。
-- 匯入以來源為準。來源裡有不合格的題目時，在發佈之前停下來並列出原因，CTFd 不會有任何改變。
+- 匯入以來源為準，讓 CTFd 的題目和這次的來源一致：資料庫裡有、來源沒有的題目，在發佈之前從資料庫與 CTFd 刪除，同一題在兩邊的內容不同時，一律採用來源的版本。來源裡有不合格的題目時，在匯入之前就停下來並列出原因，資料庫與 CTFd 都不會有任何改變。
 - 全部發佈成功才執行清理，也就是 web 介面上的「發佈前清理」。有題目發佈失敗時不清理，build 用的 image 留著，修正之後可以直接重跑。
 - 最後印出摘要，例如：
 
@@ -100,6 +100,7 @@ Docker 每次啟動 container 時才決定要套用哪個 AppArmor profile，沒
 Summary
   source     git https://github.com/example/challenges (main, challenges)
   imported   12 challenges
+  removed    1 challenge
   published  12 of 12
   cleanup    done
   CTFd       http://<VM-IP>:8000
@@ -152,6 +153,7 @@ Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`�
 4. 來源有不合格的題目時不發佈，有題目發佈失敗時不清理。
 5. 禁止連外之後，VM 與平台的 container 還能連的是 loopback、192.168.0.0/16，以及平台服務之間的連線。
 6. Alpine 的 AppArmor 在安裝的最後一步設定，重新開機後生效，只支援 GRUB 開機。
+7. `release.sh` 讓 CTFd 和這次的來源一致，來源沒有的題目會從資料庫與 CTFd 刪除，交出去的 CTFd 不會留著舊的或測試用的題目。
 
 ## 留給實作的事
 
