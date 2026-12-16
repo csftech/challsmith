@@ -12,7 +12,8 @@ from app.clients import ctfd_client
 from app.clients.git_client import GitRepo
 from app.repositories import challenge_repository, publish_batch_repository, publish_run_repository, setting_repository
 from app.schemas import challenge_schema
-from app.services import challenge_service, cleanup_service, network_service, publish_batch_service, release_service
+from app.services import (challenge_service, cleanup_service, image_cleanup_service, network_service,
+                          publish_batch_service, release_service)
 from app.utils import archive_util, hash_util
 from test_publish import FakeCtfd, FakeDocker, factory
 from test_publish_batches import FailFor
@@ -285,6 +286,10 @@ def test_a_failed_removal_stops_the_release(db, cleanups, monkeypatch, capsys):
     )
 
 
+def ctrl_c(*args):
+    raise KeyboardInterrupt
+
+
 def test_a_challenge_removed_by_a_release_comes_back_with_the_source(db, cleanups, monkeypatch, tmp_path):
     source = folders(db, "a", "b")
     remote = tmp_path / "remote.git"
@@ -294,7 +299,10 @@ def test_a_challenge_removed_by_a_release_comes_back_with_the_source(db, cleanup
     assert seed.commit_and_push(source, "a and b", push=True)["pushed"]
     assert release(monkeypatch, ["--git", remote.as_uri()]) == 0
     assert seed.commit_and_push({"a": source["a"]}, "without b", push=True, remove=["b"])["pushed"]
-    assert release(monkeypatch, ["--git", remote.as_uri()]) == 0
+    # Ctrl-C once b has left the database, while its images are removed
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(image_cleanup_service, "ctfd_repos", ctrl_c)
+        assert release(monkeypatch, ["--git", remote.as_uri()]) == 1
     assert slugs_in_the_database(db) == ["a"]
     assert seed.commit_and_push(source, "b again", push=True)["pushed"]
     assert release(monkeypatch, ["--git", remote.as_uri()]) == 0

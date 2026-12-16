@@ -25,6 +25,11 @@ def import_git(db: Session, url: str, branch: str, directory: str, username: str
     settings = {**sync_service.DEFAULT_GIT, "remote_url": url, "branch": branch, "dir": directory,
                 "username": username, "token": token}
     sync_service.check_git_settings(settings)
+    # The web app's Git export queue, emptied: releases run on Alpine, where nothing exports to Git, and the preview
+    # skips a challenge of the source whose slug is in the queue, as deleted here. A release's delete puts its slug
+    # there, also when Ctrl-C cuts the delete short.
+    challenge_service.clear_git_removals(db, challenge_service.pending_git_removals(db))
+    db.commit()
     # a clone of its own, deleted at the end: the VM keeps no copy of the repository's history, and the web app's sync,
     # which runs in another process, keeps its own
     with tempfile.TemporaryDirectory() as temp:
@@ -72,10 +77,6 @@ def _remove_missing(
             # the row lock that start_run takes: no publish can start between the delete's checks and the delete
             ch, _, _ = challenge_service.load_challenge(db, slug, lock=True)
             challenge_service.delete_challenge(db, ch, ctfd, docker, registry)
-            # off the web app's Git export queue, where a later import from Git would take it for one deleted here
-            # and skip it, though the source has it again
-            challenge_service.clear_git_removals(db, [slug])
-            db.commit()
             removed.append(slug)
     return removed
 
