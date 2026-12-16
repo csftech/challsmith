@@ -122,8 +122,8 @@ zerofree 只能處理 ext2、ext3 與 ext4，Alpine 預設的根目錄是 ext4�
 
 ### 7. 防火牆
 
-- instance 防火牆沿用現在的規則檔，兩種系統相同。Alpine 用一個 OpenRC 服務在 Docker 之前載入它，Docker 要等這個服務啟動之後才會啟動，和 Ubuntu 的 systemd 單元相同。
-- 禁止連外的規則是新的檔案，只在 Alpine 收尾時放進去，之後每次開機由同一個服務載入。VM 本身與 container 只能連到 loopback、192.168.0.0/16 與 Docker 自己的網路，回應與 DHCP 照常通過，其他目的地一律丟棄，IPv6 也一樣。
+- instance 防火牆沿用現在的規則檔，兩種系統相同：instance 只能連到自己的 container 與 192.168.0.0/16，連不到其他 instance、CTFd、chall-manager、registry，也連不到 VM 本身的服務。平台的服務之間照常互連，例如 CTFd 要呼叫 chall-manager。Alpine 用一個 OpenRC 服務在 Docker 之前載入它，Docker 要等這個服務啟動之後才會啟動，和 Ubuntu 的 systemd 單元相同。
+- 禁止連外的規則是新的檔案，只在 Alpine 收尾時放進去，之後每次開機由同一個服務載入。VM 本身與平台的 container 只能連到 loopback、192.168.0.0/16，以及平台服務之間在 Docker 網路裡的連線，回應與 DHCP 照常通過，其他目的地一律丟棄，IPv6 也一樣。instance 仍然受上面的 instance 防火牆限制，不會因為這條規則多連到任何地方。
 - 連進來的連線不限制，因為 Kali 要連 CTFd（8000）與 instance 的 port。SSH 維持系統原本的設定。
 
 ### 8. 開機
@@ -139,7 +139,7 @@ Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`�
 ## 驗收
 
 - Ubuntu Desktop：在現在的安裝上就地更新，安裝的檔案、服務、帳號與防火牆和更新前相同，e2e 與 ops 隔離檢查通過。
-- Alpine：在乾淨的 VM 上安裝兩次，一次直接連外，一次經由測試用的 proxy，分別用 Git 與備份發佈，執行收尾，重新開機後確認登入提示有 CTFd 的網址，AppArmor 已啟用，instance 的 container 套用了 Docker 預設的 profile。以另一台 VM 代替 Kali，確認連得到 CTFd、能啟動 instance、能送出 flag、instance 能 reverse shell 回來，也確認 VM 本身、CTFd 與 instance 都連不到網際網路。
+- Alpine：在乾淨的 VM 上安裝兩次，一次直接連外，一次經由測試用的 proxy，分別用 Git 與備份發佈，執行收尾，重新開機後確認登入提示有 CTFd 的網址，AppArmor 已啟用，instance 的 container 套用了 Docker 預設的 profile。以另一台 VM 代替 Kali，確認連得到 CTFd、能啟動 instance、能送出 flag、instance 能 reverse shell 回來。也從 instance 裡確認連不到其他 instance、CTFd、chall-manager、registry 與 VM 本身的服務，並確認 VM 本身、CTFd 與 instance 都連不到網際網路。
 - 機敏資訊：測試時在 proxy 帳密、`nexus.credentials` 與 Git token 放可以辨認的假值，收尾之後搜尋整顆磁碟（包括 swap 與沒有使用的區塊）與 Docker 的資料，把找到的地方列出來，和使用者討論要不要處理。
 
 ## 設計時做的決定
@@ -148,7 +148,7 @@ Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`�
 2. Alpine 加裝 python3 與 curl 給共用的安裝步驟使用，安裝之後保留。
 3. `release.sh` 與 `finalize.sh` 分開，在不可逆的收尾之前，可以先用 Kali 確認 CTFd。
 4. 來源有不合格的題目時不發佈，有題目發佈失敗時不清理。
-5. 禁止連外之後，還能連的目的地是 loopback、192.168.0.0/16 與 Docker 自己的網路。
+5. 禁止連外之後，VM 與平台的 container 還能連的是 loopback、192.168.0.0/16，以及平台服務之間的連線。
 6. Alpine 的 AppArmor 只支援 GRUB 開機。
 
 ## 留給實作的事
