@@ -1,6 +1,6 @@
 #!/bin/sh
-# Tests the shared install functions of infra/install/lib.sh on temp files, with a fake dpkg-query.
-# No root and no network needed.
+# Tests the shared install functions of infra/install/lib.sh on temp files, with fake dpkg-query, id, sudo and docker
+# commands. No root and no network needed.
 set -u
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" || exit 1
@@ -237,6 +237,88 @@ code=$?
 check "copy_tree onto itself: exit code" 0 "$code"
 check "copy_tree onto itself: backend stays" data "$(cat "$src/backend/app/main.py" 2>/dev/null)"
 check "copy_tree onto itself: frontend stays" data "$(cat "$src/frontend/page.tsx" 2>/dev/null)"
+
+# --- as_owner and dc, with fake id, sudo and docker
+
+# The fakes print the command line they get; id answers -u with $FAKE_UID, and docker also writes the environment it
+# gets to docker.env, next to its folder.
+mkdir "$work/fake"
+cat > "$work/fake/id" <<'FAKE'
+#!/bin/sh
+if [ "$*" != -u ]; then
+  echo "fake id: unexpected arguments: $*" >&2
+  exit 2
+fi
+echo "$FAKE_UID"
+FAKE
+cat > "$work/fake/sudo" <<'FAKE'
+#!/bin/sh
+echo "sudo $*"
+FAKE
+cat > "$work/fake/docker" <<'FAKE'
+#!/bin/sh
+echo "docker $*"
+env > "$(dirname "$0")/../docker.env"
+FAKE
+chmod +x "$work/fake/id" "$work/fake/sudo" "$work/fake/docker"
+
+# OWNER, ENVF and DEST below are read by the functions of lib.sh
+# shellcheck disable=SC2034
+with_uid() { # $1 = the uid id answers, $2 = OWNER, then a command: runs the command with the fakes
+  (
+    PATH="$work/fake:$PATH"
+    FAKE_UID="$1"
+    OWNER="$2"
+    export FAKE_UID
+    shift 2
+    "$@"
+  )
+}
+
+check "as_owner: root runs a command for aps through sudo" "sudo -u aps -H docker ps" \
+  "$(with_uid 0 aps as_owner docker ps)"
+check "as_owner: root runs a command for root itself" "docker ps" "$(with_uid 0 root as_owner docker ps)"
+check "as_owner: a normal user runs a command itself" "docker ps" "$(with_uid 1000 aps as_owner docker ps)"
+
+# dc as install.sh runs it with a proxy: the uppercase variables of challsmith.env are exported, and no_proxy adds
+# localhost, 127.0.0.1 and registry
+# shellcheck disable=SC2034
+compose_with_proxy() { # $1 = the uid id answers, $2 = OWNER: runs `dc version`
+  (
+    ENVF="$work/challsmith.env"
+    DEST="$work/opt"
+    export HTTP_PROXY=http://proxy.example.test:3128 HTTPS_PROXY=http://proxy.example.test:3128 NO_PROXY=.example.test
+    export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" no_proxy="localhost,127.0.0.1,registry,$NO_PROXY"
+    with_uid "$1" "$2" dc version
+  )
+}
+
+compose_line="docker compose --env-file $work/challsmith.env -f $work/opt/infra/compose.yaml version"
+rm -f "$work/docker.env"
+check "dc as root for root: compose runs directly" "$compose_line" "$(compose_with_proxy 0 root)"
+check "dc as root for root: compose gets no uppercase proxy variable" "" \
+  "$(grep -E '^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)=' "$work/docker.env")"
+check "dc as root for root: no_proxy keeps localhost, 127.0.0.1 and registry" \
+  "localhost,127.0.0.1,registry,.example.test" "$(sed -n 's/^no_proxy=//p' "$work/docker.env")"
+# the command line Ubuntu runs
+lowercase_proxy="http_proxy=http://proxy.example.test:3128 https_proxy=http://proxy.example.test:3128"
+lowercase_proxy="$lowercase_proxy no_proxy=localhost,127.0.0.1,registry,.example.test"
+check "dc as root for aps: sudo, then env with the lowercase proxy variables" \
+  "sudo -u aps -H env $lowercase_proxy $compose_line" "$(compose_with_proxy 0 aps)"
+
+# --- warn_if_reachable_by_instances
+
+# python3 is there on an installed system, and literal addresses need no network
+if command -v python3 >/dev/null; then
+  warn_if_reachable_by_instances "" "http://user:secret@192.168.1.5:3128" 2> "$work/stderr"
+  check "warn_if_reachable_by_instances: a host in 192.168.0.0/16, named without the login" \
+    "WARNING: 192.168.1.5 is inside 192.168.0.0/16, which challenge instances can reach (docs/en/security.md)." \
+    "$(cat "$work/stderr")"
+  warn_if_reachable_by_instances "http://10.0.0.1:8081/repository/pypi/" 2> "$work/stderr"
+  check "warn_if_reachable_by_instances: a host outside 192.168.0.0/16" "" "$(cat "$work/stderr")"
+else
+  echo "install lib test: warn_if_reachable_by_instances not tested (no python3)"
+fi
 
 if [ "$failed" -eq 0 ]; then
   echo "install lib test: PASS"

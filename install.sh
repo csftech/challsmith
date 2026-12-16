@@ -47,27 +47,6 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 1' INT TERM HUP
 
-# Challenge instances can reach 192.168.0.0/16, so a proxy or Nexus host there would be open to them
-warn_if_reachable_by_instances() {
-  local url host
-  for url in "$@"; do
-    [ -n "$url" ] || continue
-    # through the environment: a command line is readable in /proc, and a proxy URL may carry a login
-    host="$(URL="$url" python3 -c '
-import os, urllib.parse
-try:
-    print(urllib.parse.urlsplit(os.environ["URL"]).hostname or "")
-except ValueError:
-    print("")
-')"
-    [ -n "$host" ] || continue
-    # the host name only: a proxy URL may carry a login
-    if getent ahostsv4 "$host" | awk '$1 ~ /^192\.168\./ { found = 1 } END { exit !found }'; then
-      printf '%s\n' "WARNING: $host is inside 192.168.0.0/16, which challenge instances can reach (docs/en/security.md)." >&2
-    fi
-  done
-}
-
 # 2-3. the package manager's proxy and the packages
 os_packages
 # needs python3 from the package step above

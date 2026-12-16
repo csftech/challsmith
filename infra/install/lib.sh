@@ -136,11 +136,15 @@ as_owner() {
 # sudo resets the environment, so NEXUS_SECRETS_DIR goes through env; it is set only for the build (see
 # infra/compose.yaml). The lowercase proxy reaches compose itself, not the containers: BuildKit asks the client for
 # registry tokens (Docker Hub's anonymous one too), and the daemon proxy does not cover that. Uppercase would change
-# compose's ${NO_PROXY}.
+# compose's ${NO_PROXY}, and compose and buildx read NO_PROXY before no_proxy, so the uppercase variables of
+# challsmith.env stay out also where root runs compose itself, without sudo (Alpine).
 dc_in() {
-  as_owner env ${NEXUS_SECRETS_DIR:+NEXUS_SECRETS_DIR="$NEXUS_SECRETS_DIR"} \
-    ${http_proxy:+http_proxy="$http_proxy"} ${https_proxy:+https_proxy="$https_proxy"} ${no_proxy:+no_proxy="$no_proxy"} \
-    docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"
+  (
+    unset HTTP_PROXY HTTPS_PROXY NO_PROXY
+    as_owner env ${NEXUS_SECRETS_DIR:+NEXUS_SECRETS_DIR="$NEXUS_SECRETS_DIR"} \
+      ${http_proxy:+http_proxy="$http_proxy"} ${https_proxy:+https_proxy="$https_proxy"} ${no_proxy:+no_proxy="$no_proxy"} \
+      docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"
+  )
 }
 
 # dc <compose arguments...>: dc_in with stdin from /dev/null. `compose exec` reads stdin, and under sudo in a pipeline
@@ -192,4 +196,29 @@ fetch_verified() {
     fi
   fi
   chmod 644 "$out"
+}
+
+# warn_if_reachable_by_instances <url...>: challenge instances can reach 192.168.0.0/16, so a proxy or Nexus host there
+# would be open to them. Python resolves the names the same way with glibc and musl (getent ahostsv4 is glibc only).
+warn_if_reachable_by_instances() {
+  local url host
+  for url in "$@"; do
+    [ -n "$url" ] || continue
+    # through the environment: a command line is readable in /proc, and a proxy URL may carry a login. Python prints
+    # the host name only, and only when one of its addresses is in 192.168.0.0/16.
+    host="$(URL="$url" python3 -c '
+import os, socket, urllib.parse
+try:
+    host = urllib.parse.urlsplit(os.environ["URL"]).hostname
+    if host:
+        addresses = [info[4][0] for info in socket.getaddrinfo(host, None, socket.AF_INET)]
+        if any(address.startswith("192.168.") for address in addresses):
+            print(host)
+except (ValueError, OSError):
+    pass
+')"
+    if [ -n "$host" ]; then
+      printf '%s\n' "WARNING: $host is inside 192.168.0.0/16, which challenge instances can reach (docs/en/security.md)." >&2
+    fi
+  done
 }
