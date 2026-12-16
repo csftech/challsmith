@@ -50,7 +50,7 @@ challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:300
 | 執行 compose 的帳號 | aps | root |
 | 建立帳號 | aps 與 ops | 不建立 |
 | 加裝的套件 | 現在的清單，加上 open-vm-tools 與 git | docker、docker-cli-compose、docker-cli-buildx、nftables、apparmor、python3、curl、git、zerofree、open-vm-tools |
-| AppArmor | 系統預設已啟用 | 安裝程式啟用，重新開機後生效 |
+| AppArmor | 系統預設已啟用 | 安裝程式最後一步設定，重新開機後生效 |
 | 服務 | systemd | OpenRC |
 | web 介面（:3000） | 有 | 沒有 |
 | CTFd 的 port | 127.0.0.1:8000 | 0.0.0.0:8000 |
@@ -68,9 +68,8 @@ web 介面在 compose 裡放進一個 profile，只有 Ubuntu Desktop 啟動它�
 
 ```
 apk add git && git clone <challsmith 的網址>   # 第一次取得程式時
-./install.sh                          # 在原本的安裝資料夾執行：先設定 AppArmor，請你重新開機
-（重新開機）
-./install.sh                          # 再執行一次：CTFd、chall-manager、api，不裝 web
+./install.sh                          # 在原本的安裝資料夾執行一次：CTFd、chall-manager、api，不裝 web，最後設定 AppArmor
+reboot                                # 載入 AppArmor
 cd /opt/challsmith
 ./release.sh --git <網址> [--branch <branch>] [--dir <目錄>]
 ./release.sh <備份.tar.gz>             # 匯入、全部發佈、清理、印出摘要
@@ -82,9 +81,11 @@ cd /opt/challsmith
 
 ### 4. AppArmor
 
-Alpine 的核心已經編進 AppArmor，只是沒有在預設啟用的清單裡。安裝程式加裝 `apparmor` 套件，讓它的服務開機時載入，並在 GRUB 的核心參數 `lsm=` 加上 apparmor（保留核心原本啟用的模組），再重新產生 GRUB 的設定。這些設定要重新開機才生效，而 container 只有在 AppArmor 啟用之後建立，才會套用 Docker 預設的 profile，所以 AppArmor 還沒啟用時，安裝程式設定完就停下來，請使用者重新開機後再執行一次，之後所有 container 都在 AppArmor 之下建立。
+Alpine 的核心已經編進 AppArmor，只是沒有在預設啟用的清單裡。安裝程式的最後一步加裝 `apparmor` 套件，讓它的服務開機時載入，並在 GRUB 的核心參數 `lsm=` 加上 apparmor（保留核心原本啟用的模組），再重新產生 GRUB 的設定。`install.sh` 只執行一次，結束時提醒重新開機，重新開機之後 AppArmor 才生效。
 
-只支援 GRUB，也就是 Alpine 以 UEFI 安裝時的預設。用其他開機程式時，安裝程式停下來並說明要手動加上的核心參數。
+Docker 每次啟動 container 時才決定要套用哪個 AppArmor profile，沒有指定 profile 的 container 在 AppArmor 啟用之後啟動，就會套用 Docker 預設的 `docker-default`。所以安裝時建立的 container，重新開機之後也受 AppArmor 限制，之後 chall-manager 建立的 instance 也一樣。
+
+只支援 GRUB，也就是 Alpine 以 UEFI 安裝時的預設。用其他開機程式時，安裝程式說明要手動加上的核心參數，並以非 0 的結束碼結束，其他安裝步驟這時都已經完成。
 
 ### 5. release.sh
 
@@ -150,7 +151,7 @@ Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`�
 3. `release.sh` 與 `finalize.sh` 分開，在不可逆的收尾之前，可以先用 Kali 確認 CTFd。
 4. 來源有不合格的題目時不發佈，有題目發佈失敗時不清理。
 5. 禁止連外之後，VM 與平台的 container 還能連的是 loopback、192.168.0.0/16，以及平台服務之間的連線。
-6. Alpine 的 AppArmor 只支援 GRUB 開機。
+6. Alpine 的 AppArmor 在安裝的最後一步設定，重新開機後生效，只支援 GRUB 開機。
 
 ## 留給實作的事
 
