@@ -1,0 +1,147 @@
+# Alpine 支援的設計
+
+- 日期：2026-12-16
+- 狀態：等待確認
+
+## 目的
+
+challsmith 有兩條路線。Ubuntu Desktop 是出題機，裝 web 介面（:3000）讓出題者出題，也裝 CTFd 讓出題者測試，題目以 Git 或本機備份保存。Alpine 是交付給學員的成品，只當 CTFd 平台，匯出成 OVA 交出去，學員匯入、開機之後，從外部的 Kali VM 連進來解題。
+
+這份文件說明怎麼讓同一套安裝程式支援 Alpine，同時維持 Ubuntu Desktop 的現況。
+
+## 目標
+
+- `install.sh` 自動判斷是 Ubuntu Desktop 還是 Alpine，安裝對應的內容。
+- Alpine 以 root 安裝，不建立 aps 與 ops，不裝 web 介面、Burp Suite 與 Firefox 設定。
+- 兩種系統都裝 open-vm-tools。
+- Alpine 上用一支腳本從 Git 或本機備份匯入題目、全部發佈、執行清理，最後印出簡短的摘要。
+- 收尾時刪除原本的安裝資料夾，打開禁止連外的防火牆，用 zerofree 清掉磁碟上已刪除檔案留下的內容，然後關機，接著匯出 OVA。
+- 學員開機後，在登入提示上方就看得到 CTFd 的網址。
+- 學員的 Kali 連得到 CTFd 與題目的 instance，instance 可以 reverse shell 回 192.168.0.0/16。交付之後，VM 本身與它的 container 都不能連到網際網路。
+
+## 不做的事
+
+- Ubuntu Desktop 不增加新功能。維持現狀指的是使用者看得到的結果：安裝的檔案、服務、帳號與防火牆相同，就地更新之後原本的密碼與資料照常使用。產生密碼的方式與腳本內部的寫法可以改變。
+- Alpine 不啟用 AppArmor，Docker 預設的 seccomp 與 capability 限制照常生效。
+- swap 與其他可能殘留的機敏資訊先不處理，驗收時檢查整台 VM，結果再討論（見「驗收」）。
+
+## 做法
+
+考慮過三種：
+
+1. 入口分流：Ubuntu 保留現在的 bash 腳本，Alpine 另寫一份 sh 腳本。兩份要各自維護，不採用。
+2. 改寫成一支 sh 腳本，共用的步驟抽出來，兩種系統不同的步驟集中在各自的檔案。採用，這是使用者的選擇。
+3. 在 Alpine 裝 bash 沿用現在的腳本：腳本裡的 apt、systemd 與 aps 帳號仍然要依系統分開，並沒有比較省事，不採用。
+
+## 設計
+
+### 1. 腳本的結構
+
+- `install.sh`、`uninstall.sh`、`cleanup.sh` 與新的 `release.sh`、`finalize.sh` 都是 POSIX sh（`#!/bin/sh`），在 Ubuntu 的 dash 與 Alpine 的 busybox ash 都能執行。
+- `infra/install/lib.sh` 放兩種系統共用的步驟：讀 `challsmith.env`、產生密碼、複製程式到 `/opt/challsmith`、Nexus 帳密、啟動 compose、確認 CTFd 與 registry、套用 mana、安裝 Pulumi plugin、build 並推 scenario。
+- `infra/install/ubuntu.sh` 與 `infra/install/alpine.sh` 只放兩邊不同的步驟，兩個檔案提供同一組函式，例如套件、Docker 的 proxy 設定與服務、防火牆與開機服務的安裝和移除、帳號、結尾的訊息。`install.sh` 讀 `/etc/os-release` 決定載入哪一個。
+- `ID=ubuntu` 而且 `VERSION_ID=26.04` 是 Ubuntu Desktop，`ID=alpine` 是 Alpine，其他系統拒絕安裝。Docker Engine 27 以上的檢查保留。
+
+### 2. 兩種系統的差異
+
+| 項目 | Ubuntu Desktop | Alpine |
+|---|---|---|
+| 執行 compose 的帳號 | aps | root |
+| 建立帳號 | aps 與 ops | 不建立 |
+| 加裝的套件 | 現在的清單，加上 open-vm-tools | docker、docker-cli-compose、docker-cli-buildx、nftables、python3、curl、rsync、zerofree、open-vm-tools |
+| 服務 | systemd | OpenRC |
+| web 介面（:3000） | 有 | 沒有 |
+| CTFd 的 port | 127.0.0.1:8000 | 0.0.0.0:8000 |
+| ops 防火牆 | 有 | 沒有 |
+| instance 防火牆 | 有 | 有，同一份規則 |
+| 禁止連外的防火牆 | 沒有 | 收尾時打開 |
+| 登入提示上的 CTFd 網址 | 沒有 | 每次開機更新 |
+| Burp Suite 與 Firefox 設定 | 有 | 沒有 |
+
+python3、curl 與 rsync 是共用的安裝步驟要用的工具。`envsubst` 與 `openssl` 只用在很小的地方，改用兩邊都內建的 awk 與 `/dev/urandom`。
+
+web 介面在 compose 裡放進一個 profile，只有 Ubuntu Desktop 啟動它。CTFd 綁定的位址由安裝程式寫進設定，compose 從設定讀取。
+
+### 3. Alpine 上的流程
+
+```
+./install.sh                          # 在原本的安裝資料夾執行：CTFd、chall-manager、api，不裝 web
+cd /opt/challsmith
+./release.sh --git <網址> [--branch <branch>] [--dir <目錄>]
+./release.sh <備份.tar.gz>             # 匯入、全部發佈、清理、印出摘要
+（這時可以先用 Kali 看過 CTFd）
+./finalize.sh                         # 收尾，完成後關機
+```
+
+關機之後在 VMware 匯出 OVA。安裝與發佈時 VM 可以直接連外，也可以經由 `challsmith.env` 的 proxy 與 Nexus 設定，和 Ubuntu Desktop 相同。
+
+### 4. release.sh
+
+`release.sh` 和現在的 `cleanup.sh` 一樣，在 api container 裡執行後端的程式（新增 `python -m app.cli.release`），用的是 web 介面背後同一套匯入、發佈與清理，不需要在主機上用 curl 或 jq 呼叫 HTTP API。
+
+- 來源是 Git 時，私有 repo 的帳號與 token 由環境變數提供，只在這次執行時使用，不存進資料庫。備份檔經由 stdin 送進 container。
+- 匯入以來源為準。來源裡有不合格的題目時，在發佈之前停下來並列出原因，CTFd 不會有任何改變。
+- 全部發佈成功才執行清理，也就是 web 介面上的「發佈前清理」。有題目發佈失敗時不清理，build 用的 image 留著，修正之後可以直接重跑。
+- 最後印出摘要，例如：
+
+```
+Summary
+  source     git https://github.com/example/challenges (main, challenges)
+  imported   12 challenges
+  published  12 of 12
+  cleanup    done
+  CTFd       http://<VM-IP>:8000
+  result     OK
+```
+
+失敗時 `result` 是 `FAILED`，摘要上方列出失敗的題目與一行原因，結束碼不是 0。
+
+### 5. finalize.sh
+
+只在 Alpine 上執行，要先輸入確認字，接著依序：
+
+1. 再執行一次清理。發佈之後如果用 Kali 測試過，測試帳號與 instance 會被清掉。
+2. 清掉安裝程式寫下的 proxy 與 Nexus 設定，也就是 `/opt/challsmith/challsmith.env` 裡的值與 Docker 的 proxy 設定，再重新建立 api container，讓它的環境變數不再帶這些值。`/etc/apk/repositories` 裡指向 `NEXUS_APK_URL` 的來源改回 Alpine 官方的 CDN。
+3. 刪除原本的安裝資料夾，路徑由 `install.sh` 記下。
+4. 打開禁止連外的防火牆。
+5. 停止 Docker 與其他服務，把根目錄的檔案系統改成唯讀，執行 zerofree，然後關機。
+
+zerofree 只能處理 ext2、ext3 與 ext4，Alpine 預設的根目錄是 ext4（使用 LVM 時也是），根目錄不是這幾種時，finalize 在做任何事之前就拒絕。
+
+每一步重跑都不會出錯，所以中途失敗時修正原因再執行一次即可。根目錄改不成唯讀時，說明原因並停止，重新開機就會恢復服務。
+
+### 6. 防火牆
+
+- instance 防火牆沿用現在的規則檔，兩種系統相同。Alpine 用一個 OpenRC 服務在 Docker 之前載入它，Docker 要等這個服務啟動之後才會啟動，和 Ubuntu 的 systemd 單元相同。
+- 禁止連外的規則是新的檔案，只在 Alpine 收尾時放進去，之後每次開機由同一個服務載入。VM 本身與 container 只能連到 loopback、192.168.0.0/16 與 Docker 自己的網路，回應與 DHCP 照常通過，其他目的地一律丟棄，IPv6 也一樣。
+- 連進來的連線不限制，因為 Kali 要連 CTFd（8000）與 instance 的 port。SSH 維持系統原本的設定。
+
+### 7. 開機
+
+Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`）、把 CTFd 的網址寫進 `/etc/issue`（登入提示上方的訊息）、在背景刪除開機前留下的 instance（沿用 `reset-instances.sh`）。Docker 重新啟動時也會再執行一次，和 Ubuntu Desktop 相同，沒有偵測到位址時，訊息會說明這台 VM 沒有網路位址。
+
+開機重設是經由 api container 刪除 instance，所以 api 與出題資料庫會留在交付的 VM 裡，只是沒有 web 介面。
+
+### 8. 文件
+
+`docs/en` 與 `docs/zh-TW` 同步更新：install（新增 Alpine 一節）、release（Alpine 的發佈、收尾與匯出 OVA）、security（禁止連外，以及收尾清掉了什麼）、README。
+
+## 驗收
+
+- Ubuntu Desktop：在現在的安裝上就地更新，安裝的檔案、服務、帳號與防火牆和更新前相同，e2e 與 ops 隔離檢查通過。
+- Alpine：在乾淨的 VM 上安裝兩次，一次直接連外，一次經由測試用的 proxy，分別用 Git 與備份發佈，執行收尾，重新開機後確認登入提示有 CTFd 的網址。以另一台 VM 代替 Kali，確認連得到 CTFd、能啟動 instance、能送出 flag、instance 能 reverse shell 回來，也確認 VM 本身、CTFd 與 instance 都連不到網際網路。
+- 機敏資訊：測試時在 proxy 帳密、`nexus.credentials` 與 Git token 放可以辨認的假值，收尾之後搜尋整顆磁碟（包括 swap 與沒有使用的區塊）與 Docker 的資料，把找到的地方列出來，和使用者討論要不要處理。
+
+## 設計時做的決定
+
+1. api 與出題資料庫留在交付的 VM，因為開機重設要用 api。題目的原始檔要不要從交付的 VM 移除，放到驗收後的機敏資訊討論。
+2. Alpine 加裝 python3、curl 與 rsync 給共用的安裝步驟使用，安裝之後保留。
+3. `release.sh` 與 `finalize.sh` 分開，在不可逆的收尾之前，可以先用 Kali 確認 CTFd。
+4. 來源有不合格的題目時不發佈，有題目發佈失敗時不清理。
+5. 禁止連外之後，還能連的目的地是 loopback、192.168.0.0/16 與 Docker 自己的網路。
+
+## 留給實作的事
+
+- busybox 與 GNU 工具的選項差異（例如 `ip`、`tar`），以實機為準。
+- OpenRC 服務的寫法，以及讓 Docker 等防火牆服務先啟動的設定方式。
+- `release.sh` 的參數細節與摘要的確切格式。
