@@ -82,6 +82,14 @@ grub_add
 check "an empty GRUB_CMDLINE_LINUX_DEFAULT gets lsm= only" \
   'GRUB_CMDLINE_LINUX_DEFAULT="lsm=lockdown,landlock,yama,apparmor"' "$(cat "$grub")"
 
+# the line Alpine's installer writes
+printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT="modules=sd-mod,usb-storage,ext4 quiet rootfstype=ext4"' > "$grub"
+grub_add
+check "Alpine's own line: output" changed "$out"
+check "Alpine's own line: lsm= is added at the end, the other parameters stay" \
+  'GRUB_CMDLINE_LINUX_DEFAULT="modules=sd-mod,usb-storage,ext4 quiet rootfstype=ext4 lsm=lockdown,landlock,yama,apparmor"' \
+  "$(cat "$grub")"
+
 # a line added at the end would replace a value set in another form, with the parameters Alpine needs to boot
 for line in "GRUB_CMDLINE_LINUX_DEFAULT='quiet'" '  GRUB_CMDLINE_LINUX_DEFAULT="quiet"' \
   'export GRUB_CMDLINE_LINUX_DEFAULT="quiet"'; do
@@ -96,18 +104,20 @@ done
 check "lsm_with_apparmor: apparmor once, at the end, when it runs already" "lsm=landlock,yama,apparmor" \
   "$(lsm_with_apparmor capability,apparmor,landlock,yama)"
 
-# --- the reboot reminder of the closing message
+# --- the reboot reminder of the closing message, which gets the exit code of os_last_step
 
 APPARMOR_ENABLED_FILE="$work/enabled"
 
-reboot_lines() { # prints how many lines of the closing message ask for a reboot
-  ENVF=/opt/challsmith/challsmith.env os_done_message | grep -c Reboot
+lines_with() { # $1 = text, $2 = exit code of os_last_step; prints how many lines of the closing message have the text
+  ENVF=/opt/challsmith/challsmith.env os_done_message "$2" | grep -c "$1"
 }
 
 echo N > "$APPARMOR_ENABLED_FILE"
-check "closing message, AppArmor not running yet: asks for a reboot" 1 "$(reboot_lines)"
+check "closing message, AppArmor not running yet: asks for a reboot" 1 "$(lines_with Reboot 0)"
+check "closing message after a failed last step: no reboot" 0 "$(lines_with Reboot 1)"
+check "closing message after a failed last step: the error above first" 1 "$(lines_with 'fix the error above' 1)"
 echo Y > "$APPARMOR_ENABLED_FILE"
-check "closing message, AppArmor running: no reboot" 0 "$(reboot_lines)"
+check "closing message, AppArmor running: no reboot" 0 "$(lines_with Reboot 0)"
 
 # --- os_last_step, with fake apk, rc-update and grub-mkconfig that only write down their arguments
 

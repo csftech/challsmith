@@ -282,6 +282,7 @@ os_last_step() {
   fi
 }
 
+# os_done_message <exit code of os_last_step>
 os_done_message() {
   local address url
   address="$(cat /etc/challsmith/net/host-ip 2>/dev/null || true)"
@@ -301,7 +302,10 @@ MSG
       printf '%s\n' "Generated CTFD_ADMIN_PASSWORD: $(env_value "$ENVF" CTFD_ADMIN_PASSWORD)"
       ;;
   esac
-  if ! apparmor_enabled; then
+  # a reboot does not turn AppArmor on when the last step failed
+  if [ "$1" -ne 0 ]; then
+    echo "AppArmor is not turned on: fix the error above first."
+  elif ! apparmor_enabled; then
     echo "Reboot to load AppArmor: reboot"
   fi
   echo "Then publish the challenges: cd /opt/challsmith, then ./release.sh --git <URL> or ./release.sh <backup.tar.gz>"

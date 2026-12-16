@@ -209,9 +209,10 @@ fi
 # 10. what only this system gets (Ubuntu: the Firefox policy and Burp Suite)
 os_extras
 
-# 11. the system's last step, then the closing message. set -e does not apply inside os_last_step (it runs in an
-# || list), so it returns non-zero itself on failure; the install then ends with that status after the message.
+# 11. the system's last step, then the closing message, which is told how the last step ended. set -e does not apply
+# inside os_last_step (it runs in an || list), so it returns non-zero itself on failure; the install then ends with
+# that status after the message.
 last_step=0
 os_last_step || last_step=$?
-os_done_message
+os_done_message "$last_step"
 exit "$last_step"
