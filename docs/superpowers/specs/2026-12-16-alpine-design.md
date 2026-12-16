@@ -125,7 +125,7 @@ zerofree 只能處理 ext2、ext3 與 ext4，Alpine 預設的根目錄是 ext4�
 
 ### 7. 防火牆
 
-- instance 防火牆沿用現在的規則檔，兩種系統相同。同一個 instance 裡的 container 照常互連，例如 php 連 db。不同的 instance 之間不能互連，不論是不同的題目，還是同一題的另一個 instance。instance 也連不到 CTFd、chall-manager、registry 與 VM 本身的服務，對外只能連到 192.168.0.0/16。平台的服務之間照常互連，例如 CTFd 要呼叫 chall-manager。Alpine 用一個 OpenRC 服務在 Docker 之前載入它，Docker 要等這個服務啟動之後才會啟動，和 Ubuntu 的 systemd 單元相同。
+- instance 防火牆沿用現在的規則檔，兩種系統相同。同一個 instance 裡的 container 照常互連，例如 php 連 db。不同的 instance 之間不能互連，不論是不同的題目，還是同一題的另一個 instance。instance 也連不到 CTFd、chall-manager、registry、api 與 VM 在 Docker 網路上的位址，對外只能連到 192.168.0.0/16。VM 在 192.168.0.0/16 的位址也在這個範圍裡，平台用的 port 照樣擋下，所以 instance 和 Kali 一樣只連得到 VM 的 SSH。平台的服務之間照常互連，例如 CTFd 要呼叫 chall-manager。Alpine 用一個 OpenRC 服務在 Docker 之前載入它，Docker 要等這個服務啟動之後才會啟動，和 Ubuntu 的 systemd 單元相同。
 - 禁止連外的規則是新的檔案，只在 Alpine 收尾時放進去，之後每次開機由同一個服務載入。VM 本身與平台的 container 只能連到 loopback、192.168.0.0/16，以及平台服務之間在 Docker 網路裡的連線，回應與 DHCP 照常通過，其他目的地一律丟棄，IPv6 也一樣。instance 仍然受上面的 instance 防火牆限制，不會因為這條規則多連到任何地方。
 - 連進來的連線不限制，因為 Kali 要連 CTFd（8000）與 instance 的 port。SSH 維持系統原本的設定。
 
