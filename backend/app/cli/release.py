@@ -100,13 +100,15 @@ def _summary(result: dict) -> list[str]:
 
 def main(argv=None) -> int:
     args = _arguments(argv)
+    # out of the environment, which the commands the release starts (docker's among them) would inherit; GitRepo gives
+    # them to git itself
+    user = os.environ.pop("CHALLSMITH_GIT_USER", "")
+    token = os.environ.pop("CHALLSMITH_GIT_TOKEN", "") or None
     s = get_settings()
     cm = registry = None
     try:
         with Session(get_engine()) as db:
             if args.git is not None:
-                user = os.environ.get("CHALLSMITH_GIT_USER", "")
-                token = os.environ.get("CHALLSMITH_GIT_TOKEN") or None
                 imported = release_service.import_git(db, args.git, args.branch, args.dir, user, token)
             else:
                 imported = release_service.import_archive(db, sys.stdin.buffer.read(sync_service.MAX_UPLOAD + 1))

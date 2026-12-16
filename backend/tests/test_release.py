@@ -1,5 +1,6 @@
 import dataclasses
 import io
+import os
 import re
 import subprocess
 import sys
@@ -136,10 +137,22 @@ def test_git_release_does_not_store_the_token(db, cleanups, monkeypatch, capsys,
     subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
     seed = {"remote_url": str(remote), "branch": "main", "dir": "challenges", "author_name": "a", "author_email": "a@a"}
     assert GitRepo(tmp_path / "seed", seed, {}).commit_and_push(folders(db, "a", "b"), "seed", push=True)["pushed"]
+    logins = []
+
+    class Recording(GitRepo):
+        def __init__(self, workdir, settings, proxy_env):
+            logins.append((settings["username"], settings["token"]))
+            super().__init__(workdir, settings, proxy_env)
+
+    monkeypatch.setattr(release_service.git_client, "GitRepo", Recording)
     monkeypatch.setenv("CHALLSMITH_GIT_USER", "trainer")
     monkeypatch.setenv("CHALLSMITH_GIT_TOKEN", "fake-token-5f2a")
     assert release(monkeypatch, ["--git", remote.as_uri()]) == 0
-    out = capsys.readouterr().out
+    assert logins == [("trainer", "fake-token-5f2a")]
+    # gone from the environment that the commands of the release, docker's among them, inherit
+    assert "CHALLSMITH_GIT_USER" not in os.environ and "CHALLSMITH_GIT_TOKEN" not in os.environ
+    out, err = capsys.readouterr()
+    assert "fake-token-5f2a" not in out + err
     assert f"  source     git {remote.as_uri()} (main, challenges)\n  imported   2 challenges\n" in out
     assert len(cleanups) == 1
     assert setting_repository.get(db, "git") is None
