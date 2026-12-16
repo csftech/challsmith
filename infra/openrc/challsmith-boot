@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# challsmith at boot and on every Docker start: the VM's address for the scenarios and the login screen, then the reset
+# of the challenge instances left from before. The reset waits for the api and chall-manager, up to 5 minutes, so it
+# runs in the background; the lock keeps one reset at a time.
+
+depend() {
+  need docker
+  after challsmith-firewall
+}
+
+start() {
+  ebegin "Putting CTFd's address on the login screen"
+  /opt/challsmith/infra/boot/host-ip.sh >/dev/null
+  /opt/challsmith/infra/boot/banner.sh
+  eend $?
+  flock /run/challsmith-boot-reset.lock /opt/challsmith/infra/boot/reset-instances.sh \
+    </dev/null >>/var/log/challsmith-boot-reset.log 2>&1 &
+  einfo "Resetting the challenge instances in the background (log: /var/log/challsmith-boot-reset.log)"
+}

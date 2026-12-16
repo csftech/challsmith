@@ -1,6 +1,7 @@
 #!/bin/sh
 # Boot-time instance reset: retries the instances-only cleanup until the api and chall-manager answer (bounded).
-# Run by challsmith-boot-reset.service; output goes to the journal.
+# Run by challsmith-boot-reset.service on Ubuntu, output in the journal, and by the challsmith-boot OpenRC service on
+# Alpine, output in /var/log/challsmith-boot-reset.log.
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 deadline=$(( $(date +%s) + ${RESET_TIMEOUT:-300} ))
 while :; do

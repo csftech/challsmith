@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+# challsmith: loads the firewall for challenge instances, /etc/challsmith/instance-firewall.nft. Docker needs this
+# service (rc_need in /etc/conf.d/docker), so it never starts without the rules. Stopping the service leaves the rules
+# loaded, as the systemd unit on Ubuntu does; uninstall.sh deletes them.
+
+depend() {
+  before docker
+  # the nftables service's ruleset may flush every table
+  after nftables
+}
+
+start() {
+  ebegin "Loading the challsmith firewall for challenge instances"
+  nft -f /etc/challsmith/instance-firewall.nft
+  eend $?
+}
