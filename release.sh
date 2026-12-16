@@ -5,12 +5,13 @@
 # Usage: ./release.sh --git <URL> [--branch <branch>] [--dir <folder>]
 #        ./release.sh <backup.tar.gz>
 # A private repository takes its login from the environment: export CHALLSMITH_GIT_USER and CHALLSMITH_GIT_TOKEN first.
-self=$(readlink -f "$0"); cd "$(dirname "$self")" || exit 1
-. ./infra/install/lib.sh
+# no cd: a backup archive's path is relative to the folder release.sh is run from
+here=$(dirname "$(readlink -f "$0")")
+. "$here/infra/install/lib.sh"
 os=$(system_id /etc/os-release) || exit 1
-. "./infra/install/$os.sh"
+. "$here/infra/install/$os.sh"
 # for dc_in, in infra/install/lib.sh, which shellcheck does not read: this folder is the install folder
-DEST=$PWD
+DEST=$here
 # shellcheck disable=SC2034
 ENVF="$DEST/challsmith.env"
 if [ "$(id -u)" -ne 0 ]; then

@@ -36,10 +36,13 @@ check() { # $1 = case name, $2 = expected, $3 = actual
 }
 
 groups="users docker"
-run_release() { # release.sh's arguments, run by a user in $groups; sets $code
+run_release() { # release.sh's arguments, run from $work by a user in $groups; sets $code
   rm -f "$work/call" "$work/token" "$work/stdin"
-  PATH="$work/bin:$PATH" CALL_LOG="$work/call" TOKEN_LOG="$work/token" STDIN_LOG="$work/stdin" FAKE_GROUPS="$groups" \
-    sh "$work/app/release.sh" "$@" > "$work/out" 2>&1
+  (
+    cd "$work" || exit 99
+    PATH="$work/bin:$PATH" CALL_LOG="$work/call" TOKEN_LOG="$work/token" STDIN_LOG="$work/stdin" FAKE_GROUPS="$groups" \
+      sh "$work/app/release.sh" "$@"
+  ) > "$work/out" 2>&1
   code=$?
 }
 
@@ -72,6 +75,13 @@ check "a backup archive: exit code" 0 "$code"
 check "a backup archive: compose's arguments" "$(compose_call --archive -)" "$(cat "$work/call" 2>/dev/null)"
 if ! cmp -s "$work/my backup.tar.gz" "$work/stdin"; then
   echo "FAIL: a backup archive reaches compose's stdin unchanged"
+  failed=1
+fi
+
+run_release "my backup.tar.gz" </dev/null
+check "a backup archive given relative to the folder release.sh runs in: exit code" 0 "$code"
+if ! cmp -s "$work/my backup.tar.gz" "$work/stdin" 2>/dev/null; then
+  echo "FAIL: a backup archive given relative to the folder release.sh runs in reaches compose's stdin"
   failed=1
 fi
 
