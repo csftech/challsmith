@@ -1,6 +1,7 @@
-"""The release of python -m app.cli.release, which stands in for the web app on Alpine: every challenge of a Git
-repository or a backup archive is imported, the source winning every conflict, then every challenge is published in one
-bulk publish that this process runs, and once all of them are published the pre-release cleanup runs."""
+"""The release of python -m app.cli.release, which stands in for the web app on Alpine: CTFd and the database are made
+to match a Git repository or a backup archive. Every challenge of the source is imported, its version winning wherever
+the two differ, and the challenges it does not have are deleted; then every challenge is published in one bulk publish
+that this process runs, and once all of them are published the pre-release cleanup runs."""
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -11,7 +12,7 @@ from app.clients import ctfd_client, docker_client, git_client
 from app.core.config import get_settings
 from app.models import PublishBatchItem
 from app.repositories import challenge_repository, publish_batch_repository, publish_run_repository
-from app.services import cleanup_service, publish_batch_service, sync_service
+from app.services import challenge_service, cleanup_service, publish_batch_service, sync_service
 from app.services.errors import BadRequest, DomainError
 
 # a skipped challenge is on CTFd already and unchanged since its last publish, or was deleted during the release
@@ -38,15 +39,45 @@ def import_archive(db: Session, data: bytes) -> dict:
 
 
 def _import(db: Session, source: str, preview: dict) -> dict:
-    """Applies a preview, the source winning every conflict. A preview with an invalid challenge writes nothing."""
+    """Applies a preview, writing the source's version of every challenge that differs from the database's. A preview
+    with an invalid challenge writes nothing."""
     if not preview["items"]:
         raise BadRequest(f"no challenges found in {source}")
     invalid = {item["slug"]: item["error"] for item in preview["items"] if item["status"] == "invalid"}
     if invalid:
         return {"source": source, "imported": [], "invalid": invalid}
-    decisions = {item["slug"]: "source" for item in preview["items"] if item["status"] == "conflict"}
+    # db_changed too: a challenge changed here since the last import also takes the source's version
+    differ = ("conflict", "db_changed")
+    decisions = {item["slug"]: "source" for item in preview["items"] if item["status"] in differ}
     applied = sync_service.apply(db, preview["preview_id"], decisions)["applied"]
     return {"source": source, "imported": applied, "invalid": {}}
+
+
+def _remove_missing(
+    db_factory: Callable[[], Session],
+    imported: list[str],
+    ctfd: ctfd_client.CtfdClient,
+    docker: docker_client.DockerOps,
+    registry,
+    log: Callable[[str], None],
+) -> list[str]:
+    """Deletes from CTFd and the database each challenge that the source does not have, the way the web app deletes a
+    challenge; returns their slugs."""
+    removed = []
+    with db_factory() as db:
+        # the import applied every challenge of the source that the database holds, unchanged ones too
+        missing = [ch.slug for ch in challenge_repository.list_all(db) if ch.slug not in imported]
+        for slug in missing:
+            log(f"Removing {slug}: not in the source.")
+            # the row lock that start_run takes: no publish can start between the delete's checks and the delete
+            ch, _, _ = challenge_service.load_challenge(db, slug, lock=True)
+            challenge_service.delete_challenge(db, ch, ctfd, docker, registry)
+            # off the web app's Git export queue, where a later import from Git would take it for one deleted here
+            # and skip it, though the source has it again
+            challenge_service.clear_git_removals(db, [slug])
+            db.commit()
+            removed.append(slug)
+    return removed
 
 
 def publish_all(
@@ -93,15 +124,17 @@ def release(
     registry,
     log: Callable[[str], None],
 ) -> dict:
-    """The rest of a release once the import has run: every challenge is published, and once all of them are, the
-    pre-release cleanup runs. An import with invalid challenges goes no further. Returns the import's result with
-    published (the items of publish_all) and cleanup (the result of run_cleanup) added, each None when its step did
-    not run, and error, the reason a step stopped as a whole."""
-    out = {**imported, "published": None, "cleanup": None, "error": None}
+    """The rest of a release once the import has run: the challenges that the source does not have are deleted, every
+    challenge is published, and once all of them are, the pre-release cleanup runs. An import with invalid challenges
+    goes no further. Returns the import's result with removed (the slugs deleted), published (the items of publish_all)
+    and cleanup (the result of run_cleanup) added, each None until its step has finished, and error, the reason a step
+    stopped as a whole."""
+    out = {**imported, "removed": None, "published": None, "cleanup": None, "error": None}
     if imported["invalid"]:
         return out
-    log("Publishing every challenge, one build after another: this can take a while.")
     try:
+        out["removed"] = _remove_missing(db_factory, imported["imported"], ctfd, docker, registry, log)
+        log("Publishing every challenge, one build after another: this can take a while.")
         out["published"] = publish_all(db_factory, docker, ctfd)
         if all(item["status"] in PUBLISHED for item in out["published"]):
             with db_factory() as db:

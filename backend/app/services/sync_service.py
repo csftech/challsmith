@@ -164,7 +164,8 @@ def preview(db: Session, source: dict[str, dict[str, bytes]], invalid: dict[str,
         status = classify(None if ch is None else ch.sync_hash, db_hash, src_hash)
         items.append({"slug": slug, "status": status})
         stored[slug] = {"status": status, "src_hash": src_hash, "db_hash": db_hash}
-        if status in ("new", "source_changed", "conflict"):  # only these can be written by apply
+        # what apply can write; db_changed only when a release asks for the source's version
+        if status in ("new", "source_changed", "conflict", "db_changed"):
             stored[slug].update(meta=meta, files=files)
     pid = secrets.token_urlsafe(24)
     with _previews_lock:
@@ -230,6 +231,9 @@ def apply(db: Session, preview_id: str, decisions: dict[str, str]) -> dict:
         status = it["status"]
         if status == "conflict":
             status = "source_changed" if decisions[slug] == "source" else "keep_db"
+        elif status == "db_changed" and decisions.get(slug) == "source":
+            # the web app decides conflicts only; a release takes the source's version wherever the two differ
+            status = "source_changed"
         if status in ("new", "source_changed"):
             meta = it["meta"].model_dump(mode="json")
             ch = challenge_repository.get_by_slug(db, slug)

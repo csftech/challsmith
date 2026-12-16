@@ -1,9 +1,10 @@
 """python -m app.cli.release (--git URL [--branch main] [--dir challenges] | --archive -): what release.sh runs on
-Alpine, which has no web app. Imports the challenges of a Git repository, or of a backup archive read from stdin, the
-source winning every conflict; publishes every challenge; runs the pre-release cleanup (same as POST /cleanup) once all
-of them are published; then prints a summary, with the end of the log of each failed publish above it. A private
-repository takes its login from CHALLSMITH_GIT_USER and CHALLSMITH_GIT_TOKEN. Exit code: 0 when everything is
-published and cleaned up, 1 otherwise, 2 for bad arguments."""
+Alpine, which has no web app. Makes CTFd match a Git repository, or a backup archive read from stdin: imports every
+challenge of it, its version winning wherever the two differ, and deletes the challenges it does not have; publishes
+every challenge; runs the pre-release cleanup (same as POST /cleanup) once all of them are published; then prints a
+summary, with the end of the log of each failed publish above it. A private repository takes its login from
+CHALLSMITH_GIT_USER and CHALLSMITH_GIT_TOKEN. Exit code: 0 when everything is published and cleaned up, 1 otherwise, 2
+for bad arguments."""
 import argparse
 import os
 import sys
@@ -73,10 +74,13 @@ def _summary(result: dict) -> list[str]:
     items = result["published"]
     if result["invalid"]:
         imported = "nothing (invalid challenges above)"
+        removed = "nothing"
     else:
         imported = _challenges(len(result["imported"]))
+        removed = "failed" if result["removed"] is None else _challenges(len(result["removed"]))
     if items is None:
-        published = "skipped" if result["invalid"] else "failed"
+        # skipped when an earlier step stopped the release, failed when publishing itself stopped
+        published = "skipped" if result["invalid"] or result["removed"] is None else "failed"
     else:
         done = sum(item["status"] in release_service.PUBLISHED for item in items)
         published = f"{done} of {len(items)}"
@@ -90,6 +94,7 @@ def _summary(result: dict) -> list[str]:
     rows = [
         ("source", result["source"]),
         ("imported", imported),
+        ("removed", removed),
         ("published", published),
         ("cleanup", cleanup),
         ("CTFd", f"http://{host_ip or '<VM-IP>'}:8000"),
