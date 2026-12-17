@@ -167,11 +167,7 @@ services:
       NEXUS_NPM_URL: ${NEXUS_NPM_URL:-}
       NEXUS_GOPROXY: ${NEXUS_GOPROXY:-}
       NEXUS_GOSUMDB: ${NEXUS_GOSUMDB:-}
-      # company proxy: the Git sync's git, the build's docker CLI (registry tokens) and, as BuildKit secrets,
-      # the challenge build RUN steps that mount them (https and no_proxy only); never service containers
-      UPSTREAM_HTTP_PROXY: ${HTTP_PROXY:-}
-      UPSTREAM_HTTPS_PROXY: ${HTTPS_PROXY:-}
-      UPSTREAM_NO_PROXY: ${NO_PROXY:-}
+      # the company proxy is not set here: the api reads it from the upstream_* files of the secrets mount
       # prefixed: git disables TLS checks when GIT_SSL_NO_VERIFY exists at all, even empty
       UPSTREAM_GIT_SSL_NO_VERIFY: ${GIT_SSL_NO_VERIFY:-}
     volumes:

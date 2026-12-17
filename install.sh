@@ -94,6 +94,10 @@ if [ -f "$SRC/nexus.credentials" ]; then
   rm -f "$SRC/nexus.credentials"
   printf '%s\n' "Nexus credentials are now stored only in $CREDS (the repository copy was deleted)."
 fi
+# the api reads the company proxy from these files; a login in the URL stays on the host
+write_secret /etc/challsmith/secrets/upstream_http_proxy "$HTTP_PROXY"
+write_secret /etc/challsmith/secrets/upstream_https_proxy "$HTTPS_PROXY"
+write_secret /etc/challsmith/secrets/upstream_no_proxy "$NO_PROXY"
 
 # 6. copy repo
 install -d -o "$OWNER" -g "$OWNER" -m 750 "$DEST"

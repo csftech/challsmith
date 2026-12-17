@@ -1,4 +1,3 @@
-import dataclasses
 import io
 import subprocess
 import tarfile
@@ -85,10 +84,10 @@ def test_classify(base, db, src, want):
     assert sync_service.classify(base, db, src) == want
 
 
-def test_repo_gets_proxy_env_from_settings(api, db, monkeypatch):
+def test_repo_gets_proxy_env_from_settings(api, db, monkeypatch, proxy_files):
     api.put("/settings/git", json={"remote_url": "https://x/y.git", "token": "tok"})
-    stub = dataclasses.replace(sync_service.get_settings(), upstream_http_proxy="http://p:1",
-                               upstream_https_proxy="http://p:2", upstream_no_proxy="n")
+    stub = proxy_files(sync_service.get_settings(), upstream_http_proxy="http://p:1",
+                       upstream_https_proxy="http://p:2", upstream_no_proxy="n")
     monkeypatch.setattr(sync_service, "get_settings", lambda: stub)
     seen = []
     monkeypatch.setattr(sync_service.git_client, "GitRepo", lambda root, s, proxy: seen.append(proxy))

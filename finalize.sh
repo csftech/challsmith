@@ -117,6 +117,9 @@ clear_upstream_settings "$ENVF" || failed
 write_docker_confd /etc/conf.d/docker "" "" "" || failed
 # setup-alpine's answer to its proxy question, which every root shell exports and which may hold a login
 rm -f /etc/profile.d/proxy.sh || failed
+# the api reads the proxy from these files
+rm -f /etc/challsmith/secrets/upstream_http_proxy /etc/challsmith/secrets/upstream_https_proxy \
+  /etc/challsmith/secrets/upstream_no_proxy || failed
 # a container keeps the environment it was created with, so a new api container leaves the old values behind
 dc up -d --no-deps api || failed
 

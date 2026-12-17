@@ -114,7 +114,7 @@ Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanu
 
 On Alpine, `release.sh` runs the cleanup once every challenge is published, and `finalize.sh` runs it again, then clears what the delivered VM must not keep (see [Release on Alpine](release.md#release-on-alpine)):
 
-- the proxy and Nexus settings in `challsmith.env`, in `/etc/conf.d/docker`, in the api container and in the `/etc/profile.d/proxy.sh` that `setup-alpine` writes, because the delivered VM reaches neither and a proxy URL may carry a login. The lines of `/etc/apk/repositories` that start with `NEXUS_APK_URL` move back to Alpine's CDN;
+- the proxy and Nexus settings in `challsmith.env`, in `/etc/conf.d/docker`, in the `upstream_*` proxy files of `/etc/challsmith/secrets`, in the api container and in the `/etc/profile.d/proxy.sh` that `setup-alpine` writes, because the delivered VM reaches neither and a proxy URL may carry a login. The lines of `/etc/apk/repositories` that start with `NEXUS_APK_URL` move back to Alpine's CDN;
 - the folder `install.sh` ran from, and root's shell history;
 - what deleted files left on the disk: zerofree writes zeros to the unused blocks of the root file system.
 

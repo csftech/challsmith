@@ -105,7 +105,7 @@ Alpine 上的安裝程式只為學員準備 CTFd，不裝 web app、Burp Suite �
 啟動 image build 的 docker client（安裝時的 compose、發佈題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟預設則拿不到 proxy 的設定。
 只有掛載下列 proxy secret 的步驟才會拿到這些設定。
 
-除此之外，proxy 只用於 CTFd plugin 的 `git clone`（透過 `clone_https_proxy` 與 `clone_no_proxy` 這兩個 build secret，以及 `GIT_SSL_NO_VERIFY`）、web app 的 Git 同步（`UPSTREAM_*`），以及透過下列 secret 提供給題目的 build。
+除此之外，proxy 只用於 CTFd plugin 的 `git clone`（透過 `clone_https_proxy` 與 `clone_no_proxy` 這兩個 build secret，以及 `GIT_SSL_NO_VERIFY`）、web app 的 Git 同步，以及透過下列 secret 提供給題目的 build。web app 從 `/etc/challsmith/secrets` 裡的 `upstream_http_proxy`、`upstream_https_proxy` 與 `upstream_no_proxy` 三個檔案讀取 proxy（資料夾 `0700`、檔案 `0600`、擁有者 root），由 `install.sh` 依 `challsmith.env` 的 `HTTP_PROXY`、`HTTPS_PROXY` 與 `NO_PROXY` 寫入。
 
 發佈題目時，每個服務的 build 都會收到三個 BuildKit secret：`https_proxy`（`HTTPS_PROXY`）、`no_proxy`（`NO_PROXY`）與 `git_ssl_no_verify`（只有 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時才是 `true`，否則是空的）。沒有設定 proxy 時它們是空檔案。含帳密的 proxy 網址絕不會交給 build，此時 `https_proxy` 是空的，發佈記錄也會說明。只有掛載它們的 build 步驟才會拿到 proxy 的設定，但 build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它。`nginx-php-mongo` 範本只在 composer 那一步掛載，用來連 GitHub，而 scenario 的 build 與安裝程式不會拿到這些 secret。要在自己的 Dockerfile 使用，見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)。
 
@@ -113,7 +113,7 @@ image build 時安裝的套件（apk、pip、npm、Go module）仍然不經過 p
 
 | 設定 | 用途 |
 |---|---|
-| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、Burp Suite 的下載、CTFd plugin 的 `git clone`、web app 的 Git 同步，以及題目 build 的 proxy secret。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
+| `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` | apt、Docker daemon（拉取 image）、image build 的 docker client（取得 registry token）、從 GitHub release 下載 Pulumi plugin、Burp Suite 的下載、CTFd plugin 的 `git clone`（只用 `HTTPS_PROXY` 與 `NO_PROXY`）、web app 的 Git 同步，以及題目 build 的 proxy secret。`localhost`、`127.0.0.1` 與 `registry` 一律會加進 `NO_PROXY`。 |
 
 proxy 絕不會傳給本專案的服務 container 或題目 container（compose 把所有 proxy 變數設為空值，scenario 對題目 container 則設為空值，並把 `NO_PROXY` 與 `no_proxy` 設為 `*`，因為有些 client 例如 mongosh 會把空的 `ALL_PROXY` 當成 proxy），因此題目 container 永遠拿不到 proxy 設定。題目 container 只連得到 192.168.0.0/16（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)），而 proxy 在其他內網範圍，所以連不到 proxy。如果 `HTTP_PROXY`、`HTTPS_PROXY` 或 `NEXUS_*` 網址的主機解析到 192.168.0.0/16 之內，`install.sh` 會顯示警告（只顯示主機名稱），因為 instance 連得到那個位址。
 
@@ -158,7 +158,7 @@ Docker Hub 的 image 仍然透過 proxy 拉取，但 image build 時安裝的套
 - `sudo ./install.sh` 會把它移到 `/etc/challsmith/secrets/nexus.credentials`（目錄 `0700`、檔案 `0600`、擁有者 root），並刪除 repo 裡的那一份，也不會放進 `/opt/challsmith`。repo 裡沒有新檔案時，沿用已存放的那一份。
 - `GIT_SSL_NO_VERIFY=true` 會讓 CTFd plugin 的 `git clone` 與 Pulumi plugin 的下載略過 TLS 憑證檢查，適用於 proxy 使用自簽憑證的環境。它也決定題目 build 的 `git_ssl_no_verify` secret，只有值剛好是 `true` 才生效。
 - apk、pip 與 npm 可以使用 http 的 Nexus，但帳密會以明碼在公司網路上傳送。Go 不會拿到帳密，所以 Nexus 裡的 Go proxy 與 checksum 倉庫要允許匿名讀取。憑證由內部 CA 簽發的 Nexus 目前尚不支援。
-- 公司 proxy 現在只用於拉取 image（daemon，以及 build 的 docker client 取得 registry token）、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`UPSTREAM_*` 變數）。題目 build 的 `RUN` 步驟只有在掛載 proxy secret 時才會經過 proxy（見 [proxy](#proxy)）。
+- 公司 proxy 現在只用於拉取 image（daemon，以及 build 的 docker client 取得 registry token）、CTFd plugin 的 `git clone`，以及 web app 自己的 Git 同步（`/etc/challsmith/secrets` 裡的 proxy 檔案）。題目 build 的 `RUN` 步驟只有在掛載 proxy secret 時才會經過 proxy（見 [proxy](#proxy)）。
 
 需要 Docker Engine 27 以上，因為 build 是用 BuildKit secret 傳遞帳密。`install.sh` 會檢查版本，也會檢查 `docker buildx` 是否可用。
 
