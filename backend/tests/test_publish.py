@@ -456,16 +456,16 @@ def test_missing_credentials_logs_notice(db, monkeypatch, tmp_path):
     assert run.status == "succeeded" and "no Nexus credentials found" in run.log
 
 
-def test_build_gets_company_proxy(db, monkeypatch):
-    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy="http://p:3128", upstream_no_proxy="n")
+def test_build_gets_company_proxy(db, monkeypatch, proxy_files):
+    stub = proxy_files(publish_service.get_settings(), upstream_https_proxy="http://p:3128", upstream_no_proxy="n")
     monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
     _, docker = _publish(db)
     assert docker.proxy_env == {"http_proxy": "", "https_proxy": "http://p:3128", "no_proxy": "n"}
 
 
-def test_build_gets_proxy_secrets(db, monkeypatch):
-    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy="http://p.example:3128",
-                               upstream_no_proxy="n.example", git_ssl_no_verify="true")
+def test_build_gets_proxy_secrets(db, monkeypatch, proxy_files):
+    stub = proxy_files(dataclasses.replace(publish_service.get_settings(), git_ssl_no_verify="true"),
+                       upstream_https_proxy="http://p.example:3128", upstream_no_proxy="n.example")
     monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
     _, docker = _publish(db)
     assert set(docker.secrets) == ALL_SECRET_IDS
@@ -474,8 +474,8 @@ def test_build_gets_proxy_secrets(db, monkeypatch):
 
 
 @pytest.mark.parametrize("setting", ["upstream_http_proxy", "upstream_https_proxy"])
-def test_proxy_login_is_masked(db, monkeypatch, setting):
-    stub = dataclasses.replace(publish_service.get_settings(), **{setting: "http://u:pr0xy%40pw@p.example:3128"})
+def test_proxy_login_is_masked(db, monkeypatch, proxy_files, setting):
+    stub = proxy_files(publish_service.get_settings(), **{setting: "http://u:pr0xy%40pw@p.example:3128"})
     monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
     auth = base64.b64encode(b"u:pr0xy@pw").decode()
     run, _ = _publish(db, ["via http://u:pr0xy%40pw@p.example:3128", "password pr0xy@pw", f"Proxy-Authorization: Basic {auth}"])
@@ -485,8 +485,8 @@ def test_proxy_login_is_masked(db, monkeypatch, setting):
 
 
 @pytest.mark.parametrize("url", ["http://u:pr0xy＠pw@p.example:3128", "http://u:pr0xy#pw@p.example:3128"])
-def test_unparseable_proxy_login_never_reaches_the_log(db, monkeypatch, url):
-    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy=url)
+def test_unparseable_proxy_login_never_reaches_the_log(db, monkeypatch, proxy_files, url):
+    stub = proxy_files(publish_service.get_settings(), upstream_https_proxy=url)
     monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
     run, _ = _publish(db, [f"fatal: unable to access 'https://github.com/x.git/': Unsupported proxy syntax in '{url}'"])
     assert "pr0xy" not in run.log
@@ -496,8 +496,8 @@ def test_unparseable_proxy_login_never_reaches_the_log(db, monkeypatch, url):
     ("http://u:pr0xy@p.example:3128", "", 1),
     ("http://p.example:3128", "http://p.example:3128", 0),
 ])
-def test_build_secrets_never_carry_the_proxy_login(db, monkeypatch, url, secret, notes):
-    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy=url)
+def test_build_secrets_never_carry_the_proxy_login(db, monkeypatch, proxy_files, url, secret, notes):
+    stub = proxy_files(publish_service.get_settings(), upstream_https_proxy=url)
     monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
     run, docker = _publish(db)
     assert docker.secret_values["https_proxy"] == secret
@@ -505,10 +505,10 @@ def test_build_secrets_never_carry_the_proxy_login(db, monkeypatch, url, secret,
     assert "pr0xy" not in run.log
 
 
-def test_proxy_form_containing_nexus_form_is_fully_masked(db, monkeypatch, tmp_path):
+def test_proxy_form_containing_nexus_form_is_fully_masked(db, monkeypatch, tmp_path, proxy_files):
     _nexus_settings(monkeypatch, tmp_path, {"NEXUS_PYPI_URL": "https://nexus.example/pypi/simple"},
                     "NEXUS_USER=u\nNEXUS_PASSWORD=s3cret\n")
-    stub = dataclasses.replace(publish_service.get_settings(), upstream_https_proxy="http://alice:s3cretTAIL@p.example:3128")
+    stub = proxy_files(publish_service.get_settings(), upstream_https_proxy="http://alice:s3cretTAIL@p.example:3128")
     monkeypatch.setattr(publish_service, "get_settings", lambda: stub)
     run, _ = _publish(db, ["via http://alice:s3cretTAIL@p.example:3128"])
     assert run.status == "succeeded" and "TAIL" not in run.log and "s3cret" not in run.log

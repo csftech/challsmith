@@ -1,6 +1,7 @@
 import os
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 NEXUS_VARS = ("NEXUS_APK_URL", "NEXUS_PYPI_URL", "NEXUS_NPM_URL", "NEXUS_GOPROXY", "NEXUS_GOSUMDB")
 
@@ -21,16 +22,32 @@ class Settings:
     scenario_multi: str
     templates_dir: str
     data_dir: str
-    # company proxy: the Git sync and the docker CLI of a build; https and no_proxy also go, as BuildKit
-    # secrets, to the challenge build steps that mount them
-    upstream_http_proxy: str
-    upstream_https_proxy: str
-    upstream_no_proxy: str
     git_ssl_no_verify: str  # only the exact value "true" turns TLS checks off, in challenge builds
     nexus_env: dict[str, str]
     secrets_dir: str
     scenarios_dir: str
     network_dir: str
+
+    # company proxy, read from files of the secrets folder each time, so a new value needs no restart: the Git
+    # sync and the docker CLI of a build; https and no_proxy also go, as BuildKit secrets, to the challenge
+    # build steps that mount them
+    def _read_secret(self, name: str) -> str:
+        try:
+            return (Path(self.secrets_dir) / name).read_text().strip()
+        except FileNotFoundError:
+            return ""
+
+    @property
+    def upstream_http_proxy(self) -> str:
+        return self._read_secret("upstream_http_proxy")
+
+    @property
+    def upstream_https_proxy(self) -> str:
+        return self._read_secret("upstream_https_proxy")
+
+    @property
+    def upstream_no_proxy(self) -> str:
+        return self._read_secret("upstream_no_proxy")
 
     @property
     def proxy_env(self) -> dict[str, str]:
@@ -56,9 +73,6 @@ def get_settings() -> Settings:
         scenario_multi=e("SCENARIO_MULTI", "registry:5000/challsmith/scenarios/multi:v1"),
         templates_dir=e("TEMPLATES_DIR", "/app/templates"),
         data_dir=e("DATA_DIR", "/var/lib/challsmith"),
-        upstream_http_proxy=e("UPSTREAM_HTTP_PROXY", ""),
-        upstream_https_proxy=e("UPSTREAM_HTTPS_PROXY", ""),
-        upstream_no_proxy=e("UPSTREAM_NO_PROXY", ""),
         git_ssl_no_verify=e("UPSTREAM_GIT_SSL_NO_VERIFY", ""),
         nexus_env={k: os.environ[k] for k in NEXUS_VARS if os.environ.get(k)},
         secrets_dir=e("SECRETS_DIR", "/run/challsmith-secrets"),

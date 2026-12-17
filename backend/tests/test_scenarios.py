@@ -64,10 +64,10 @@ class FakeRegistry:
 
 
 @pytest.fixture
-def settings(monkeypatch):
+def settings(monkeypatch, proxy_files):
     s = scenario_service.get_settings()
-    s = dataclasses.replace(s, scenarios_dir="/app/scenarios", upstream_http_proxy="http://proxy:3128",
-                            nexus_env={"NEXUS_GOPROXY": "http://nexus/go", "NEXUS_GOSUMDB": "off", "NEXUS_PYPI_URL": "http://nexus/pypi"})
+    s = proxy_files(dataclasses.replace(s, scenarios_dir="/app/scenarios"), upstream_http_proxy="http://proxy:3128")
+    s = dataclasses.replace(s, nexus_env={"NEXUS_GOPROXY": "http://nexus/go", "NEXUS_GOSUMDB": "off", "NEXUS_PYPI_URL": "http://nexus/pypi"})
     monkeypatch.setattr(scenario_service, "get_settings", lambda: s)
     return s
 

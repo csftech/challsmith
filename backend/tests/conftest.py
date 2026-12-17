@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -30,3 +32,15 @@ def client():
     deps.get_ctfd_client.cache_clear()  # never share a cached real client between tests
     yield TestClient(app)
     deps.get_ctfd_client.cache_clear()
+
+
+@pytest.fixture
+def proxy_files(tmp_path):
+    """Writes upstream_* proxy values as files of the secrets folder; returns the settings pointing at it."""
+
+    def apply(settings, **values):
+        for name, value in values.items():
+            (tmp_path / name).write_text(value)
+        return dataclasses.replace(settings, secrets_dir=str(tmp_path))
+
+    return apply

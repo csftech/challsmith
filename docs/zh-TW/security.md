@@ -114,7 +114,7 @@ Ubuntu 預設就啟用 AppArmor，Alpine 的核心雖然有 AppArmor，卻沒有
 
 在 Alpine 上，`release.sh` 會在所有題目都發佈成功後執行清理，`finalize.sh` 再執行一次，接著清掉交付的 VM 不該留下的東西（見[在 Alpine 上發佈](release.md#在-alpine-上發佈)）：
 
-- `challsmith.env`、`/etc/conf.d/docker`、api container 裡的 proxy 和 Nexus 設定，以及 `setup-alpine` 寫下的 `/etc/profile.d/proxy.sh`，因為交付的 VM 連不到它們，proxy 的網址也可能含有帳密。`/etc/apk/repositories` 裡以 `NEXUS_APK_URL` 開頭的來源，會改回 Alpine 官方的 CDN。
+- `challsmith.env`、`/etc/conf.d/docker`、`/etc/challsmith/secrets` 裡的 `upstream_*` proxy 檔案、api container 裡的 proxy 和 Nexus 設定，以及 `setup-alpine` 寫下的 `/etc/profile.d/proxy.sh`，因為交付的 VM 連不到它們，proxy 的網址也可能含有帳密。`/etc/apk/repositories` 裡以 `NEXUS_APK_URL` 開頭的來源，會改回 Alpine 官方的 CDN。
 - 執行 `install.sh` 的資料夾，以及 root 的 shell history。
 - 已刪除的檔案留在磁碟上的內容，zerofree 會把根目錄沒有使用的區塊寫成零。
 

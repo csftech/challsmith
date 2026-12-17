@@ -94,6 +94,10 @@ if [ -f "$SRC/nexus.credentials" ]; then
   rm -f "$SRC/nexus.credentials"
   printf '%s\n' "Nexus credentials are now stored only in $CREDS (the repository copy was deleted)."
 fi
+# the api reads the company proxy from these files; a login in the URL stays on the host
+write_secret /etc/challsmith/secrets/upstream_http_proxy "$HTTP_PROXY"
+write_secret /etc/challsmith/secrets/upstream_https_proxy "$HTTPS_PROXY"
+write_secret /etc/challsmith/secrets/upstream_no_proxy "$NO_PROXY"
 
 # 6. copy repo
 install -d -o "$OWNER" -g "$OWNER" -m 750 "$DEST"
@@ -135,6 +139,8 @@ else
   python3 "$NEXUS_UTIL" "$BUILD_SECRETS" || rc=$?
 fi
 [ "$rc" -eq 0 ] || { echo "Cannot generate the Nexus build secrets (see above), aborting." >&2; exit 1; }
+write_secret "$BUILD_SECRETS/clone_https_proxy" "$HTTPS_PROXY"
+write_secret "$BUILD_SECRETS/clone_no_proxy" "$NO_PROXY"
 chown "$OWNER:$OWNER" "$BUILD_SECRETS"/*
 NEXUS_SECRETS_DIR="$BUILD_SECRETS"
 dc up -d --build

@@ -109,7 +109,7 @@ The docker client that starts an image build (compose during the install, the we
 The build's `RUN` steps are not given the proxy settings by default.
 Only the steps that mount the proxy secrets below are given them.
 
-Beyond that the proxy is used only for the `git clone` of the CTFd plugin (`CLONE_*` build args, `GIT_SSL_NO_VERIFY`), the web app's Git sync (`UPSTREAM_*`) and, through the secrets below, challenge builds.
+Beyond that the proxy is used only for the `git clone` of the CTFd plugin (through the `clone_https_proxy` and `clone_no_proxy` build secrets, plus `GIT_SSL_NO_VERIFY`), the web app's Git sync and, through the secrets below, challenge builds. The web app reads its proxy from the files `upstream_http_proxy`, `upstream_https_proxy` and `upstream_no_proxy` in `/etc/challsmith/secrets` (directory `0700`, files `0600`, owner root), which `install.sh` writes from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` in `challsmith.env`.
 
 Every challenge publish passes three BuildKit secrets to each service build: `https_proxy` (`HTTPS_PROXY`), `no_proxy` (`NO_PROXY`) and `git_ssl_no_verify` (`true` only when `GIT_SSL_NO_VERIFY` is exactly `true`, otherwise empty). They are empty files when no proxy is set. A proxy URL that carries a login is never given to builds, so `https_proxy` is then empty and the publish log says so. Only a build step that mounts them is given the proxy settings, but nothing on the build network stops a step from using a proxy whose address it knows. The `nginx-php-mongo` template mounts them in its composer step only, to reach GitHub. Scenario builds and the installer do not get them. To use them in your own Dockerfile, see [Using the company proxy in your own Dockerfile](authoring.md#using-the-company-proxy-in-your-own-dockerfile).
 
@@ -118,7 +118,7 @@ They come from Nexus when it is configured (see [Nexus package sources](#nexus-p
 
 | Key | Purpose |
 |---|---|
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release download of the Pulumi plugin, the Burp Suite download, the `git clone` of the CTFd plugin, the web app's Git sync and the proxy secrets of challenge builds. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | apt, the Docker daemon (image pulls), the docker client of image builds (registry tokens), the GitHub release download of the Pulumi plugin, the Burp Suite download, the `git clone` of the CTFd plugin (`HTTPS_PROXY` and `NO_PROXY` only), the web app's Git sync and the proxy secrets of challenge builds. `localhost`, `127.0.0.1` and `registry` are always added to `NO_PROXY`. |
 
 The proxy is never passed to the stack's service containers or to challenge containers (compose sets every proxy variable to empty, and the scenarios set them to empty in challenge containers with `NO_PROXY` and `no_proxy` set to `*`, because some clients, such as mongosh, treat an empty `ALL_PROXY` as a proxy), so challenge containers are never given the proxy settings. Challenge containers can only reach 192.168.0.0/16 (see [The instance firewall](security.md#the-instance-firewall)), so they cannot connect to the company proxy, which sits in another private range. `install.sh` warns (host name only) when the host of `HTTP_PROXY`, `HTTPS_PROXY` or a `NEXUS_*` URL resolves inside 192.168.0.0/16, because instances could reach it.
 
@@ -163,7 +163,7 @@ Docker Hub images are still pulled through the proxy, but the packages that imag
 - `sudo ./install.sh` moves the file to `/etc/challsmith/secrets/nexus.credentials` (directory `0700`, file `0600`, owner root). The copy in the repository is deleted, and nothing goes to `/opt/challsmith`. Without a new file in the repository, the stored one stays.
 - `GIT_SSL_NO_VERIFY=true` makes the `git clone` of the CTFd plugin and the download of the Pulumi plugin skip the TLS check, for a proxy with its own certificate. It also sets the `git_ssl_no_verify` secret of challenge builds, and only the exact value `true` counts.
 - A plain-http Nexus works for apk, pip and npm (over http the login travels unencrypted on the company network). Go never gets the login, so the Go proxy and checksum repositories in Nexus need anonymous read. A Nexus whose certificate comes from an internal CA is not supported yet.
-- The company proxy now serves only image pulls (the daemon, and the docker client of a build for registry tokens) and that `git clone` of the CTFd plugin, plus the web app's own Git sync (the `UPSTREAM_*` variables). The `RUN` steps of challenge builds get it only through the proxy secrets that a step mounts (see [The proxy](#the-proxy)).
+- The company proxy now serves only image pulls (the daemon, and the docker client of a build for registry tokens) and that `git clone` of the CTFd plugin, plus the web app's own Git sync (the proxy files in `/etc/challsmith/secrets`). The `RUN` steps of challenge builds get it only through the proxy secrets that a step mounts (see [The proxy](#the-proxy)).
 
 Docker Engine 27 or newer is required (`install.sh` checks it, and checks for `docker buildx`), because the builds pass the login as BuildKit secrets.
 
