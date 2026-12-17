@@ -56,7 +56,7 @@ The source is a Git repository or a backup archive from the web app (see [Git an
 - A challenge that differs between the database and the source takes the source's version.
 - When the source has an invalid challenge, nothing changes, and the invalid challenges are listed with the reason. A source without any challenge is an error.
 
-Then every challenge is published, one build after another, which can take a while. The pre-export cleanup runs only once all of them are published (see [What it deletes](#what-it-deletes)). After a failed publish, the images built so far stay, so fix that challenge and run `release.sh` again. The cleanup also deletes the Nexus login: to run `release.sh` again with a Nexus that needs a login, put `nexus.credentials` back next to `challsmith.env` and run `./install.sh` first (see [Nexus package sources](install.md#nexus-package-sources)).
+Then every challenge is published, one build after another, which can take a while. The pre-export cleanup runs only once all of them are published (see [What it deletes](#what-it-deletes)). After a failed publish, the images built so far stay, so fix that challenge in the source and run `release.sh` again. Once every challenge is published and the cleanup has run, the stored Nexus login is deleted: to run `release.sh` again after that with a Nexus that needs a login, put `nexus.credentials` back next to `challsmith.env` and run `./install.sh` first (see [Nexus package sources](install.md#nexus-package-sources)).
 
 `release.sh` runs only on Alpine. On Ubuntu Desktop, publish from the web app.
 
