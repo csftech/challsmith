@@ -24,7 +24,6 @@ APK_PACKAGES='docker docker-cli-compose docker-cli-buildx nftables python3 curl 
 # the files of the AppArmor step, which the tests replace with their own
 APPARMOR_ENABLED_FILE=/sys/module/apparmor/parameters/enabled # holds Y once the running kernel has AppArmor on
 LSM_FILE=/sys/kernel/security/lsm                             # the running security modules
-APPARMOR_PROFILES_DIR=/etc/apparmor.d                         # the folder the apparmor service loads profiles from
 GRUB_DEFAULTS=/etc/default/grub
 GRUB_CFG=/boot/grub/grub.cfg
 
@@ -309,18 +308,16 @@ os_extras() {
   fi
 }
 
-# AppArmor, which Alpine's kernel has but does not turn on: the package with its profiles folder, its service, which
-# loads the profiles at boot, and, unless AppArmor is on already, apparmor in the kernel's lsm= parameter through GRUB,
-# all in effect from the next boot. Without GRUB, the parameter to add by hand is printed. install.sh runs this in an ||
-# list, where set -e does not apply.
+# AppArmor, which Alpine's kernel has but does not turn on: the package, its service, which loads the profiles at boot,
+# and, unless AppArmor is on already, apparmor in the kernel's lsm= parameter through GRUB, all in effect from the next
+# boot. Without GRUB, the parameter to add by hand is printed. install.sh runs this in an || list, where set -e does
+# not apply.
 os_last_step() {
   local modules lsm
   if ! apk add apparmor; then
     printf '%s\n' "Installing apparmor failed (see above): fix the cause and rerun $ROOT_HINT." >&2
     return 1
   fi
-  # the package leaves it out, and without it the service reports an installation problem at boot and at shutdown
-  mkdir -p "$APPARMOR_PROFILES_DIR" || return 1
   if ! rc-update add apparmor boot; then
     printf '%s\n' "Adding the apparmor service to the boot runlevel failed (see above): fix the cause and rerun $ROOT_HINT." >&2
     return 1
