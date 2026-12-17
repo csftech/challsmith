@@ -147,7 +147,7 @@ as_owner() {
 # NEXUS_SECRETS_DIR is set only for the build (see infra/compose.yaml). The lowercase proxy reaches compose itself, not
 # the containers: BuildKit asks the client for registry tokens (Docker Hub's anonymous one too), and the daemon proxy
 # does not cover that. Compose and buildx read NO_PROXY before no_proxy, so the uppercase variables of challsmith.env
-# stay out also where root runs compose itself, without sudo (Alpine).
+# stay out also where root runs compose itself (Alpine).
 dc_in() {
   (
     unset HTTP_PROXY HTTPS_PROXY NO_PROXY
@@ -156,7 +156,7 @@ dc_in() {
   )
 }
 
-# dc <compose arguments...>: dc_in with stdin from /dev/null. `compose exec` reads stdin, and under sudo in a pipeline
+# dc <compose arguments...>: dc_in with stdin from /dev/null. `compose exec` reads stdin, and in a pipeline
 # (`dc exec ... | awk`) reading the terminal from a background process group gets it stopped by SIGTTIN, which hung
 # installs run from a terminal.
 dc() {
