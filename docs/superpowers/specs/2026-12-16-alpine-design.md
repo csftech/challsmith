@@ -114,12 +114,12 @@ Summary
 只在 Alpine 上執行，要先輸入確認字，接著依序：
 
 1. 再執行一次清理。發佈之後如果用 Kali 測試過，測試帳號與 instance 會被清掉。
-2. 清掉安裝程式寫下的 proxy 與 Nexus 設定，也就是 `/opt/challsmith/challsmith.env` 裡的值與 Docker 的 proxy 設定，再重新建立 api container，讓它的環境變數不再帶這些值。`/etc/apk/repositories` 裡指向 `NEXUS_APK_URL` 的來源改回 Alpine 官方的 CDN。
+2. 清掉安裝程式寫下的 proxy 與 Nexus 設定，也就是 `/opt/challsmith/challsmith.env` 裡的值與 Docker 的 proxy 設定，再重新建立 api container，讓它的環境變數不再帶這些值。`/etc/apk/repositories` 裡指向 `NEXUS_APK_URL` 的來源改回 Alpine 官方的 CDN。setup-alpine 回答 proxy 時寫下的 `/etc/profile.d/proxy.sh` 也一併刪除，它含 proxy 的帳密。
 3. 刪除原本的安裝資料夾，路徑由 `install.sh` 記下，也刪除 root 的 shell history，避免在 console 打過的 token 跟著 VM 出去。
 4. 打開禁止連外的防火牆。
 5. 停止 Docker 與其他服務，把根目錄的檔案系統改成唯讀，執行 zerofree，然後關機。
 
-zerofree 只能處理 ext2、ext3 與 ext4，Alpine 預設的根目錄是 ext4（使用 LVM 時也是），根目錄不是這幾種時，finalize 在做任何事之前就拒絕。
+zerofree 只能處理 ext2、ext3 與 ext4，Alpine 預設的根目錄是 ext4（使用 LVM 時也是），根目錄不是這幾種時，finalize 在做任何事之前就拒絕。AppArmor 沒有啟用時也一樣拒絕，交付的 VM 一定有 AppArmor。
 
 每一步重跑都不會出錯，所以中途失敗時修正原因再執行一次即可。根目錄改不成唯讀時，說明原因並停止，重新開機就會恢復服務。
 
