@@ -24,6 +24,7 @@ APK_PACKAGES='docker docker-cli-compose docker-cli-buildx nftables python3 curl 
 # the files of the AppArmor step, which the tests replace with their own
 APPARMOR_ENABLED_FILE=/sys/module/apparmor/parameters/enabled # holds Y once the running kernel has AppArmor on
 LSM_FILE=/sys/kernel/security/lsm                             # the running security modules
+APPARMOR_PROFILES_DIR=/etc/apparmor.d                         # the folder the apparmor service loads profiles from
 GRUB_DEFAULTS=/etc/default/grub
 GRUB_CFG=/boot/grub/grub.cfg
 
@@ -124,6 +125,7 @@ lsm_with_apparmor() {
 # its value. The new file is written next to the old one and then renamed, so the boot settings are never half written.
 grub_add_apparmor() {
   local lsm temp
+  # the last grep has -v, since one line that sets it in another form, comments aside, is enough to stop
   if grep 'GRUB_CMDLINE_LINUX_DEFAULT=' "$1" | grep -v '^[[:space:]]*#' \
     | grep -qv '^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*"$'; then
     printf '%s\n' "Cannot change $1: only lines of the form GRUB_CMDLINE_LINUX_DEFAULT=\"...\" can be changed." >&2
@@ -147,6 +149,7 @@ grub_add_apparmor() {
       if (last == 0) {
         n++
         words[n] = ENVIRON["LSM"]
+      # commas around both, so that a module whose name only contains apparmor does not count
       } else if (index("," substr(words[last], 5) ",", ",apparmor,") == 0) {
         words[last] = words[last] ",apparmor"
       } else {
@@ -306,18 +309,26 @@ os_extras() {
   fi
 }
 
-# AppArmor, which Alpine's kernel has but does not turn on: the package, its service, which loads the profiles at boot,
-# and apparmor in the kernel's lsm= parameter through GRUB, all in effect from the next boot. Without GRUB, the parameter
-# to add by hand is printed. install.sh runs this in an || list, where set -e does not apply.
+# AppArmor, which Alpine's kernel has but does not turn on: the package with its profiles folder, its service, which
+# loads the profiles at boot, and, unless AppArmor is on already, apparmor in the kernel's lsm= parameter through GRUB,
+# all in effect from the next boot. Without GRUB, the parameter to add by hand is printed. install.sh runs this in an ||
+# list, where set -e does not apply.
 os_last_step() {
-  local modules lsm result
+  local modules lsm
   if ! apk add apparmor; then
     printf '%s\n' "Installing apparmor failed (see above): fix the cause and rerun $ROOT_HINT." >&2
     return 1
   fi
+  # the package leaves it out, and without it the service reports an installation problem at boot and at shutdown
+  mkdir -p "$APPARMOR_PROFILES_DIR" || return 1
   if ! rc-update add apparmor boot; then
     printf '%s\n' "Adding the apparmor service to the boot runlevel failed (see above): fix the cause and rerun $ROOT_HINT." >&2
     return 1
+  fi
+  # on already, as after the fix by hand that the messages below ask for: the boot settings need nothing, whatever form
+  # they have
+  if apparmor_enabled; then
+    return 0
   fi
   modules="$(cat "$LSM_FILE")"
   if [ -z "$modules" ]; then
@@ -329,16 +340,14 @@ os_last_step() {
     printf '%s\n' "This system does not boot with GRUB (no grub-mkconfig or $GRUB_CFG), so AppArmor is not turned on: add $lsm to the kernel parameters of its boot loader, then reboot." >&2
     return 1
   fi
-  if ! result="$(grub_add_apparmor "$GRUB_DEFAULTS" "$modules")"; then
+  if ! grub_add_apparmor "$GRUB_DEFAULTS" "$modules" >/dev/null; then
     printf '%s\n' "AppArmor is not turned on: add $lsm to GRUB_CMDLINE_LINUX_DEFAULT in $GRUB_DEFAULTS, run grub-mkconfig -o $GRUB_CFG, then reboot." >&2
     return 1
   fi
   # until AppArmor runs, every run writes GRUB's configuration again: a run after a failed grub-mkconfig completes it
-  if [ "$result" = changed ] || ! apparmor_enabled; then
-    if ! grub-mkconfig -o "$GRUB_CFG"; then
-      printf '%s\n' "grub-mkconfig failed (see above), so AppArmor is not turned on: fix the cause, run grub-mkconfig -o $GRUB_CFG, then reboot." >&2
-      return 1
-    fi
+  if ! grub-mkconfig -o "$GRUB_CFG"; then
+    printf '%s\n' "grub-mkconfig failed (see above), so AppArmor is not turned on: fix the cause, run grub-mkconfig -o $GRUB_CFG, then reboot." >&2
+    return 1
   fi
 }
 

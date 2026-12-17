@@ -133,6 +133,7 @@ done
 LSM_FILE="$work/lsm"
 GRUB_DEFAULTS="$work/defaults"
 GRUB_CFG="$work/boot-grub.cfg"
+APPARMOR_PROFILES_DIR="$work/apparmor.d"
 printf '%s' "$running" > "$LSM_FILE"
 : > "$GRUB_CFG"
 
@@ -149,6 +150,10 @@ last_step() { # runs os_last_step with the fake commands; sets $code, $calls and
   mkconfig="$(grep -c '^grub-mkconfig ' "$work/calls")"
 }
 
+folder_exists() { # prints whether the folder $1 exists
+  if [ -d "$1" ]; then echo yes; else echo no; fi
+}
+
 echo N > "$APPARMOR_ENABLED_FILE"
 printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT="quiet"' > "$GRUB_DEFAULTS"
 last_step
@@ -156,21 +161,34 @@ check "os_last_step: exit code" 0 "$code"
 check "os_last_step: the package, its service, then GRUB's configuration" "apk add apparmor
 rc-update add apparmor boot
 grub-mkconfig -o $GRUB_CFG" "$calls"
+check "os_last_step: the profiles folder, which the package leaves out" yes "$(folder_exists "$APPARMOR_PROFILES_DIR")"
 
 # the settings file has apparmor now, as after a run whose grub-mkconfig failed
 last_step
 check "os_last_step again before the reboot: grub-mkconfig runs again" 1 "$mkconfig"
 
+# AppArmor on already, as after the fix by hand that a message of this step asks for: the boot settings stay as they are
 echo Y > "$APPARMOR_ENABLED_FILE"
-last_step
-check "os_last_step with AppArmor running and nothing to change: no grub-mkconfig" 0 "$mkconfig"
-
+rmdir "$APPARMOR_PROFILES_DIR"
 printf '%s\n' 'GRUB_CMDLINE_LINUX_DEFAULT="quiet"' > "$GRUB_DEFAULTS"
+cp "$GRUB_DEFAULTS" "$work/defaults-before"
 last_step
-check "os_last_step with AppArmor running and a changed file: grub-mkconfig runs" 1 "$mkconfig"
+check "os_last_step with AppArmor running: exit code" 0 "$code"
+check "os_last_step with AppArmor running: the package and its service only" "apk add apparmor
+rc-update add apparmor boot" "$calls"
+check "os_last_step with AppArmor running: GRUB's settings stay byte for byte" same \
+  "$(same_bytes "$work/defaults-before" "$GRUB_DEFAULTS")"
+check "os_last_step with AppArmor running: the profiles folder too" yes "$(folder_exists "$APPARMOR_PROFILES_DIR")"
+
+printf '%s\n' "GRUB_CMDLINE_LINUX_DEFAULT='quiet'" > "$GRUB_DEFAULTS"
+last_step
+check "os_last_step with AppArmor running and GRUB's settings in a form it cannot change: exit code" 0 "$code"
+
+rm "$GRUB_CFG"
+last_step
+check "os_last_step with AppArmor running, without GRUB: exit code" 0 "$code"
 
 echo N > "$APPARMOR_ENABLED_FILE"
-rm "$GRUB_CFG"
 last_step
 check "os_last_step without GRUB: exit code" 1 "$code"
 check "os_last_step without GRUB: no grub-mkconfig" 0 "$mkconfig"
