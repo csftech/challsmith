@@ -64,7 +64,7 @@ Docker 會把每個 instance 專屬的 `challenge-*` 網路與 compose 網路隔
 
 Alpine 上的 `challsmith-firewall` 還會載入 `inet challsmith_instance_host` 表（`/etc/challsmith/instance-host.nft`），所以不論 DHCP 給 VM 的是哪個位址，instance 都連不到 VM 本身的任何服務，但仍然連得到 192.168.0.0/16 裡的其他機器，reverse shell 要連到 Kali 這類機器。instance 經由 VM 的位址連對外的 port 也會被擋，不論是別的 instance 還是自己的 port，所以同一個 instance 裡請改用服務名稱互連，例如 `http://web`。
 
-外部 DNS 另外用第二個方法擋。Docker 內建的 DNS 會從主機送出往上游的查詢，防火牆看不到，所以每個 instance 容器的 Docker `dns` 都設成 `127.0.0.1`，並加上解析器選項 `timeout:1 attempts:1`。這樣外部名稱約一秒內就會查不到（不加選項的話，C 函式庫的解析器要等 5 秒），instance 內的服務名稱（例如 `db`）照常解析。
+外部 DNS 另外用第二個方法擋。Docker 內建的 DNS 會從主機送出往上游的查詢，防火牆看不到，所以每個 instance container 的 Docker `dns` 都設成 `127.0.0.1`，並加上解析器選項 `timeout:1 attempts:1`。這樣外部名稱約一秒內就會查不到（不加選項的話，C 函式庫的解析器要等 5 秒），instance 內的服務名稱（例如 `db`）照常解析。
 
 Docker 只在規則表已載入時才會啟動，因為 `docker.service` 的 drop-in 會先確認規則表存在，所以開機或 Docker 重新啟動之後，沒有規則就不會有 instance 在執行，重新載入規則也不會重新啟動 Docker。不過這項確認只在 Docker 啟動時進行，Docker 執行期間，`nft flush ruleset`、`nft delete table inet challsmith_instances`，或是用 Ubuntu 預設的 `/etc/nftables.conf`（開頭就是 `flush ruleset`）啟動或重新啟動 `nftables.service`，都會刪掉規則表，執行中的 instance 會一直不受限制，直到規則重新載入為止。清空整個規則集也會刪掉 Docker 自己的規則與 `ops` 防火牆，所以請不要以預設設定啟用或啟動 `nftables.service`。恢復規則的方法見 [Docker 起不來](troubleshooting.md#docker-起不來)。
 
@@ -106,7 +106,7 @@ Ubuntu 預設就啟用 AppArmor，Alpine 的核心雖然有 AppArmor，卻沒有
 
 ## 題目 build 使用公司 proxy
 
-發佈時，掛載 proxy secret 的題目 build 步驟會拿到公司 proxy 的設定，可以經由 proxy 連上外部網路（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。`GIT_SSL_NO_VERIFY=true` 時，這些步驟裡的 git 也會略過 TLS 檢查。這些 secret 只是把設定交給步驟，build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它。題目內容會從 web app 的管理員直接進到 build，也會經由 Git 同步與備份匯入，從控制這些來源的人進到 build。Git 同步與備份匯入也會改動 Dockerfile 與 `composer.json`，所以不是管理員寫的內容，也可能在 build 時使用 proxy。含帳密的 proxy 網址絕不會交給題目 build，`https_proxy` secret 會是空的，發佈記錄也會說明，所以沒有任何 build 讀得到帳密。build 拿到的 proxy 一律不含帳密，所以這類步驟能做的，就是經由它連上外部網路。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽。執行中的題目容器則照舊拿不到 proxy，也連不到它（見[題目 instance 的防火牆](#題目-instance-的防火牆)）。
+發佈時，掛載 proxy secret 的題目 build 步驟會拿到公司 proxy 的設定，可以經由 proxy 連上外部網路（見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)）。`GIT_SSL_NO_VERIFY=true` 時，這些步驟裡的 git 也會略過 TLS 檢查。這些 secret 只是把設定交給步驟，build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它。題目內容會從 web app 的管理員直接進到 build，也會經由 Git 同步與備份匯入，從控制這些來源的人進到 build。Git 同步與備份匯入也會改動 Dockerfile 與 `composer.json`，所以不是管理員寫的內容，也可能在 build 時使用 proxy。含帳密的 proxy 網址絕不會交給題目 build，`https_proxy` secret 會是空的，發佈記錄也會說明，所以沒有任何 build 讀得到帳密。build 拿到的 proxy 一律不含帳密，所以這類步驟能做的，就是經由它連上外部網路。其他輸出裡若出現 proxy 的密碼，發佈記錄仍會遮蔽。執行中的題目 container 則照舊拿不到 proxy，也連不到它（見[題目 instance 的防火牆](#題目-instance-的防火牆)）。
 
 ## 匯出 VM 之前
 

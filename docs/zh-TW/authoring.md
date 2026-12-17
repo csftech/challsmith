@@ -52,7 +52,7 @@
 
 - 內容只放在來源服務的 image，掛載的服務預設會在該路徑以唯讀方式看到。
 - 加上 `:rw` 就是讀寫，例如 `mount: php:/app:rw`。編輯頁的模式選單（`ro` 或 `rw`，預設 `ro`）效果相同。`:ro` 可以寫，會存成 `php:/app`，其他模式會被拒絕。
-- 只有多容器題目能用，一個服務只能掛一個來源，來源本身不能再掛載其他服務（不能串接）。
+- 只有多 container 題目能用，一個服務只能掛一個來源，來源本身不能再掛載其他服務（不能串接）。
 - 每個 instance 各有一份，刪除 instance 時會一併刪除。
 - 來源 image 在該路徑沒有內容時，掛載的資料夾一開始是空的。
 - 共用資料夾是在 build 時讓每個服務各拿一份，掛載則是在執行時共用同一個資料夾，兩者不同。
@@ -73,7 +73,7 @@
 - 來源服務一律以讀寫方式掛載。
 - 讀寫掛載需要重建過的 scenario image。`install.sh` 會重建，清理頁也有重建按鈕。舊的 scenario image 會忽略 `rw`，仍以唯讀方式掛載。
 
-### 等候容器 healthy
+### 等候 container healthy
 
 instance 啟動時，scenario 會在建立 container 之後、產生 instance 連結之前，透過 Docker 檢查每個 container 的健康狀態。單一 container 與多 container 的題目都適用。
 
@@ -101,7 +101,7 @@ instance 啟動時，scenario 會在建立 container 之後、產生 instance �
 
 第二個面板「題目預設值」設定之後從範本建立的題目會得到的值，包括 flag 開頭的 flag prefix（預設 `CTF`）、分數（預設 10）與分類（預設 `Lab`），`tcp` 範本也一樣。已經建立的題目維持原本的值，要在各題的編輯頁個別修改。沒有 `flag_prefix` 的 `challenge.yml` 一律視為 `CTF`，要保留舊的 flag，就在檔案裡加上 `flag_prefix: APS`。這只會影響經由 Git 或備份匯入的手寫檔案，challsmith 匯出的檔案一定有 `flag_prefix`。也可以先做一次 Git 匯出，challsmith 會把資料庫裡的 prefix（`APS`）寫進每個匯出的 `challenge.yml`。如果題目存著的 prefix 不符合新規則（英文字母、數字、`_` 與 `-`，長度 1 到 32 個字元），匯出仍然正常，但匯入時會被判定為無效，要先在編輯器修正 prefix。新人首頁寫了 flag 的格式，所以改了預設 prefix 時，也要修改 `infra/ctfd/index.md` 與 `infra/ctfd/index-alpine.md` 裡的 flag 格式（見 [CTFd 首頁](install.md#ctfd-首頁)）。
 
-「instance 啟動」面板可以設定「等候容器 healthy 的上限（秒）」，是 0 到 120 的整數，預設 30，0 代表不等候（見[等候容器 healthy](#等候容器-healthy)）。存檔後啟動的 instance 就會套用，不必重新發佈。題目重新發佈時，執行中 instance 的原地更新也會套用。
+「instance 啟動」面板可以設定「等候 container healthy 的上限（秒）」，是 0 到 120 的整數，預設 30，0 代表不等候（見[等候 container healthy](#等候-container-healthy)）。存檔後啟動的 instance 就會套用，不必重新發佈。題目重新發佈時，執行中 instance 的原地更新也會套用。
 
 ## 題目列表
 
@@ -144,7 +144,7 @@ instance 啟動時，scenario 會在建立 container 之後、產生 instance �
 - 網站只放在 php 的 image，nginx 在執行時以唯讀方式掛載 php 的 `/app`。
 - PHP 在執行時寫入的檔案（例如上傳的檔案）nginx 也能提供，但前提是 PHP 的使用者能寫入那個資料夾（見[掛載另一個服務的資料夾](#掛載另一個服務的資料夾)）。
 - php image 用 `docker-php-ext-install` 安裝 PHP extension。設定了 Nexus 時，它需要的 build 工具會從 Nexus 下載。用舊版範本建立的題目仍會從官方來源下載，把它的 php Dockerfile 的第一個 `RUN` 換成 `backend/templates/nginx-php-db/php/Dockerfile` 裡的寫法即可。
-- db 的 Dockerfile 帶有 `HEALTHCHECK`，所以 MariaDB 初始化完成，或達到等候上限時，才會出現 instance 連結（見[等候容器 healthy](#等候容器-healthy)）。用舊版範本建立的既有題目，在 db 的 Dockerfile 加上這一行並重新發佈後，就會有同樣的等候（`healthcheck.sh` 內建在官方 MariaDB image）：
+- db 的 Dockerfile 帶有 `HEALTHCHECK`，所以 MariaDB 初始化完成，或達到等候上限時，才會出現 instance 連結（見[等候 container healthy](#等候-container-healthy)）。用舊版範本建立的既有題目，在 db 的 Dockerfile 加上這一行並重新發佈後，就會有同樣的等候（`healthcheck.sh` 內建在官方 MariaDB image）：
 
   ```dockerfile
   HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --start-interval=1s --retries=3 CMD ["healthcheck.sh", "--connect", "--innodb_initialized"]
@@ -196,9 +196,9 @@ RUN --mount=type=secret,id=nexus_apk,env=NEXUS_APK,required=false,mode=0444 \
 
 檔案形式的掛載另外要保留 `mode=0444`，讓任何 `USER` 都讀得到（像 Go 範例那樣的 `env=` 掛載沒有 mode）。沒有掛入 secret 的步驟會連官方來源，在公司網路內會失敗。
 
-## 題目容器連得到的範圍
+## 題目 container 連得到的範圍
 
-題目容器沒有外網，也沒有外部 DNS，instance 內的服務名稱（例如 `db`）照常解析。需要下載的東西請放在 build 階段，build 不受限制。執行時需要外網的題目不支援。
+題目 container 沒有外網，也沒有外部 DNS，instance 內的服務名稱（例如 `db`）照常解析。需要下載的東西請放在 build 階段，build 不受限制。執行時需要外網的題目不支援。
 
 reverse shell 要連到 VM 在 NAT 網段的位址（`ip addr` 看得到的 192.168.x.y），或學員電腦在這個網段的位址。bridge 閘道位址（`172.x.0.1`）會被擋。學員在 VM 上用 `nc -lvnp 4444` 這類指令監聽，就接得到 shell。規則見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)。
 

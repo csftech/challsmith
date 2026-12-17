@@ -6,7 +6,7 @@
     sudo python3 instance-diag.py 225      用 CTFd 題目 ID 225 做自我測試
 
 依序做四件事：
-  1. 檢查 CTFd、chall-manager 容器、代理伺服器設定與系統資源
+  1. 檢查 CTFd、chall-manager container、代理伺服器設定與系統資源
   2. 分析最近一天的 instance 啟動記錄
   3. 用臨時帳號實際啟動一個 instance 再刪掉（自我測試，臨時帳號事後也會刪除）
   4. 請你在瀏覽器按一次啟動，從伺服器這一端看那一次發生了什麼
@@ -318,15 +318,15 @@ def user_name(admin, user_id):
 # ---------- 1. containers, settings, resources ----------
 
 def check_containers():
-    section("1. 容器、設定與系統資源")
+    section("1. container、設定與系統資源")
     running = True
     for container, label in ((CTFD_CONTAINER, "CTFd"), (CM_CONTAINER, "chall-manager")):
         state = inspect(container, "{{.State.Status}}|{{.Config.Image}}")
         if state is None:
-            bad("E1", f"找不到 {label} 容器（{container}）")
+            bad("E1", f"找不到 {label} container（{container}）")
             running = False
         elif not state.startswith("running|"):
-            bad("E1", f"{label} 容器沒有在執行（狀態 {state.split('|')[0]}）")
+            bad("E1", f"{label} container 沒有在執行（狀態 {state.split('|')[0]}）")
             running = False
         else:
             good(f"{label} 在執行（{state.split('|')[1]}）")
@@ -362,20 +362,20 @@ def teams_mode(admin):
 def check_settings(admin):
     try:
         with open(WAIT_FILE, encoding="ascii") as f:
-            note(f"等候容器 healthy 的上限：{f.read().strip()} 秒")
+            note(f"等候 container healthy 的上限：{f.read().strip()} 秒")
     except (OSError, ValueError):
-        note("等候容器 healthy 的上限：沒有設定，使用預設 30 秒")
+        note("等候 container healthy 的上限：沒有設定，使用預設 30 秒")
 
     ctfd_env = container_env(CTFD_CONTAINER)
     no_proxy = ctfd_env.get("NO_PROXY", "") + "," + ctfd_env.get("no_proxy", "")
     if any(ctfd_env.get(k) for k in PROXY_KEYS) and "chall-manager" not in no_proxy:
-        bad("P1", "CTFd 容器設了代理伺服器，CTFd 呼叫 chall-manager 會繞去代理")
+        bad("P1", "CTFd container 設了代理伺服器，CTFd 呼叫 chall-manager 會繞去代理")
     else:
-        good("CTFd 容器沒有走代理伺服器")
+        good("CTFd container 沒有走代理伺服器")
     if any(container_env(CM_CONTAINER).get(k) for k in PROXY_KEYS):
-        bad("P2", "chall-manager 容器設了代理伺服器（照設計不該有）")
+        bad("P2", "chall-manager container 設了代理伺服器（照設計不該有）")
     else:
-        good("chall-manager 容器沒有代理伺服器設定")
+        good("chall-manager container 沒有代理伺服器設定")
     if ctfd_env.get("WORKER_CLASS", "gevent") == "sync":
         bad("K2", "CTFd 用 sync worker，比較久的啟動要求會被中斷")
 
@@ -418,7 +418,7 @@ def check_history(admin, teams):
     section("2. 最近一天的啟動記錄")
     started = docker_time(inspect(CTFD_CONTAINER, "{{.State.StartedAt}}") or "")
     if started:
-        note(f"記錄從 {clock(started)} 開始（CTFd 容器重建或重開機前的記錄已經沒有了）")
+        note(f"記錄從 {clock(started)} 開始（CTFd container 重建或重開機前的記錄已經沒有了）")
     starts = instance_starts("24h")
     created = [s for s in starts if s[1] == "OK"]
     already = [s for s in starts if s[1] == "AlreadyExists"]
