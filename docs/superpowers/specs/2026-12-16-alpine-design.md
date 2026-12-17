@@ -147,7 +147,7 @@ Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`�
 
 ## 設計時做的決定
 
-1. api 與出題資料庫留在交付的 VM，因為開機重設要用 api。題目的原始檔也留著：flag 本來就在 CTFd 的資料庫、題目程式本來就在 instance 的 image 裡，拿到 OVA 的人可以取得 root，刪掉出題資料庫幫助不大。
+1. api 與出題資料庫留在交付的 VM，因為開機重設要用 api。題目的原始檔也留著：flag 本來就在 CTFd 的資料庫、題目程式本來就在 instance 的 image 裡，拿到 OVA 的人可以取得 root，刪掉出題資料庫幫助不大；flag 也有每個 instance 不同的動態後綴，被拿走也還可以接受。
 2. Alpine 加裝 python3 與 curl 給共用的安裝步驟使用，安裝之後保留。
 3. `release.sh` 與 `finalize.sh` 分開，在不可逆的收尾之前，可以先用 Kali 確認 CTFd。
 4. 來源有不合格的題目時不發佈，有題目發佈失敗時不清理。
