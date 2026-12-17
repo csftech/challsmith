@@ -115,7 +115,7 @@ Summary
 
 1. 再執行一次清理。發佈之後如果用 Kali 測試過，測試帳號與 instance 會被清掉。
 2. 清掉安裝程式寫下的 proxy 與 Nexus 設定，也就是 `/opt/challsmith/challsmith.env` 裡的值與 Docker 的 proxy 設定，再重新建立 api container，讓它的環境變數不再帶這些值。`/etc/apk/repositories` 裡指向 `NEXUS_APK_URL` 的來源改回 Alpine 官方的 CDN。
-3. 刪除原本的安裝資料夾，路徑由 `install.sh` 記下。
+3. 刪除原本的安裝資料夾，路徑由 `install.sh` 記下，也刪除 root 的 shell history，避免在 console 打過的 token 跟著 VM 出去。
 4. 打開禁止連外的防火牆。
 5. 停止 Docker 與其他服務，把根目錄的檔案系統改成唯讀，執行 zerofree，然後關機。
 
@@ -147,7 +147,7 @@ Alpine 的開機服務做三件事：偵測 VM 的位址（沿用 `host-ip.sh`�
 
 ## 設計時做的決定
 
-1. api 與出題資料庫留在交付的 VM，因為開機重設要用 api。題目的原始檔要不要從交付的 VM 移除，放到驗收後的機敏資訊討論。
+1. api 與出題資料庫留在交付的 VM，因為開機重設要用 api。題目的原始檔也留著：flag 本來就在 CTFd 的資料庫、題目程式本來就在 instance 的 image 裡，拿到 OVA 的人可以取得 root，刪掉出題資料庫幫助不大。
 2. Alpine 加裝 python3 與 curl 給共用的安裝步驟使用，安裝之後保留。
 3. `release.sh` 與 `finalize.sh` 分開，在不可逆的收尾之前，可以先用 Kali 確認 CTFd。
 4. 來源有不合格的題目時不發佈，有題目發佈失敗時不清理。
