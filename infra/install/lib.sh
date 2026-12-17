@@ -143,9 +143,9 @@ as_owner() {
 # dc_in <compose arguments...>: docker compose for the installed stack, as $OWNER, reading this shell's stdin.
 # sudo resets the environment, so NEXUS_SECRETS_DIR goes through env; it is set only for the build (see
 # infra/compose.yaml). The lowercase proxy reaches compose itself, not the containers: BuildKit asks the client for
-# registry tokens (Docker Hub's anonymous one too), and the daemon proxy does not cover that. Uppercase would change
-# compose's ${NO_PROXY}, and compose and buildx read NO_PROXY before no_proxy, so the uppercase variables of
-# challsmith.env stay out also where root runs compose itself, without sudo (Alpine).
+# registry tokens (Docker Hub's anonymous one too), and the daemon proxy does not cover that. Compose and buildx read
+# NO_PROXY before no_proxy, so the uppercase variables of challsmith.env stay out also where root runs compose itself,
+# without sudo (Alpine).
 dc_in() {
   (
     unset HTTP_PROXY HTTPS_PROXY NO_PROXY
