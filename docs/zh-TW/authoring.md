@@ -143,7 +143,7 @@ instance 啟動時，scenario 會在建立 container 之後、產生 instance �
 - nginx 會原樣提供 `shared/app/` 底下所有不以 `.php` 結尾的檔案，包含 `.git/`、`.env` 這類以點開頭的檔案，所以上傳前請先移除不想讓新人看到的內容。
 - 網站只放在 php 的 image，nginx 在執行時以唯讀方式掛載 php 的 `/app`。
 - PHP 在執行時寫入的檔案（例如上傳的檔案）nginx 也能提供，但前提是 PHP 的使用者能寫入那個資料夾（見[掛載另一個服務的資料夾](#掛載另一個服務的資料夾)）。
-- php image 用 `docker-php-ext-install` 安裝 PHP 擴充。設定了 Nexus 時，它需要的 build 工具會從 Nexus 下載。用舊版範本建立的題目仍會從官方來源下載，把它的 php Dockerfile 的第一個 `RUN` 換成新範本的寫法即可。
+- php image 用 `docker-php-ext-install` 安裝 PHP extension。設定了 Nexus 時，它需要的 build 工具會從 Nexus 下載。用舊版範本建立的題目仍會從官方來源下載，把它的 php Dockerfile 的第一個 `RUN` 換成 `backend/templates/nginx-php-db/php/Dockerfile` 裡的寫法即可。
 - db 的 Dockerfile 帶有 `HEALTHCHECK`，所以 MariaDB 初始化完成，或達到等候上限時，才會出現 instance 連結（見[等候容器 healthy](#等候容器-healthy)）。用舊版範本建立的既有題目，在 db 的 Dockerfile 加上這一行並重新發佈後，就會有同樣的等候（`healthcheck.sh` 內建在官方 MariaDB image）：
 
   ```dockerfile
@@ -174,7 +174,8 @@ secret 只在對應的 `RUN` 執行期間存在，帳密不會進入 layer、`do
 # pip
 RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
     PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements.txt
-# npm：tmpfs 讓 npm 的快取與 log 不留在 image 裡
+# npm：tmpfs 讓 npm 的 cache 與 log 不留在 image 裡。每個執行 npm 的 RUN（npm ci、npm run build）
+# 都要加上，用舊版 node-nextjs 範本建立的題目也一樣。
 RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
     --mount=type=tmpfs,target=/root/.npm \
     NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
