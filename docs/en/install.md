@@ -109,7 +109,7 @@ The docker client that starts an image build (compose during the install, the we
 The build's `RUN` steps are not given the proxy settings by default.
 Only the steps that mount the proxy secrets below are given them.
 
-Beyond that the proxy is used only for the `git clone` of the CTFd plugin (`CLONE_*` build args, `GIT_SSL_NO_VERIFY`), the web app's Git sync (`UPSTREAM_*`) and, through the secrets below, challenge builds.
+Beyond that the proxy is used only for the `git clone` of the CTFd plugin (through the `clone_https_proxy` and `clone_no_proxy` build secrets, plus `GIT_SSL_NO_VERIFY`), the web app's Git sync (`UPSTREAM_*`) and, through the secrets below, challenge builds.
 
 Every challenge publish passes three BuildKit secrets to each service build: `https_proxy` (`HTTPS_PROXY`), `no_proxy` (`NO_PROXY`) and `git_ssl_no_verify` (`true` only when `GIT_SSL_NO_VERIFY` is exactly `true`, otherwise empty). They are empty files when no proxy is set. A proxy URL that carries a login is never given to builds, so `https_proxy` is then empty and the publish log says so. Only a build step that mounts them is given the proxy settings, but nothing on the build network stops a step from using a proxy whose address it knows. The `nginx-php-mongo` template mounts them in its composer step only, to reach GitHub. Scenario builds and the installer do not get them. To use them in your own Dockerfile, see [Using the company proxy in your own Dockerfile](authoring.md#using-the-company-proxy-in-your-own-dockerfile).
 

@@ -105,7 +105,7 @@ Alpine 上的安裝程式只為學員準備 CTFd，不裝 web app、Burp Suite �
 啟動 image build 的 docker client（安裝時的 compose、發佈題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟預設則拿不到 proxy 的設定。
 只有掛載下列 proxy secret 的步驟才會拿到這些設定。
 
-除此之外，proxy 只用於 CTFd plugin 的 `git clone`（`CLONE_*` build 參數與 `GIT_SSL_NO_VERIFY`）、web app 的 Git 同步（`UPSTREAM_*`），以及透過下列 secret 提供給題目的 build。
+除此之外，proxy 只用於 CTFd plugin 的 `git clone`（透過 `clone_https_proxy` 與 `clone_no_proxy` 這兩個 build secret，以及 `GIT_SSL_NO_VERIFY`）、web app 的 Git 同步（`UPSTREAM_*`），以及透過下列 secret 提供給題目的 build。
 
 發佈題目時，每個服務的 build 都會收到三個 BuildKit secret：`https_proxy`（`HTTPS_PROXY`）、`no_proxy`（`NO_PROXY`）與 `git_ssl_no_verify`（只有 `GIT_SSL_NO_VERIFY` 剛好是 `true` 時才是 `true`，否則是空的）。沒有設定 proxy 時它們是空檔案。含帳密的 proxy 網址絕不會交給 build，此時 `https_proxy` 是空的，發佈記錄也會說明。只有掛載它們的 build 步驟才會拿到 proxy 的設定，但 build 的網路並不會擋 proxy，步驟只要知道 proxy 的位址，一樣能使用它。`nginx-php-mongo` 範本只在 composer 那一步掛載，用來連 GitHub，而 scenario 的 build 與安裝程式不會拿到這些 secret。要在自己的 Dockerfile 使用，見[在自己的 Dockerfile 使用公司 proxy](authoring.md#在自己的-dockerfile-使用公司-proxy)。
 

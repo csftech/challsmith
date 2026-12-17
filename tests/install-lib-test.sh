@@ -320,6 +320,17 @@ else
   echo "install lib test: warn_if_reachable_by_instances not tested (no python3)"
 fi
 
+# --- write_secret
+
+secret_value="http://u:p%40ss@proxy.example.test:3128/a'b\"c d"'$HOME'
+write_secret "$work/secret" "$secret_value"
+check "write_secret: only the owner can read and write it" 600 "$(stat -c %a "$work/secret")"
+check "write_secret: the value is written verbatim, without a newline" "$secret_value" "$(cat "$work/secret")"
+check "write_secret: no newline at the end" "${#secret_value}" "$(wc -c < "$work/secret" | tr -d ' ')"
+write_secret "$work/secret-empty" ""
+check "write_secret: an empty value gives an empty file" 0 "$(wc -c < "$work/secret-empty" | tr -d ' ')"
+check "write_secret: an empty file is still private" 600 "$(stat -c %a "$work/secret-empty")"
+
 if [ "$failed" -eq 0 ]; then
   echo "install lib test: PASS"
 else

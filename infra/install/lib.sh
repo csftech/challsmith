@@ -84,6 +84,14 @@ fill_secret() {
   set_env_value "$1" "$3" "$value"
 }
 
+# write_secret <file> <value>: writes the value as it is, without a newline, to a file only its owner can read.
+write_secret() {
+  (
+    umask 077
+    printf '%s' "$2" > "$1"
+  )
+}
+
 # render_setup_yaml <template> <output>: replaces ${CTFD_ADMIN_NAME}, ${CTFD_ADMIN_EMAIL} and ${CTFD_ADMIN_PASSWORD}
 # with their values from the environment, verbatim; everything else stays as it is. The values are joined in, not
 # put in with gsub, which would turn & into the matched text.

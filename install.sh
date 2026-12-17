@@ -135,6 +135,8 @@ else
   python3 "$NEXUS_UTIL" "$BUILD_SECRETS" || rc=$?
 fi
 [ "$rc" -eq 0 ] || { echo "Cannot generate the Nexus build secrets (see above), aborting." >&2; exit 1; }
+write_secret "$BUILD_SECRETS/clone_https_proxy" "$HTTPS_PROXY"
+write_secret "$BUILD_SECRETS/clone_no_proxy" "$NO_PROXY"
 chown "$OWNER:$OWNER" "$BUILD_SECRETS"/*
 NEXUS_SECRETS_DIR="$BUILD_SECRETS"
 dc up -d --build
