@@ -117,8 +117,8 @@
     "defaultsHint": "之後從範本建立的題目會使用這裡的分數與分類，已經建立的題目不受影響。",
     "defaultsSaved": "已儲存，之後建立的題目會使用這些預設值。",
     "startup": "instance 啟動",
-    "waitSeconds": "等候容器 healthy 的上限（秒）",
-    "waitSecondsHint": "image 有 HEALTHCHECK 的容器 healthy 之後就會給連結，最多等這麼多秒。0 代表不等候。存檔後啟動的 instance 立即套用。",
+    "waitSeconds": "等候 container healthy 的上限（秒）",
+    "waitSecondsHint": "image 有 HEALTHCHECK 的 container healthy 之後就會給連結，最多等這麼多秒。0 代表不等候。存檔後啟動的 instance 立即套用。",
     "waitSecondsInvalid": "請輸入 0 到 120 的整數。",
     "startupSaved": "已儲存，之後啟動的 instance 會使用這個設定。"
   },
@@ -199,7 +199,7 @@
     "cleanup_plan_failed": "無法列出要清理的 image。",
     "cleanup_failed": "清理失敗。",
     "invalid_remote_url": "遠端網址必須以 https://、http:// 或 file:// 開頭，或是絕對路徑。",
-    "invalid_field": "分支或目錄名稱不正確。",
+    "invalid_field": "branch 或目錄名稱不正確。",
     "remote_credentials": "遠端網址不能包含帳號密碼，請填在帳號與 token 欄位。",
     "remote_not_configured": "還沒有設定 Git 遠端。",
     "invalid_sync_request": "同步請求的內容有誤。",
@@ -295,7 +295,7 @@
     "field": {
       "remote_url": "遠端網址",
       "username": "使用者名稱",
-      "branch": "分支",
+      "branch": "branch",
       "dir": "資料夾",
       "author_name": "作者名稱",
       "author_email": "作者 email"

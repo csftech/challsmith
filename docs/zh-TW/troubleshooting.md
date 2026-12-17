@@ -20,7 +20,7 @@ Pulumi 的 log 放在 `cm-pulumi` volume，也就是 chall-manager 內的 `/var/
 
 即使 container 還不是 healthy，instance 的連結照樣會給，所以新人打開時，服務可能還在啟動。請檢查：
 
-- 該服務的 `HEALTHCHECK`，包括 image 有沒有設定與 `--start-period`（見[等候容器 healthy](authoring.md#等候容器-healthy)）。
+- 該服務的 `HEALTHCHECK`，包括 image 有沒有設定與 `--start-period`（見[等候 container healthy](authoring.md#等候-container-healthy)）。
 - 設定頁的等候上限。達到上限就不再等，0 代表不等候。
 - Docker 自己的 container health 記錄：
 
@@ -35,7 +35,7 @@ docker inspect -f '{{json .State.Health}}' <container>
 
 按下 Launch the challenge 後，按鈕先顯示 Waiting...，接著變成 Launch an instance 卻沒有連結，瀏覽器 Console 出現 `TypeError: NetworkError when attempting to fetch resource.`。等 instance 建好後重新整理，連結才會出現。
 
-原因在 VM 上的 Firefox。啟動 instance 時，Docker 會在 VM 上建立網路，Firefox 把這當成網路變動，接著關掉之後 5 秒內沒有收到資料的請求。啟動請求在 instance 建好之前不會收到任何資料，所以只要網路建立後還要再等超過 5 秒，請求就會被切斷，例如 VM 比較慢，或連結要等容器 healthy 才給。instance 本身照樣會建好。
+原因在 VM 上的 Firefox。啟動 instance 時，Docker 會在 VM 上建立網路，Firefox 把這當成網路變動，接著關掉之後 5 秒內沒有收到資料的請求。啟動請求在 instance 建好之前不會收到任何資料，所以只要網路建立後還要再等超過 5 秒，請求就會被切斷，例如 VM 比較慢，或連結要等 container healthy 才給。instance 本身照樣會建好。
 
 `sudo ./install.sh` 會用 Firefox 政策關掉這項偵測，也就是在 `/etc/firefox/policies/policies.json` 把 `network.notify.changed` 設為 false。執行後請重新啟動 Firefox，政策生效時 `about:policies` 會列出它。Chromium 不受影響。
 

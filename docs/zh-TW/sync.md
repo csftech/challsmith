@@ -6,7 +6,7 @@
 
 ## 設定
 
-同步頁面要填遠端網址（`https://`、`http://`、`file://` 或本機路徑）、使用者名稱、access token、分支（預設 `main`）與 repo 內的目錄（預設 `challenges`）。
+同步頁面要填遠端網址（`https://`、`http://`、`file://` 或本機路徑）、使用者名稱、access token、branch（預設 `main`）與 repo 內的目錄（預設 `challenges`）。
 
 token 存在 web app 的資料庫裡，api 不會把它回傳，而 git 的連線會經過 `challsmith.env` 設定的公司 proxy。
 
