@@ -143,6 +143,7 @@ Notes on `nginx-php-db`:
 - nginx serves every file under `shared/app/` that does not end in `.php` as is, dotfiles such as `.git/` or `.env` included, so remove from the upload whatever players should not see.
 - The site is in the php image only, and nginx mounts `/app` from php read-only at run time.
 - Files that PHP writes at runtime (for example uploads) are served by nginx too, but only once their folder is writable by PHP's user (see [Mounting another service's folder](#mounting-another-services-folder)).
+- The php image installs its PHP extensions with `docker-php-ext-install`. When Nexus is configured, the build tools it needs come from Nexus. A challenge made from an older template keeps downloading them from the official source; to change that, replace the first `RUN` of its php Dockerfile with the one from the new template.
 - The db's Dockerfile has a `HEALTHCHECK`, so the instance link appears once MariaDB has finished initialising, or when the wait limit is reached (see [Waiting for healthy containers](#waiting-for-healthy-containers)). An existing challenge made from an older template gets the wait after you add this line to the db's Dockerfile and republish (`healthcheck.sh` ships in the official MariaDB image):
 
   ```dockerfile
@@ -174,8 +175,9 @@ A secret exists only while its `RUN` executes, so the login never reaches a laye
 # pip
 RUN --mount=type=secret,id=pip_conf,required=false,mode=0444 \
     PIP_CONFIG_FILE=/run/secrets/pip_conf pip install --no-cache-dir -r requirements.txt
-# npm
+# npm: the tmpfs keeps npm's cache and logs out of the image
 RUN --mount=type=secret,id=npmrc,required=false,mode=0444 \
+    --mount=type=tmpfs,target=/root/.npm \
     NPM_CONFIG_USERCONFIG=/run/secrets/npmrc npm ci
 # Go
 RUN --mount=type=secret,id=goproxy,env=GOPROXY,required=false \

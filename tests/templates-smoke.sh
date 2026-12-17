@@ -71,6 +71,7 @@ for spec in php:app:80 python-flask:app:5000 node-nextjs:app:3000; do
   else bad "$t build/run"; fi
   noflag "$t" "$s"
 done
+docker run --rm --label "cs-smoke=$sfx" --entrypoint sh "cs-smoke-node-nextjs-app:$sfx" -c 'test ! -e /root/.npm' && ok "node-nextjs image has no npm cache" || bad "node-nextjs image has no npm cache"
 
 # tcp
 n=cs-smoke-tcp-$sfx
@@ -84,6 +85,7 @@ noflag tcp app
 extra='echo "body{}" > "$ctx/shared/app/smoke.css"; mkdir "$ctx/shared/app/sub"; echo "<?php echo \"two-\" . (1 + 1);" > "$ctx/shared/app/sub/two.php"'
 if build nginx-php-db web && build nginx-php-db php && build nginx-php-db db; then
   db=cs-smoke-nx-db-$sfx
+  docker run --rm --label "cs-smoke=$sfx" --entrypoint sh "cs-smoke-nginx-php-db-php:$sfx" -c '! command -v gcc' >/dev/null && ok "nginx-php-db php image has no build tools" || bad "nginx-php-db php image has no build tools"
   run "$db" "cs-smoke-nginx-php-db-db:$sfx" --network-alias db -e MARIADB_ROOT_PASSWORD=change-me -e MARIADB_DATABASE=app
   vol=cs-smoke-nx-vol-$sfx
   docker volume create --label "cs-smoke=$sfx" "$vol" >/dev/null
