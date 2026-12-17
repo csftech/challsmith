@@ -240,8 +240,8 @@ check "copy_tree onto itself: frontend stays" data "$(cat "$src/frontend/page.ts
 
 # --- as_owner and dc, with fake id, sudo and docker
 
-# The fakes print the command line they get; id answers -u with $FAKE_UID, and docker also writes the environment it
-# gets to docker.env, next to its folder.
+# The fakes print the command line they get; id answers -u with $FAKE_UID, and sudo and docker also write the
+# environment they get to sudo.env and docker.env, next to their folder.
 mkdir "$work/fake"
 cat > "$work/fake/id" <<'FAKE'
 #!/bin/sh
@@ -254,6 +254,7 @@ FAKE
 cat > "$work/fake/sudo" <<'FAKE'
 #!/bin/sh
 echo "sudo $*"
+env > "$(dirname "$0")/../sudo.env"
 FAKE
 cat > "$work/fake/docker" <<'FAKE'
 #!/bin/sh
@@ -275,8 +276,9 @@ with_uid() { # $1 = the uid id answers, $2 = OWNER, then a command: runs the com
   )
 }
 
-check "as_owner: root runs a command for aps through sudo" "sudo -u aps -H docker ps" \
-  "$(with_uid 0 aps as_owner docker ps)"
+preserve="--preserve-env=NEXUS_SECRETS_DIR,http_proxy,https_proxy,no_proxy"
+check "as_owner: root runs a command for aps through sudo, keeping the proxy variables" \
+  "sudo $preserve -u aps -H docker ps" "$(with_uid 0 aps as_owner docker ps)"
 check "as_owner: root runs a command for root itself" "docker ps" "$(with_uid 0 root as_owner docker ps)"
 check "as_owner: a normal user runs a command itself" "docker ps" "$(with_uid 1000 aps as_owner docker ps)"
 
@@ -289,6 +291,8 @@ compose_with_proxy() { # $1 = the uid id answers, $2 = OWNER: runs `dc version`
     DEST="$work/opt"
     export HTTP_PROXY=http://proxy.example.test:3128 HTTPS_PROXY=http://proxy.example.test:3128 NO_PROXY=.example.test
     export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" no_proxy="localhost,127.0.0.1,registry,$NO_PROXY"
+    # install.sh sets it, unexported, only around its build
+    NEXUS_SECRETS_DIR="$work/build-secrets"
     with_uid "$1" "$2" dc version
   )
 }
@@ -300,11 +304,19 @@ check "dc as root for root: compose gets no uppercase proxy variable" "" \
   "$(grep -E '^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)=' "$work/docker.env")"
 check "dc as root for root: no_proxy keeps localhost, 127.0.0.1 and registry" \
   "localhost,127.0.0.1,registry,.example.test" "$(sed -n 's/^no_proxy=//p' "$work/docker.env")"
-# the command line Ubuntu runs
-lowercase_proxy="http_proxy=http://proxy.example.test:3128 https_proxy=http://proxy.example.test:3128"
-lowercase_proxy="$lowercase_proxy no_proxy=localhost,127.0.0.1,registry,.example.test"
-check "dc as root for aps: sudo, then env with the lowercase proxy variables" \
-  "sudo -u aps -H env $lowercase_proxy $compose_line" "$(compose_with_proxy 0 aps)"
+check "dc as root for root: compose gets the build secrets folder" "$work/build-secrets" \
+  "$(sed -n 's/^NEXUS_SECRETS_DIR=//p' "$work/docker.env")"
+# Ubuntu: sudo logs its command line, so the proxy (which may carry a login) goes through the environment
+rm -f "$work/sudo.env"
+check "dc as root for aps: no proxy on sudo's command line" \
+  "sudo $preserve -u aps -H $compose_line" "$(compose_with_proxy 0 aps)"
+check "dc as root for aps: sudo gets the lowercase proxy variables" \
+  "http_proxy=http://proxy.example.test:3128 https_proxy=http://proxy.example.test:3128 no_proxy=localhost,127.0.0.1,registry,.example.test" \
+  "$(grep -E '^(http_proxy|https_proxy|no_proxy)=' "$work/sudo.env" | sort | tr '\n' ' ' | sed 's/ $//')"
+check "dc as root for aps: sudo gets no uppercase proxy variable" "" \
+  "$(grep -E '^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)=' "$work/sudo.env")"
+check "dc as root for aps: sudo gets the build secrets folder" "$work/build-secrets" \
+  "$(sed -n 's/^NEXUS_SECRETS_DIR=//p' "$work/sudo.env")"
 
 # --- warn_if_reachable_by_instances
 

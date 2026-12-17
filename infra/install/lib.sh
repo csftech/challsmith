@@ -131,27 +131,27 @@ copy_tree() {
   chmod -R o-rwx "$2"
 }
 
-# as_owner <command...>: runs a command as $OWNER. Only root running it for another account needs sudo.
+# as_owner <command...>: runs a command as $OWNER. Only root running it for another account needs sudo, which resets
+# the environment but keeps the variables dc_in exports. They are not put on the command line: sudo logs it, and a
+# proxy URL may carry a login.
 as_owner() {
   if [ "$(id -u)" -eq 0 ] && [ "$OWNER" != root ]; then
-    sudo -u "$OWNER" -H "$@"
+    sudo --preserve-env=NEXUS_SECRETS_DIR,http_proxy,https_proxy,no_proxy -u "$OWNER" -H "$@"
   else
     "$@"
   fi
 }
 
 # dc_in <compose arguments...>: docker compose for the installed stack, as $OWNER, reading this shell's stdin.
-# sudo resets the environment, so NEXUS_SECRETS_DIR goes through env; it is set only for the build (see
-# infra/compose.yaml). The lowercase proxy reaches compose itself, not the containers: BuildKit asks the client for
-# registry tokens (Docker Hub's anonymous one too), and the daemon proxy does not cover that. Compose and buildx read
-# NO_PROXY before no_proxy, so the uppercase variables of challsmith.env stay out also where root runs compose itself,
-# without sudo (Alpine).
+# NEXUS_SECRETS_DIR is set only for the build (see infra/compose.yaml). The lowercase proxy reaches compose itself, not
+# the containers: BuildKit asks the client for registry tokens (Docker Hub's anonymous one too), and the daemon proxy
+# does not cover that. Compose and buildx read NO_PROXY before no_proxy, so the uppercase variables of challsmith.env
+# stay out also where root runs compose itself, without sudo (Alpine).
 dc_in() {
   (
     unset HTTP_PROXY HTTPS_PROXY NO_PROXY
-    as_owner env ${NEXUS_SECRETS_DIR:+NEXUS_SECRETS_DIR="$NEXUS_SECRETS_DIR"} \
-      ${http_proxy:+http_proxy="$http_proxy"} ${https_proxy:+https_proxy="$https_proxy"} ${no_proxy:+no_proxy="$no_proxy"} \
-      docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"
+    export NEXUS_SECRETS_DIR http_proxy https_proxy no_proxy
+    as_owner docker compose --env-file "$ENVF" -f "$DEST/infra/compose.yaml" "$@"
   )
 }
 

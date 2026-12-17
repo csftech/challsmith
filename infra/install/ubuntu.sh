@@ -26,6 +26,9 @@ os_packages() {
       [ -z "$HTTP_PROXY" ] || printf 'Acquire::http::Proxy "%s";\n' "$HTTP_PROXY"
       [ -z "$HTTPS_PROXY" ] || printf 'Acquire::https::Proxy "%s";\n' "$HTTPS_PROXY"
     } > /etc/apt/apt.conf.d/90challsmith-proxy
+  else
+    # the proxy was taken out of challsmith.env: apt stops using it, as Docker does (os_docker_proxy)
+    rm -f /etc/apt/apt.conf.d/90challsmith-proxy
   fi
   apt-get update -y
   apt-get install -y curl gettext-base rsync openssl python3 nftables open-vm-tools git
