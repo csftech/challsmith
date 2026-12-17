@@ -97,11 +97,11 @@ Summary
 ./finalize.sh
 ```
 
-它會先檢查三件事，任何一項不通過就什麼都不改：根目錄的檔案系統是 ext2、ext3 或 ext4，系統裝有 zerofree，以及 `install.sh` 記下的資料夾是 challsmith 的程式資料夾（已經不存在也可以）。檢查通過後，它會列出下列五個步驟，輸入 `finalize` 才會執行，加上 `--yes` 則不詢問：
+它會先檢查四件事，任何一項不通過就什麼都不改：AppArmor 已經啟用（見[重新開機後 AppArmor 沒有啟用](troubleshooting.md#重新開機後-apparmor-沒有啟用)），根目錄的檔案系統是 ext2、ext3 或 ext4，系統裝有 zerofree，以及 `install.sh` 記下的資料夾是 challsmith 的程式資料夾（已經不存在也可以）。檢查通過後，它會列出下列五個步驟，輸入 `finalize` 才會執行，加上 `--yes` 則不詢問：
 
 1. 再執行一次發佈前清理，用 Kali 測試時建立的帳號與 instance 也會清掉。
-2. 清掉 proxy 與 Nexus 的設定，包括 `/opt/challsmith/challsmith.env` 裡的值、`/etc/conf.d/docker` 裡 Docker 的 proxy 設定，以及 api container 的環境變數，api container 會重新建立。`/etc/apk/repositories` 裡以 `NEXUS_APK_URL` 開頭的來源，改回 Alpine 官方的 CDN。
-3. 刪除執行 `install.sh` 的資料夾。
+2. 清掉 proxy 與 Nexus 的設定，包括 `/opt/challsmith/challsmith.env` 裡的值、`/etc/conf.d/docker` 裡 Docker 的 proxy 設定，以及 api container 的環境變數，api container 會重新建立。`/etc/apk/repositories` 裡以 `NEXUS_APK_URL` 開頭的來源，改回 Alpine 官方的 CDN。如果在 `setup-alpine` 回答了 proxy 的問題，它寫下的 `/etc/profile.d/proxy.sh` 也會刪除。
+3. 刪除執行 `install.sh` 的資料夾，以及 root 的 shell history（`/root/.ash_history`）。
 4. 打開禁止連外的防火牆（見[禁止連外的防火牆](security.md#禁止連外的防火牆)）。
 5. 停止 Docker 與其他服務，把根目錄改成唯讀，用 zerofree 把沒有使用的區塊寫成零，然後關機。
 

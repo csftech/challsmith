@@ -2,7 +2,8 @@
 # Tests the helpers finalize.sh takes from infra/install/alpine.sh, on temp files: the apk repositories moved from Nexus
 # to Alpine's CDN, the check of the folder finalize.sh deletes, the file system and device of /, and the proxy and
 # Nexus settings cleared. finalize.sh itself never runs here: it deletes a folder, turns on a firewall and powers the
-# machine off. No root and no network needed.
+# machine off. The lines of it that no helper holds are read instead: the AppArmor check, and the files that may hold a
+# login. No root and no network needed.
 set -u
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" || exit 1
@@ -129,6 +130,34 @@ ENV
 clear_upstream_settings "$envf"
 check "clear_upstream_settings: the eight keys are empty, the other keys keep their values" \
   "$(cat "$work/cleared.env")" "$(cat "$envf")"
+
+# --- finalize.sh itself, read but never run
+
+step_lines() { # $1 = a step's number: prints that step of finalize.sh, from its step line to the next step's
+  awk -v n="$1" '
+    $1 == "step" && $2 == n { inside = 1 }
+    $1 == "step" && $2 == n + 1 { exit }
+    inside { print }
+  ' "$repo/finalize.sh"
+}
+
+checks_first() { # prints the lines of finalize.sh before it lists its steps, the checks that stop it unchanged; nothing
+  # when it lists no steps, so that a check cannot pass on a line after the list
+  awk '
+    /^echo "This prepares the VM/ { printf "%s", before; exit }
+    { before = before $0 "\n" }
+  ' "$repo/finalize.sh"
+}
+
+check "finalize.sh step 2 deletes the proxy settings setup-alpine wrote, which may hold a login" 1 \
+  "$(step_lines 2 | grep -c '^rm -f /etc/profile\.d/proxy\.sh ')"
+# at the start of a line, so outside the if of the folder: the history goes on a run after the folder is gone too
+check "finalize.sh step 3 deletes root's shell history on every run" 1 \
+  "$(step_lines 3 | grep -c '^rm -f /root/\.ash_history ')"
+check "finalize.sh checks that AppArmor is on before it changes anything" 1 \
+  "$(checks_first | grep -c '^if ! apparmor_enabled; then$')"
+check "finalize.sh without AppArmor: says that nothing was changed" 1 \
+  "$(checks_first | grep -c 'AppArmor is not turned on.*Nothing was changed\.')"
 
 if [ "$failed" -eq 0 ]; then
   echo "finalize test: PASS"

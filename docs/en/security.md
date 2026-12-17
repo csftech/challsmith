@@ -114,11 +114,11 @@ Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanu
 
 On Alpine, `release.sh` runs the cleanup once every challenge is published, and `finalize.sh` runs it again, then clears what the delivered VM must not keep (see [Release on Alpine](release.md#release-on-alpine)):
 
-- the proxy and Nexus settings in `challsmith.env`, in `/etc/conf.d/docker` and in the api container, because the delivered VM reaches neither and a proxy URL may carry a login. The lines of `/etc/apk/repositories` that start with `NEXUS_APK_URL` move back to Alpine's CDN;
-- the folder `install.sh` ran from;
+- the proxy and Nexus settings in `challsmith.env`, in `/etc/conf.d/docker`, in the api container and in the `/etc/profile.d/proxy.sh` that `setup-alpine` writes, because the delivered VM reaches neither and a proxy URL may carry a login. The lines of `/etc/apk/repositories` that start with `NEXUS_APK_URL` move back to Alpine's CDN;
+- the folder `install.sh` ran from, and root's shell history;
 - what deleted files left on the disk: zerofree writes zeros to the unused blocks of the root file system.
 
-The cleanup has deleted the Nexus login by then, and the Git login of a private repository is never stored. The api and its database, which holds the challenges' files, stay in the delivered VM, because the reset at boot deletes the instances through the api. No web app reaches them there, but whoever gets root on the VM can read them.
+The cleanup has deleted the Nexus login by then. challsmith does not store the Git login of a private repository, and `finalize.sh` also deletes root's shell history, where an `export CHALLSMITH_GIT_TOKEN=…` typed at the console would otherwise stay. The api and its database, which holds the challenges' files, stay in the delivered VM, because the reset at boot deletes the instances through the api. No web app reaches them there, but whoever gets root on the VM can read them.
 
 ## Known limits
 

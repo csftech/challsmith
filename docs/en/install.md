@@ -63,7 +63,10 @@ Edits made to the home page in the CTFd admin UI are overwritten at the next ins
 
 On Alpine, the installer sets up CTFd for trainees only: no web app, no Burp Suite or Firefox settings, and no `aps` or `ops` account. Docker Compose runs as root, and CTFd listens on port 8000 on every address of the VM, so that trainees reach it from their Kali VM. Run everything as root:
 
-1. Get the code: `apk add git`, then `git clone <challsmith repository URL>` and `cd challsmith`.
+1. Get the code: `apk add git`, then `git clone <challsmith repository URL>` and `cd challsmith`. In a company network:
+   - before these commands, set the proxy in the current shell only: `export http_proxy=<proxy URL> https_proxy=<proxy URL>` (`finalize.sh` deletes root's shell history, so the command does not stay in the delivered VM);
+   - keep the proxy login out of `/etc/apk/repositories` and out of Git's settings, such as `git config --global http.proxy`: those files stay in the delivered VM;
+   - if you answered the proxy question of `setup-alpine`, `finalize.sh` deletes the `/etc/profile.d/proxy.sh` it wrote.
 2. `cp challsmith.env.example challsmith.env` and edit it as on Ubuntu Desktop (see [Install](#install-1)). The CTFd admin name and email are required. In a company network, see [Company network](#company-network).
 3. Run `./install.sh`. One run is enough. It does the following:
    - enables Alpine's community repository and installs Docker, nftables, zerofree, open-vm-tools and the other packages it needs;

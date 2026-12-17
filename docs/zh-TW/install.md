@@ -61,7 +61,10 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 Alpine 上的安裝程式只為學員準備 CTFd，不裝 web app、Burp Suite 與 Firefox 設定，也不建立 `aps` 與 `ops` 帳號。Docker Compose 以 root 執行，CTFd 在 VM 的所有位址上監聽 port 8000，讓學員從自己的 Kali VM 連進來。下列步驟都以 root 執行：
 
-1. 取得程式：先執行 `apk add git`，再執行 `git clone <challsmith repo 的網址>` 與 `cd challsmith`。
+1. 取得程式：先執行 `apk add git`，再執行 `git clone <challsmith repo 的網址>` 與 `cd challsmith`。在公司網路裡：
+   - 執行這些指令之前，只在當下的 shell 設定 proxy：`export http_proxy=<proxy 網址> https_proxy=<proxy 網址>`。`finalize.sh` 會刪掉 root 的 shell history，所以這行指令不會留在交付的 VM。
+   - 不要把 proxy 的帳密寫進 `/etc/apk/repositories` 或 Git 的設定（例如 `git config --global http.proxy`），這些檔案會留在交付的 VM。
+   - 如果在 `setup-alpine` 回答了 proxy 的問題，`finalize.sh` 會刪掉它寫下的 `/etc/profile.d/proxy.sh`。
 2. 執行 `cp challsmith.env.example challsmith.env` 後編輯，寫法和 Ubuntu Desktop 相同（見[安裝](#安裝-1)），CTFd 管理者的名稱與 email 必填。在公司網路裡安裝時，請見[公司網路](#公司網路)。
 3. 執行 `./install.sh`，只要執行一次。它會做下列事情：
    - 啟用 Alpine 的 community 套件來源，安裝 Docker、nftables、zerofree、open-vm-tools 與其他需要的套件。

@@ -97,11 +97,11 @@ Above the summary, `release.sh` lists the invalid challenges and the challenges 
 ./finalize.sh
 ```
 
-It checks three things first, and changes nothing when one fails: the root file system is ext2, ext3 or ext4, zerofree is installed, and the folder that `install.sh` recorded is a copy of challsmith (or is already gone). It then lists the five steps and asks you to type `finalize` (`--yes` skips the question):
+It checks four things first, and changes nothing when one fails: AppArmor is on (see [AppArmor is not on after the reboot](troubleshooting.md#apparmor-is-not-on-after-the-reboot)), the root file system is ext2, ext3 or ext4, zerofree is installed, and the folder that `install.sh` recorded is a copy of challsmith (or is already gone). It then lists the five steps and asks you to type `finalize` (`--yes` skips the question):
 
 1. The pre-export cleanup runs once more, so the accounts and instances of your test with Kali go too.
-2. The proxy and Nexus settings are cleared: their values in `/opt/challsmith/challsmith.env`, Docker's proxy settings in `/etc/conf.d/docker`, and the environment of the api container, which is created again. The lines of `/etc/apk/repositories` that start with `NEXUS_APK_URL` move back to Alpine's CDN.
-3. The folder `install.sh` ran from is deleted.
+2. The proxy and Nexus settings are cleared: their values in `/opt/challsmith/challsmith.env`, Docker's proxy settings in `/etc/conf.d/docker`, and the environment of the api container, which is created again. The lines of `/etc/apk/repositories` that start with `NEXUS_APK_URL` move back to Alpine's CDN. If you answered the proxy question of `setup-alpine`, the `/etc/profile.d/proxy.sh` it wrote is deleted.
+3. The folder `install.sh` ran from is deleted, and so is root's shell history (`/root/.ash_history`).
 4. The firewall that blocks the internet is turned on (see [The firewall that blocks the internet](security.md#the-firewall-that-blocks-the-internet)).
 5. Docker and the other services stop, the root file system becomes read-only, zerofree writes zeros to its unused blocks, and the VM powers off.
 

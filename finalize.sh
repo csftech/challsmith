@@ -1,8 +1,9 @@
 #!/bin/sh
 # The last step on Alpine, after release.sh and before the VM is exported, and it cannot be undone: the pre-export
-# cleanup once more, the proxy and Nexus settings cleared, the folder install.sh ran from deleted, the firewall that
-# blocks the internet turned on, then the services stopped, the root file system made read-only, its free space zeroed
-# with zerofree, and the VM powered off. Every step can run again: after a failure, fix the cause and run it again.
+# cleanup once more, the proxy and Nexus settings cleared (setup-alpine's /etc/profile.d/proxy.sh included), the folder
+# install.sh ran from and root's shell history deleted, the firewall that blocks the internet turned on, then the
+# services stopped, the root file system made read-only, its free space zeroed with zerofree, and the VM powered off.
+# Every step can run again: after a failure, fix the cause and run it again.
 # Usage: ./finalize.sh [--yes]   (as root, in /opt/challsmith)
 here=$(dirname "$(readlink -f "$0")")
 . "$here/infra/install/lib.sh"
@@ -38,6 +39,12 @@ case "$*" in
 esac
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: ./finalize.sh" >&2; exit 1; }
 
+# the last chance to notice: a VM delivered without AppArmor shows no sign of it
+if ! apparmor_enabled; then
+  echo "AppArmor is not turned on. If install.sh printed an AppArmor error, fix that first; then reboot and run ./finalize.sh again. Nothing was changed." >&2
+  exit 1
+fi
+
 # zerofree handles ext2, ext3 and ext4 only
 fs_type=$(root_fs_type /proc/mounts)
 case "$fs_type" in
@@ -64,11 +71,11 @@ fi
 
 echo "This prepares the VM for delivery, and cannot be undone:"
 echo "  1. the pre-export cleanup runs once more"
-echo "  2. the proxy and Nexus settings are cleared"
+echo "  2. the proxy and Nexus settings are cleared, setup-alpine's /etc/profile.d/proxy.sh included"
 if [ -e "$source_dir" ]; then
-  printf '%s\n' "  3. $source_dir, the folder install.sh ran from, is deleted"
+  printf '%s\n' "  3. $source_dir, the folder install.sh ran from, and root's shell history are deleted"
 else
-  printf '%s\n' "  3. no folder is deleted: $RECORD names no folder that still exists"
+  printf '%s\n' "  3. root's shell history is deleted, but no folder: $RECORD names no folder that still exists"
 fi
 echo "  4. the firewall that blocks the internet is turned on"
 echo "  5. the services stop, the free space of the root file system is zeroed, and the VM powers off"
@@ -108,16 +115,21 @@ nexus_apk_url=$(. "$ENVF" && printf '%s' "${NEXUS_APK_URL:-}") || failed
 apk_repositories_to_cdn /etc/apk/repositories "$nexus_apk_url" || failed
 clear_upstream_settings "$ENVF" || failed
 write_docker_confd /etc/conf.d/docker "" "" "" || failed
+# setup-alpine's answer to its proxy question, which every root shell exports and which may hold a login
+rm -f /etc/profile.d/proxy.sh || failed
 # a container keeps the environment it was created with, so a new api container leaves the old values behind
 dc up -d --no-deps api || failed
 
-step 3 "deleting the folder install.sh ran from"
+step 3 "deleting the folder install.sh ran from and root's shell history"
 if [ -e "$source_dir" ]; then
   rm -rf -- "$source_dir" || failed
 else
-  echo "Nothing to delete."
+  echo "No folder to delete."
 fi
 rm -f "$RECORD" || failed
+# every command typed as root, an export of a Git token included; busybox ash adds each one as it runs, so this runs
+# every time, the folder gone or not
+rm -f /root/.ash_history || failed
 
 step 4 "turning on the firewall that blocks the internet"
 install -m 644 "$DEST/infra/firewall/lockdown.nft" /etc/challsmith/lockdown.nft || failed
