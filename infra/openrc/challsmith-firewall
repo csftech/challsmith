@@ -1,0 +1,38 @@
+#!/sbin/openrc-run
+# challsmith: loads the firewall for challenge instances, /etc/challsmith/instance-firewall.nft, the rules that keep
+# them away from the VM itself, /etc/challsmith/instance-host.nft, and the firewall that blocks the internet,
+# /etc/challsmith/lockdown.nft, once finalize.sh has put it there. Docker needs this service (rc_need in
+# /etc/conf.d/docker), so it never starts without the rules. reload loads them again while Docker runs: a restart would
+# restart Docker too. Stopping the service leaves the rules loaded, as the systemd unit on Ubuntu does; uninstall.sh
+# deletes them.
+
+# read by openrc-run, which offers reload only while the service is started
+# shellcheck disable=SC2034
+extra_started_commands="reload"
+
+depend() {
+  before docker
+  # the nftables service's ruleset may flush every table
+  after nftables
+}
+
+# each file replaces its own table in one go
+load_rules() {
+  nft -f /etc/challsmith/instance-firewall.nft || return 1
+  nft -f /etc/challsmith/instance-host.nft || return 1
+  if [ -f /etc/challsmith/lockdown.nft ]; then
+    nft -f /etc/challsmith/lockdown.nft
+  fi
+}
+
+start() {
+  ebegin "Loading the challsmith firewalls"
+  load_rules
+  eend $?
+}
+
+reload() {
+  ebegin "Reloading the challsmith firewalls"
+  load_rules
+  eend $?
+}

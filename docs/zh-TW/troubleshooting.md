@@ -55,7 +55,24 @@ Docker 只在啟動時檢查規則表，在它執行期間，`nft flush ruleset`
 - 只有 challsmith 的規則表（`inet challsmith_instances`、`inet challsmith_ops`）不見時，執行 `sudo systemctl restart challsmith-instance-firewall challsmith-ops-firewall`。規則表不見的期間，instance 或 `ops` 開的連線，在規則表重新載入時會被切斷。
 - 清空整個規則集或啟動過 `nftables.service` 之後，先執行上面的指令，再執行 `sudo systemctl restart docker`，這會重設執行中的 instance。
 
+Alpine 上由 OpenRC 服務 `challsmith-firewall` 載入規則，這個服務沒有啟動時，Docker 也不會啟動，可以用 `rc-service challsmith-firewall status` 檢查。清空整個規則集或啟動過 Alpine 的 `nftables` 服務之後，先執行 `rc-service challsmith-firewall reload` 重新載入 instance 防火牆（執行過 `finalize.sh` 的 VM 也會一併載入禁止連外的防火牆），再執行 `rc-service docker restart`，這會重設執行中的 instance。
+
 題目需要外網是設計上不支援的情況（見[題目 instance 的防火牆](security.md#題目-instance-的防火牆)）。
+
+## 重新開機後 AppArmor 沒有啟用
+
+在 Alpine 上，AppArmor 啟用之後，`cat /sys/module/apparmor/parameters/enabled` 會印出 `Y`。沒有啟用時：
+
+- 安裝結尾印出 `AppArmor is not turned on: fix the error above first.`，代表最後一步失敗了，上面的訊息會說明原因與要怎麼處理。排除原因後再執行一次 `./install.sh`，然後重新開機。
+- 安裝沒有報錯時，先用 `cat /proc/cmdline` 確認核心有沒有拿到參數，`lsm=` 裡應該要有 `apparmor`。沒有的話，再執行一次 `./install.sh` 後重新開機，AppArmor 還沒啟用時，`install.sh` 每次都會重新產生 GRUB 的設定。
+
+## VM 不是以 GRUB 開機
+
+Alpine 上的安裝程式只能經由 GRUB 啟用 AppArmor，而 Alpine 要裝在韌體為 UEFI 的 VM 上才會使用 GRUB。用其他開機程式時，最後一步會印出 `This system does not boot with GRUB` 與要加上的 `lsm=` 參數，安裝在完成其他步驟之後以非 0 的結束碼結束，這時請把這個參數加進該開機程式的核心參數再重新開機，或是在韌體設成 UEFI 的 VM 上重新安裝 Alpine。
+
+## 根目錄改不成唯讀
+
+`finalize.sh` 的第 5 步會停止服務，把根目錄改成唯讀，再交給 zerofree。如果還有行程在寫入根目錄，就改不成唯讀，`finalize.sh` 會以 `Step 5 failed: the root file system cannot be made read-only` 停下。這時服務已經停了，重新開機就會恢復，接著不要先做其他事，直接再執行一次 `./finalize.sh`。還是失敗的話，先停掉會寫入磁碟的服務再執行，`rc-status` 會列出執行中的服務。
 
 ## 已知限制
 
@@ -66,8 +83,9 @@ Docker 只在啟動時檢查規則表，在它執行期間，`nft flush ruleset`
    - 新人事後重新開一個 instance 即可，flag 也會跟著改變。
    - 剛開機時請先等重設完成（用 `systemctl status challsmith-boot-reset` 確認）再開 instance，因為重設期間開的 instance 可能被刪掉。
    - 這個 unit 失敗時會記錄在 journal（`journalctl -u challsmith-boot-reset`），不會影響其他服務。
+   - Alpine 上由 OpenRC 服務 `challsmith-boot` 在背景執行同樣的重設，log 在 `/var/log/challsmith-boot-reset.log`。
 2. php 單一 container 的題目使用 `php -S`，它是單執行緒，一台 VM 只有一位新人使用時沒有問題。
-3. 拿到 vmdk 的人都能取得 root，動態 flag 只能防止新人互相抄 flag，真正的管控方式是 writeup 與口頭確認。
+3. 拿到 vmdk 或 OVA 的人都能取得 root，動態 flag 只能防止新人互相抄 flag，真正的管控方式是 writeup 與口頭確認。
 4. 匯入預覽存在 api 的記憶體中，保留 30 分鐘，所以 api 重新啟動後，必須重新預覽。
 5. web app 只回應 `WEB_ALLOWED_HOSTS` 列出的 Host 名稱（預設為 `localhost:3000,127.0.0.1:3000`），目的是防止 DNS rebinding。如果要用別的名稱連到這台 VM，請在 `challsmith.env` 加上該名稱（以逗號分隔），其他 Host 會收到 421。
 6. web app 只有一個帳號，而且它以 CTFd 的管理者帳號登入 CTFd，所以兩邊的密碼必須同步。

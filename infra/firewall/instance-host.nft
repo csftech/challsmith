@@ -1,0 +1,29 @@
+# challsmith, on Alpine: challenge instances reach no service of the VM itself, on any of its addresses, and no port the
+# VM publishes. The input hook sees only the packets for the VM itself, so the rules need no address, whichever one DHCP
+# gives the VM. Docker translates the destination of a connection to a published port to the container behind it,
+# except from that container's own network, so such a connection passes the forward hook, where the forward chain
+# refuses it. Reverse shells to Kali are not affected.
+# A file of its own because Ubuntu Desktop does not load it: there a reverse shell may call back to the VM, where
+# authors test challenges as ops.
+# Loaded by the challsmith-firewall OpenRC service after the instance firewall, whose chains (priority -10) have
+# dropped forged and invalid packets by then.
+table inet challsmith_instance_host
+delete table inet challsmith_instance_host
+
+table inet challsmith_instance_host {
+  chain input {
+    type filter hook input priority 0; policy accept;
+    # replies to the connections the VM opened into an instance, such as those of Docker's userland proxy
+    iifname "chal-*" ct state established,related ct direction reply accept
+    iifname "chal-*" meta l4proto tcp reject with tcp reset
+    iifname "chal-*" reject with icmpx admin-prohibited
+  }
+  chain forward {
+    type filter hook forward priority 0; policy accept;
+    # Docker translates the destination of an instance's connection only for a port published at the VM's address
+    # (another instance's, or CTFd's). A reverse shell to Kali and the traffic inside one instance keep theirs, and
+    # replies (ct direction reply) do not match.
+    iifname "chal-*" ct direction original ct status dnat meta l4proto tcp reject with tcp reset
+    iifname "chal-*" ct direction original ct status dnat reject with icmpx admin-prohibited
+  }
+}

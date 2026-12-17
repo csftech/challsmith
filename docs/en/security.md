@@ -9,10 +9,11 @@ This page is for whoever reviews or operates the VM and needs to know what the s
 - `ops` is not in the docker group. `/opt/challsmith` is mode 750 and `challsmith.env` is 600.
 - chall-manager mounts `docker.sock`, which is root-equivalent on the VM. The VM is meant for throwaway training use only.
 - `api` mounts `docker.sock`, so a login to the web app is root-equivalent on the VM. The firewall therefore blocks `ops` from port 3000 as well, and if the firewall fails to load, the `ops` account stays expired.
+- On Alpine there is no `ops` account and no web app, and Docker Compose runs as root. Trainees own the whole VM and can get root from its console. The protections there are the instance firewall, the firewall that blocks the internet, and AppArmor.
 
 ## Exposed ports
 
-The platform services (CTFd, the web app, the registry) bind only to 127.0.0.1.
+The platform services (CTFd, the web app, the registry) bind only to 127.0.0.1. On Alpine, CTFd binds to every address (`0.0.0.0:8000`) so that trainees reach it from their Kali VM, and there is no web app.
 
 Instance ports bind to `0.0.0.0` by default, so any machine on the same network can reach them.
 
@@ -41,13 +42,13 @@ The firewall relies on Docker's userland proxy (the default). With `"userland-pr
 
 ## The instance firewall
 
-Every challenge instance gets its own Docker network, and its bridge interface is named `chal-` plus 10 hex characters derived from the instance identity (single-container challenges no longer use Docker's default bridge). The nftables table `inet challsmith_instances` (`/etc/challsmith/instance-firewall.nft`, loaded by `challsmith-instance-firewall.service` before Docker) matches only traffic coming from `chal-*` bridges, so builds and the platform containers are not affected.
+Every challenge instance gets its own Docker network, and its bridge interface is named `chal-` plus 10 hex characters derived from the instance identity (single-container challenges no longer use Docker's default bridge). The nftables table `inet challsmith_instances` (`/etc/challsmith/instance-firewall.nft`, loaded by `challsmith-instance-firewall.service` before Docker, on Alpine by the OpenRC service `challsmith-firewall`) matches only traffic coming from `chal-*` bridges, so builds and the platform containers are not affected.
 
 Allowed:
 
 - replies to connections made into the instance (players). Only reply packets pass this rule, so the instance's own packets meet the destination rules every time, and a connection it opened while the table was missing is cut when the table is loaded again;
 - traffic inside one instance (for example php to `db`);
-- any destination in 192.168.0.0/16: the VM's own NAT address, the trainee's computer, other VMs on that segment, the NAT gateway, and the other 192.168 networks behind it.
+- any destination in 192.168.0.0/16: the VM's own NAT address (on Ubuntu Desktop only, see below), the trainee's computer, other VMs on that segment, the NAT gateway, and the other 192.168 networks behind it.
 
 Blocked:
 
@@ -59,15 +60,34 @@ Blocked:
 - port 53, which includes direct DNS queries to the NAT gateway;
 - all IPv6.
 
-Because the VM's own NAT address is inside 192.168.0.0/16, an instance can still reach services that listen on every address of the VM, such as sshd. The same holds for the ports that other instances publish: Docker keeps instance networks apart, but `<the VM's NAT address>:<published port>` of another instance is reachable.
+On Ubuntu Desktop, the VM's own NAT address is inside 192.168.0.0/16, so an instance can still reach services that listen on every address of the VM, such as sshd, and authors can test reverse shells with a listener on the VM. The same holds for the ports that other instances publish: Docker keeps instance networks apart, but `<the VM's NAT address>:<published port>` of another instance is reachable.
+
+On Alpine, `challsmith-firewall` also loads the table `inet challsmith_instance_host` (`/etc/challsmith/instance-host.nft`), so instances reach no service of the VM itself, whichever address DHCP gives the VM. They still reach the other machines in 192.168.0.0/16, such as Kali, where a reverse shell goes. A port published at the VM's address is blocked too, whether it belongs to another instance or to the instance itself, so inside one instance, use the service names instead, for example `http://web`.
 
 Outside DNS is stopped in a second way. Docker's embedded DNS sends its upstream queries from the host, where the firewall cannot see them, so every instance container runs with Docker `dns` set to `127.0.0.1`, with the resolver options `timeout:1 attempts:1`. Outside names then fail within about a second (without the options the C library resolver would wait 5 s), while service names inside the instance (for example `db`) still resolve.
 
 Docker does not start without the table: a drop-in for `docker.service` refuses to start Docker unless the table is loaded, so after a boot or a Docker restart no instance runs without the rules. Reloading the rules never restarts Docker. The drop-in checks only when Docker starts, though. While Docker runs, `nft flush ruleset`, `nft delete table inet challsmith_instances`, or a start or restart of `nftables.service` with Ubuntu's default `/etc/nftables.conf` (it starts with `flush ruleset`) removes the table, and running instances are unrestricted until it is loaded again. A full flush also removes Docker's own rules and the `ops` firewall. Do not enable or start `nftables.service` with its default configuration. [Docker does not start](troubleshooting.md#docker-does-not-start) shows how to restore the rules.
 
+On Alpine, the OpenRC service `challsmith-firewall` loads both tables in the boot runlevel, and Docker needs that service (`rc_need` in `/etc/conf.d/docker`), so Docker does not start when the rules fail to load. Do not enable Alpine's own `nftables` service: the `/etc/nftables.nft` it loads starts with `flush ruleset`, which removes the instance firewall and the firewall that blocks the internet.
+
 Docker's default address pools are set to 172.16.0.0/12 in /24s (`install.sh` writes them into `/etc/docker/daemon.json` and keeps other settings), so an instance network never lands inside 192.168.0.0/16. Otherwise the allow rule would also allow traffic to the gateway and to other Docker networks. Upgrading to this version restarts Docker once because of this setting, so running instances are reset as after a reboot.
 
 Check it with `sudo tests/ops-isolation.sh` (see [The ops isolation check](development.md#the-ops-isolation-check)).
+
+## The firewall that blocks the internet
+
+On Alpine, `finalize.sh` turns on the nftables table `inet challsmith_lockdown` (`/etc/challsmith/lockdown.nft`), which `challsmith-firewall` then loads after the instance firewall at every boot. From then on, the VM and the platform's containers reach only:
+
+- loopback;
+- 192.168.0.0/16, the VMware NAT segment and the 192.168 networks behind it, where the trainees' Kali VMs are;
+- 172.16.0.0/12, Docker's networks, where the platform services talk to each other;
+- DHCP, so that the VM keeps its address.
+
+Replies pass, and every other destination is dropped, IPv6 included. Connections in are not limited, so Kali reaches CTFd on port 8000 and the instance ports, and SSH stays as the system had it. The instances are still limited by the instance firewall, and this table lets them reach nothing more: a reverse shell to a Kali VM in 192.168.0.0/16 works, the internet does not.
+
+## AppArmor on Alpine
+
+Ubuntu turns AppArmor on by default. Alpine's kernel has AppArmor but does not turn it on, so on Alpine the last step of `install.sh` installs the `apparmor` package, adds its service to the boot runlevel, adds `apparmor` to the kernel's `lsm=` parameter in `/etc/default/grub` (keeping the security modules the kernel runs already) and writes GRUB's configuration again. AppArmor is on from the next boot. Docker picks the profile when it starts a container, so after that reboot every container runs under Docker's default profile `docker-default`: the platform's containers, created during the install, as well as every instance.
 
 ## Web app login
 
@@ -91,6 +111,14 @@ Publishing gives the company proxy settings to the challenge build steps that mo
 ## Before exporting the VM
 
 Run the cleanup (see [Release](release.md)). `sudo ./cleanup.sh` runs the cleanup CLI in the `api` container and asks for confirmation.
+
+On Alpine, `release.sh` runs the cleanup once every challenge is published, and `finalize.sh` runs it again, then clears what the delivered VM must not keep (see [Release on Alpine](release.md#release-on-alpine)):
+
+- the proxy and Nexus settings in `challsmith.env`, in `/etc/conf.d/docker`, in the api container and in the `/etc/profile.d/proxy.sh` that `setup-alpine` writes, because the delivered VM reaches neither and a proxy URL may carry a login. The lines of `/etc/apk/repositories` that start with `NEXUS_APK_URL` move back to Alpine's CDN;
+- the folder `install.sh` ran from, and root's shell history;
+- what deleted files left on the disk: zerofree writes zeros to the unused blocks of the root file system.
+
+The cleanup has deleted the Nexus login by then. challsmith does not store the Git login of a private repository, and `finalize.sh` also deletes root's shell history, where an `export CHALLSMITH_GIT_TOKEN=…` typed at the console would otherwise stay. The api and its database, which holds the challenges' files, stay in the delivered VM, because the reset at boot deletes the instances through the api. No web app reaches them there, but whoever gets root on the VM can read them.
 
 ## Known limits
 

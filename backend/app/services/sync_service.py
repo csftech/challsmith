@@ -56,7 +56,8 @@ def get_git_settings(db: Session) -> dict:
     return {**s, "token_set": bool(token)}
 
 
-def put_git_settings(db: Session, values: dict) -> dict:
+def check_git_settings(values: dict) -> None:
+    """The checks of the remote, the branch and the folder; a release from Git makes them on settings it never stores."""
     if not values["remote_url"].startswith(_URL_PREFIXES):
         raise BadRequest("remote_url must start with https://, http:// or file:// (or be an absolute path)", code="invalid_remote_url")
     for key, ok in (("branch", git_client.valid_ref), ("dir", git_client.valid_dir)):
@@ -64,6 +65,10 @@ def put_git_settings(db: Session, values: dict) -> dict:
             raise BadRequest(f"invalid {key}", code="invalid_field")
     if "@" in urlsplit(values["remote_url"]).netloc:
         raise BadRequest("remote_url must not contain credentials; use the username and token fields", code="remote_credentials")
+
+
+def put_git_settings(db: Session, values: dict) -> dict:
+    check_git_settings(values)
     old = _git_settings(db)
     if values.get("token") is None:
         values["token"] = old["token"]
@@ -159,7 +164,8 @@ def preview(db: Session, source: dict[str, dict[str, bytes]], invalid: dict[str,
         status = classify(None if ch is None else ch.sync_hash, db_hash, src_hash)
         items.append({"slug": slug, "status": status})
         stored[slug] = {"status": status, "src_hash": src_hash, "db_hash": db_hash}
-        if status in ("new", "source_changed", "conflict"):  # only these can be written by apply
+        # what apply can write; db_changed only when a release asks for the source's version
+        if status in ("new", "source_changed", "conflict", "db_changed"):
             stored[slug].update(meta=meta, files=files)
     pid = secrets.token_urlsafe(24)
     with _previews_lock:
@@ -171,7 +177,11 @@ def preview(db: Session, source: dict[str, dict[str, bytes]], invalid: dict[str,
 
 
 def git_preview(db: Session) -> dict:
-    repo = _repo(db)
+    return repo_preview(db, _repo(db))
+
+
+def repo_preview(db: Session, repo: git_client.GitRepo) -> dict:
+    """The preview of what the branch of repo holds; a release from Git gives a repo of settings never stored."""
     try:
         with git_client.GitRepo.lock:
             repo.fetch()
@@ -221,6 +231,9 @@ def apply(db: Session, preview_id: str, decisions: dict[str, str]) -> dict:
         status = it["status"]
         if status == "conflict":
             status = "source_changed" if decisions[slug] == "source" else "keep_db"
+        elif status == "db_changed" and decisions.get(slug) == "source":
+            # the web app decides conflicts only; a release takes the source's version wherever the two differ
+            status = "source_changed"
         if status in ("new", "source_changed"):
             meta = it["meta"].model_dump(mode="json")
             ch = challenge_repository.get_by_slug(db, slug)

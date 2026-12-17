@@ -74,15 +74,15 @@ def _mirrored(path: str | None) -> list[str]:
 
 def decide(
     images: list[tuple[str, str, int]],
-    used_ids: set[str],
+    in_use: set[str],
     ctfd_refs: set[str],
     keep: dict[str, str],
     registry_tags: list[tuple[str, str, str]],
     hosts: set[str],
 ) -> CleanupPlan:
-    """images: (id, repo:tag or "", size); used_ids: container image ids; keep: glob pattern -> reason;
-    registry_tags: (repo, tag, digest). reclaimable_bytes adds whole image sizes, so shared layers count once
-    per image: an upper bound."""
+    """images: (id, repo:tag or "", size); in_use: the containers' image ids and the names they were created from;
+    keep: glob pattern -> reason; registry_tags: (repo, tag, digest). reclaimable_bytes adds whole image sizes, so
+    shared layers count once per image: an upper bound."""
     ctfd_paths = {p for r in ctfd_refs if (p := _path(r, hosts))}
 
     def reason(names: list[str], path: str | None) -> str | None:
@@ -99,7 +99,10 @@ def decide(
     kept_img, kept_reg = defaultdict(list), defaultdict(list)
     for img_id, ref, size in images:
         path = ref and _path(ref, hosts)
-        why = "in use by a container" if img_id in used_ids else (ref and reason([ref, *_mirrored(path)], path))
+        # by name too: a rebuild moves the name to a new id while the container keeps the old one, and compose
+        # recreates the container from the name
+        used = img_id in in_use or ref in in_use
+        why = "in use by a container" if used else (ref and reason([ref, *_mirrored(path)], path))
         if why:
             kept_img[why].append(ref or img_id)
         else:
@@ -148,7 +151,7 @@ def plan(docker, registry, ctfd, log) -> CleanupPlan:
         keep.setdefault(image, "template base image")
     return decide(
         docker.list_images(log),
-        docker.container_image_ids(log),
+        docker.container_images(log),
         ctfd_images(ctfd.list_iac_additional()),
         keep,
         registry_tags(registry),

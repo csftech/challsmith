@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests fetch_verified (install.sh) against a fake curl: the download skips TLS certificate checks only when
+# Tests fetch_verified (infra/install/lib.sh) against a fake curl: the download skips TLS certificate checks only when
 # GIT_SSL_NO_VERIFY is exactly "true", and the checksum is verified either way. No root and no network needed.
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" || exit 1
@@ -24,9 +24,6 @@ esac
 FAKE
 chmod +x "$work/bin/curl"
 
-# install.sh installs when it is sourced, so the function is cut out of it
-sed -n '/^fetch_verified() {/,/^}/p' "$repo/install.sh" > "$work/fetch_verified.sh"
-
 good_sha256="$(echo payload | sha256sum | cut -d' ' -f1)"
 wrong_sha256=0000000000000000000000000000000000000000000000000000000000000000
 
@@ -37,15 +34,16 @@ check() { # $1 = case name, $2 = expected, $3 = actual
   fi
 }
 
-# Runs fetch_verified with GIT_SSL_NO_VERIFY set to $1 ("unset" leaves it out) and $2 as the listed checksum.
-# Sets $code; the curl arguments are then in $work/curl.log and stderr in $work/stderr.
+# Runs fetch_verified with GIT_SSL_NO_VERIFY set to $1 ("unset" leaves it out) and $2 as the listed checksum, in a
+# child shell set up like install.sh, since a failed check exits. Sets $code; the curl arguments are then in
+# $work/curl.log and stderr in $work/stderr.
 fetch() {
   rm -f "$work/curl.log" "$work/out.bin" "$work/out.bin.sums"
   (
     if [ "$1" = unset ]; then unset GIT_SSL_NO_VERIFY; else export GIT_SSL_NO_VERIFY="$1"; fi
     PATH="$work/bin:$PATH" CURL_LOG="$work/curl.log" LISTED_SHA256="$2" \
-      bash -c 'set -euo pipefail; . "$1"; fetch_verified https://example.test/dl/asset.tar.gz asset.tar.gz sums.txt "" "$2"' \
-      fetch "$work/fetch_verified.sh" "$work/out.bin" 2> "$work/stderr"
+      sh -c 'set -eu; . "$1"; fetch_verified https://example.test/dl/asset.tar.gz asset.tar.gz sums.txt "" "$2"' \
+      fetch "$repo/infra/install/lib.sh" "$work/out.bin" 2> "$work/stderr"
   )
   code=$?
 }

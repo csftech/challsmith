@@ -25,7 +25,8 @@ services:
     image: challsmith/ctfd:3.8.9-cm0.10.1
     restart: unless-stopped
     ports:
-      - 127.0.0.1:8000:8000
+      # install.sh writes CTFD_BIND into the installed challsmith.env: 127.0.0.1 on Ubuntu Desktop, 0.0.0.0 on Alpine
+      - ${CTFD_BIND:-127.0.0.1}:8000:8000
     environment:
       <<: *no-proxy
       DATABASE_URL: mysql+pymysql://ctfd:${CTFD_DB_PASSWORD}@ctfd-db/ctfd
@@ -81,7 +82,8 @@ services:
       FILE: /ctfd-setup.yaml
     volumes:
       - ./ctfd/setup.yaml:/ctfd-setup.yaml:ro
-      - ./ctfd/index.md:/ctfd-index.md:ro
+      # install.sh writes CTFD_INDEX into the installed challsmith.env: index.md on Ubuntu Desktop, index-alpine.md on Alpine
+      - ./ctfd/${CTFD_INDEX:-index.md}:/ctfd-index.md:ro
     depends_on:
       ctfd:
         condition: service_healthy
@@ -188,6 +190,8 @@ services:
         condition: service_healthy
 
   web:
+    # started only on Ubuntu Desktop, where install.sh writes COMPOSE_PROFILES=web into the installed challsmith.env
+    profiles: [web]
     build:
       context: ../frontend
       secrets: [npmrc]

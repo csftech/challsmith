@@ -2,13 +2,23 @@
 
 # 安裝
 
-這一頁寫給設定 VM 的人，內容包括安裝、重新安裝、解除安裝，以及公司網路裡使用 proxy 與 Nexus 的設定。
+這一頁寫給設定 VM 的人，內容包括在 Ubuntu Desktop 或 Alpine 上安裝、重新安裝、解除安裝，以及公司網路裡使用 proxy 與 Nexus 的設定。
 
 ## 需求
 
-需要一台 Ubuntu 26.04 Desktop VM，能直接或經由公司 proxy 連上網路。另外需要 Docker Engine 27 以上，安裝程式會安裝 Docker，引擎版本較舊或沒有 `docker buildx` 時會停止。
+challsmith 可以安裝在兩種系統上：
+
+- Ubuntu 26.04 Desktop，也就是出題機，要能直接或經由公司 proxy 連上網路。
+- Alpine Linux，也就是交付給學員的 VM：
+  - VM 的韌體要設成 UEFI，`setup-alpine` 才會安裝 GRUB，因為安裝程式要用 GRUB 的核心參數啟用 AppArmor。
+  - 根目錄沿用 `setup-alpine` 建立的 ext4，有沒有使用 LVM 都可以。`finalize.sh` 要用 zerofree 把根目錄沒有使用的區塊寫成零，而 zerofree 只支援 ext2、ext3 與 ext4。
+  - 要能直接連上網路，或經由公司 proxy 與 Nexus。
+
+兩種系統都需要 Docker Engine 27 以上，安裝程式會安裝 Docker，引擎版本較舊或沒有 `docker buildx` 時會停止。
 
 ## 安裝
+
+在 Ubuntu Desktop 上的步驟如下（Alpine 見[在 Alpine 上安裝](#在-alpine-上安裝)）：
 
 1. 把 repo 複製到 VM，執行 `cp challsmith.env.example challsmith.env` 後編輯。
    - CTFd 管理者的名稱與 email 必填。
@@ -45,7 +55,29 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 ### CTFd 首頁
 
-每次執行 `sudo ./install.sh`，都會用 `infra/ctfd/index.md` 設定 CTFd 首頁，也就是新人看到的歡迎頁。要修改文字，請編輯 repo 裡的這個檔案，再重新執行 `sudo ./install.sh`。在 CTFd 管理介面修改首頁的內容，會在下次安裝時被覆蓋。
+每次執行 `sudo ./install.sh`，都會用 `infra/ctfd/index.md` 設定 CTFd 首頁，也就是新人看到的歡迎頁，Alpine 則用 `infra/ctfd/index-alpine.md`，內容是寫給從 Kali VM 開啟 CTFd 的學員。要修改文字，請編輯 repo 裡對應系統的檔案，再重新執行 `sudo ./install.sh`（Alpine 上是 `./install.sh`）。在 CTFd 管理介面修改首頁的內容，會在下次安裝時被覆蓋。
+
+## 在 Alpine 上安裝
+
+Alpine 上的安裝程式只為學員準備 CTFd，不裝 web app、Burp Suite 與 Firefox 設定，也不建立 `aps` 與 `ops` 帳號。Docker Compose 以 root 執行，CTFd 在 VM 的所有位址上監聽 port 8000，讓學員從自己的 Kali VM 連進來。下列步驟都以 root 執行：
+
+1. 取得程式：先執行 `apk add git`，再執行 `git clone <challsmith repo 的網址>` 與 `cd challsmith`。在公司網路裡：
+   - 執行這些指令之前，只在當下的 shell 設定 proxy：`export http_proxy=<proxy 網址> https_proxy=<proxy 網址>`。`finalize.sh` 會刪掉 root 的 shell history，所以這行指令不會留在交付的 VM。
+   - 不要把 proxy 的帳密寫進 `/etc/apk/repositories` 或 Git 的設定（例如 `git config --global http.proxy`），這些檔案會留在交付的 VM。
+   - 如果在 `setup-alpine` 回答了 proxy 的問題，`finalize.sh` 會刪掉它寫下的 `/etc/profile.d/proxy.sh`。
+2. 執行 `cp challsmith.env.example challsmith.env` 後編輯，寫法和 Ubuntu Desktop 相同（見[安裝](#安裝-1)），CTFd 管理者的名稱與 email 必填。在公司網路裡安裝時，請見[公司網路](#公司網路)。
+3. 執行 `./install.sh`，只要執行一次。它會做下列事情：
+   - 啟用 Alpine 的 community 套件來源，安裝 Docker、nftables、zerofree、open-vm-tools 與其他需要的套件。
+   - 把 instance 防火牆與開機服務安裝成 OpenRC 服務 `challsmith-firewall` 與 `challsmith-boot`。每次開機時，開機服務都會把 CTFd 的網址寫在登入提示上，並重設題目 instance。
+   - 啟動和 Ubuntu Desktop 相同的服務，只有 web app 不啟動。
+   - 記下執行 `install.sh` 的資料夾，`finalize.sh` 最後會刪除它。
+   - 最後一步設定 AppArmor。
+
+   結尾會印出 CTFd 的網址、自動產生的 CTFd 管理者密碼與下一步，密碼只在產生它的那次安裝印出，之後可以用 `grep CTFD_ADMIN_PASSWORD /opt/challsmith/challsmith.env` 讀取。
+4. 執行 `reboot` 重新開機，AppArmor 從這時開始生效。之後每次開機，登入提示都會顯示 CTFd 的網址，例如 `CTFd: http://<VM-IP>:8000`。
+5. 用 `release.sh` 發佈題目，見[在 Alpine 上發佈](release.md#在-alpine-上發佈)。
+
+設定 AppArmor 的那一步失敗時，例如 VM 不是以 GRUB 開機，安裝會在最後印出 `AppArmor is not turned on: fix the error above first.`，以非 0 的結束碼結束，上面的訊息會說明要怎麼處理（見[重新開機後 AppArmor 沒有啟用](troubleshooting.md#重新開機後-apparmor-沒有啟用)）。這時其他步驟都已經完成，排除原因之後可以再執行一次 `./install.sh`。
 
 ## 解除安裝
 
@@ -62,11 +94,13 @@ web app 裡每個題目的 `mana` 欄位（預設 0）只有在 `CM_MANA_TOTAL` 
 
 加上 `--volumes` 會連所有 Docker volume 與那份 `challsmith.env` 一起刪除，而且無法復原。
 
+在 Alpine 上請以 root 執行 `./uninstall.sh`，它移除的是 OpenRC 服務 `challsmith-firewall` 與 `challsmith-boot`，以及 `/etc/conf.d/docker` 裡 challsmith 的區塊，Docker 的 proxy 設定就在這個區塊裡。除了 Docker volume 與 `challsmith.env`，它還會保留安裝程式加裝的套件、`/etc/docker/daemon.json`、`/etc/apk/repositories` 裡的 community 套件來源、`/etc/default/grub` 核心參數 `lsm=` 裡的 `apparmor`，以及 `/etc/issue` 裡登入提示上的 CTFd 那一行。
+
 ## 公司網路
 
 ### proxy
 
-主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它拉取 image。
+主機上的 apt 與 GitHub release 下載會經過公司 proxy，Docker daemon 也透過它拉取 image。Alpine 上由 apk 取代 apt，`release.sh` 從 Git 匯入時也和 web app 的 Git 同步一樣經過 proxy，Docker 的 proxy 設定則放在 `/etc/conf.d/docker`。
 
 啟動 image build 的 docker client（安裝時的 compose、發佈題目時的 web app）同樣會帶 proxy，因為 BuildKit 是透過 client 而不是 daemon 去取得 registry 的登入 token，Docker Hub 的匿名 token 也一樣，build 裡的 `RUN` 步驟預設則拿不到 proxy 的設定。
 只有掛載下列 proxy secret 的步驟才會拿到這些設定。

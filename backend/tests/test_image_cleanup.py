@@ -53,6 +53,14 @@ def test_in_use_beats_everything():
     assert p.images == [] and p.reclaimable_bytes == 0
 
 
+def test_the_name_a_container_was_created_from_is_in_use():
+    # a rebuild of the same content moves the name to a new id, and compose keeps the container on the old one
+    name = "challsmith/ctfd:3.8.9-cm0.10.1"
+    p = decide([("sha256:old", "", 50), ("sha256:new", name, 50)], used={"sha256:old", name})
+    assert p.images == []
+    assert kept(p) == {"sha256:old": "in use by a container", name: "in use by a container"}
+
+
 def test_registry_rules():
     tags = [
         ("challsmith/scenarios/single", "v1", "sha256:s"),
@@ -234,17 +242,18 @@ def test_registry_client_delete_disabled_raises():
 # docker_client parsing
 
 
-def test_docker_list_images_and_container_image_ids(monkeypatch):
+def test_docker_list_images_and_container_images(monkeypatch):
     out = {
         "images": ["sha256:a\tredis\t8", "sha256:b\t<none>\t<none>", "sha256:a\tlocalhost:5000/x\t1"],
         "image": ["sha256:a\t100", "sha256:b\t7"],
         "ps": ["c1", "c2"],
-        "inspect": ["sha256:a", "sha256:a"],
+        # each container's image id, then the name it was created from
+        "inspect": ["sha256:a\tredis:8", "sha256:b\tchallsmith/ctfd:3.8.9-cm0.10.1"],
     }
     d = docker_client.DockerOps()
     monkeypatch.setattr(d, "_run", lambda cmd, log, shown=None, quiet=False: out[cmd[1]])
     assert d.list_images(print) == [("sha256:a", "redis:8", 100), ("sha256:b", "", 7), ("sha256:a", "localhost:5000/x:1", 100)]
-    assert d.container_image_ids(print) == {"sha256:a"}
+    assert d.container_images(print) == {"sha256:a", "redis:8", "sha256:b", "challsmith/ctfd:3.8.9-cm0.10.1"}
 
 
 def test_docker_remove_image_never_forces(monkeypatch):
