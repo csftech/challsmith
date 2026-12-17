@@ -131,12 +131,13 @@ copy_tree() {
   chmod -R o-rwx "$2"
 }
 
-# as_owner <command...>: runs a command as $OWNER. Only root running it for another account needs sudo, which resets
-# the environment but keeps the variables dc_in exports. They are not put on the command line: sudo logs it, and a
-# proxy URL may carry a login.
+# as_owner <command...>: runs a command as $OWNER. Only root running it for another account switches users, with
+# runuser rather than sudo: sudo logs the command line, and the values of --preserve-env too (classic sudo), while a
+# proxy URL may carry a login. runuser logs neither, keeps the environment (compose sees what it sees on Alpine, where
+# root runs it), and sets HOME, USER and LOGNAME for $OWNER.
 as_owner() {
   if [ "$(id -u)" -eq 0 ] && [ "$OWNER" != root ]; then
-    sudo --preserve-env=NEXUS_SECRETS_DIR,http_proxy,https_proxy,no_proxy -u "$OWNER" -H "$@"
+    runuser -u "$OWNER" -- "$@"
   else
     "$@"
   fi

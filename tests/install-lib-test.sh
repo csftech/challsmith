@@ -240,8 +240,9 @@ check "copy_tree onto itself: frontend stays" data "$(cat "$src/frontend/page.ts
 
 # --- as_owner and dc, with fake id, sudo and docker
 
-# The fakes print the command line they get; id answers -u with $FAKE_UID, and sudo and docker also write the
-# environment they get to sudo.env and docker.env, next to their folder.
+# The fakes print the command line they get; id answers -u with $FAKE_UID, and runuser and docker also write the
+# environment they get to runuser.env and docker.env, next to their folder. sudo is faked too, so the real one never
+# runs: lib.sh must not use it.
 mkdir "$work/fake"
 cat > "$work/fake/id" <<'FAKE'
 #!/bin/sh
@@ -254,14 +255,18 @@ FAKE
 cat > "$work/fake/sudo" <<'FAKE'
 #!/bin/sh
 echo "sudo $*"
-env > "$(dirname "$0")/../sudo.env"
+FAKE
+cat > "$work/fake/runuser" <<'FAKE'
+#!/bin/sh
+echo "runuser $*"
+env > "$(dirname "$0")/../runuser.env"
 FAKE
 cat > "$work/fake/docker" <<'FAKE'
 #!/bin/sh
 echo "docker $*"
 env > "$(dirname "$0")/../docker.env"
 FAKE
-chmod +x "$work/fake/id" "$work/fake/sudo" "$work/fake/docker"
+chmod +x "$work/fake/id" "$work/fake/sudo" "$work/fake/runuser" "$work/fake/docker"
 
 # OWNER, ENVF and DEST below are read by the functions of lib.sh
 # shellcheck disable=SC2034
@@ -276,9 +281,8 @@ with_uid() { # $1 = the uid id answers, $2 = OWNER, then a command: runs the com
   )
 }
 
-preserve="--preserve-env=NEXUS_SECRETS_DIR,http_proxy,https_proxy,no_proxy"
-check "as_owner: root runs a command for aps through sudo, keeping the proxy variables" \
-  "sudo $preserve -u aps -H docker ps" "$(with_uid 0 aps as_owner docker ps)"
+check "as_owner: root runs a command for aps through runuser" "runuser -u aps -- docker ps" \
+  "$(with_uid 0 aps as_owner docker ps)"
 check "as_owner: root runs a command for root itself" "docker ps" "$(with_uid 0 root as_owner docker ps)"
 check "as_owner: a normal user runs a command itself" "docker ps" "$(with_uid 1000 aps as_owner docker ps)"
 
@@ -306,17 +310,17 @@ check "dc as root for root: no_proxy keeps localhost, 127.0.0.1 and registry" \
   "localhost,127.0.0.1,registry,.example.test" "$(sed -n 's/^no_proxy=//p' "$work/docker.env")"
 check "dc as root for root: compose gets the build secrets folder" "$work/build-secrets" \
   "$(sed -n 's/^NEXUS_SECRETS_DIR=//p' "$work/docker.env")"
-# Ubuntu: sudo logs its command line, so the proxy (which may carry a login) goes through the environment
-rm -f "$work/sudo.env"
-check "dc as root for aps: no proxy on sudo's command line" \
-  "sudo $preserve -u aps -H $compose_line" "$(compose_with_proxy 0 aps)"
-check "dc as root for aps: sudo gets the lowercase proxy variables" \
+# Ubuntu: the proxy (which may carry a login) goes through the environment, never on a command line
+rm -f "$work/runuser.env"
+check "dc as root for aps: runuser, with no proxy on its command line" \
+  "runuser -u aps -- $compose_line" "$(compose_with_proxy 0 aps)"
+check "dc as root for aps: runuser gets the lowercase proxy variables" \
   "http_proxy=http://proxy.example.test:3128 https_proxy=http://proxy.example.test:3128 no_proxy=localhost,127.0.0.1,registry,.example.test" \
-  "$(grep -E '^(http_proxy|https_proxy|no_proxy)=' "$work/sudo.env" | sort | tr '\n' ' ' | sed 's/ $//')"
-check "dc as root for aps: sudo gets no uppercase proxy variable" "" \
-  "$(grep -E '^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)=' "$work/sudo.env")"
-check "dc as root for aps: sudo gets the build secrets folder" "$work/build-secrets" \
-  "$(sed -n 's/^NEXUS_SECRETS_DIR=//p' "$work/sudo.env")"
+  "$(grep -E '^(http_proxy|https_proxy|no_proxy)=' "$work/runuser.env" | sort | tr '\n' ' ' | sed 's/ $//')"
+check "dc as root for aps: runuser gets no uppercase proxy variable" "" \
+  "$(grep -E '^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)=' "$work/runuser.env")"
+check "dc as root for aps: runuser gets the build secrets folder" "$work/build-secrets" \
+  "$(sed -n 's/^NEXUS_SECRETS_DIR=//p' "$work/runuser.env")"
 
 # --- warn_if_reachable_by_instances
 
